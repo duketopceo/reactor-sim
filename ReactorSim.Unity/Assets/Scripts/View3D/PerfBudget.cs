@@ -67,6 +67,14 @@ namespace ReactorSim
             return failures;
         }
 
+        /// <summary>Report-only views have no limits but still need a readable report for their own view; null when it has one, else a failure line.</summary>
+        public static string ReportOnlyProblem(string view, PerfReport report, string readError)
+        {
+            if (readError != null) return view + ": " + readError;
+            if (report == null) return view + ": perf report missing";
+            return ViewMismatch(view, report);
+        }
+
         /// <summary>Null when the report's view field names the view its file was loaded for; otherwise a failure naming that view.</summary>
         public static string ViewMismatch(string view, PerfReport report)
         {

@@ -319,7 +319,8 @@ public static class WalkRouteCheck
     {
         Vector3 start = op.FeetPosition;
         float planar = Vector3.Distance(new Vector3(start.x, 0f, start.z), new Vector3(target.x, 0f, target.z));
-        float budget = planar * LegTimeoutPerMetre + 4f, spent = 0f;
+        // The timeout scales with the controller's configured walk speed (LegTimeoutPerMetre is calibrated at the shipped OperatorMath.WalkSpeed).
+        float budget = planar * LegTimeoutPerMetre * Mathf.Max(1f, OperatorMath.WalkSpeed / Mathf.Max(0.05f, op.walkSpeed)) + 4f, spent = 0f;
         float windowT = 0f; Vector3 windowStart = start; float windowIntended = 0f;
         int cameraHits = 0;
         // Game time, not editor updates: in a headless play session the player loop may tick less often than the editor updates, and a
@@ -337,7 +338,7 @@ public static class WalkRouteCheck
             if (dt <= 0f) continue;
             spent += dt;
             windowT += dt;
-            windowIntended += OperatorMath.WalkSpeed * dt;
+            windowIntended += op.walkSpeed * dt;
             if (CameraInsideCollider(out string hit)) { cameraHits++; if (cameraHits == 1) Bad(name + ": the camera is inside collider " + hit + " at " + cam.transform.position); }
             if (windowT >= StallWindowSeconds)
             {

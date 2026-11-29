@@ -70,6 +70,19 @@ namespace ReactorSim.Core.Tests
         }
 
         [Fact]
+        public void ReportOnlyViewNeedsAReadableMatchingReport()
+        {
+            Assert.Null(PerfBudget.ReportOnlyProblem("crew", Report("crew", 1, 1, 1), null));
+            var missing = PerfBudget.ReportOnlyProblem("crew", null, null);
+            Assert.NotNull(missing);
+            Assert.Contains("crew", missing);
+            Assert.Contains("missing", missing);
+            var unreadable = PerfBudget.ReportOnlyProblem("crew", null, "unreadable perf report x");
+            Assert.Contains("unreadable", unreadable);
+            Assert.NotNull(PerfBudget.ReportOnlyProblem("crew", Report("seat", 1, 1, 1), null));
+        }
+
+        [Fact]
         public void MissingReportFailsNamingTheView()
         {
             var f = PerfBudget.Evaluate("deck", null, Wing);

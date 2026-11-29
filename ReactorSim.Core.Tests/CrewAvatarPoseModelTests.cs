@@ -8,6 +8,15 @@ namespace ReactorSim.Core.Tests
     public class CrewAvatarPoseModelTests
     {
         [Fact]
+        public void SnapshotIntervalIsTheTimeSincePreviousSnapshotAndZeroForTheFirst()
+        {
+            Assert.Equal(0f, CrewAvatarPoseModel.SnapshotInterval(false, 0f, 12.5f), 6);
+            Assert.Equal(0.25f, CrewAvatarPoseModel.SnapshotInterval(true, 10f, 10.25f), 6);
+            Assert.Equal(0f, CrewAvatarPoseModel.SnapshotInterval(true, 10f, 9f), 6);
+            Assert.Equal(0f, CrewAvatarPoseModel.SnapshotInterval(true, 10f, float.NaN), 6);
+        }
+
+        [Fact]
         public void SeatedPoseHasItsHeadAtTheSeatedEyeHeight()
         {
             CrewAvatarPoseModel.State s = CrewAvatarPoseModel.Compute(OperatorPose.Seated, 0f, 0f);

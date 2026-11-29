@@ -71,6 +71,9 @@ public static class ControlRoomSceneBuilder
 
         var crPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/ControlRoom.fbx");
 
+        // Fail before anything is deleted or cut if a wing FBX is missing (a throw leaves the scene unsaved).
+        WingBuilder.RequireFbxes();
+
         // KTD12: replace, never reuse. (Old PlantEquipment instances go too; the room has no plant geometry.)
         foreach (var root in scene.GetRootGameObjects())
             if (root.name == "ControlRoom" || root.name == "PlantEquipment" || root.name == HallBuilder.RootName || root.name == HallBuilder.GateName || root.name == CrewRootName

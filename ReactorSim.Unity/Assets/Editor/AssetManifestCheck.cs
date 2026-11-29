@@ -22,6 +22,7 @@ public static class AssetManifestCheck
             "plant.core.rods.bankA", "plant.core.rods.bankB", "plant.core.rods.bankC", "plant.core.rods.bankD" };
         var identities = new HashSet<string>();
         var paths = new HashSet<string>();
+        var referencedExternal = new HashSet<string>();
         int expectedTriangles = 0, actualTriangles = 0, meshes = 0;
         for (int i = 1; i < records.Count; i++)
         {
@@ -39,6 +40,7 @@ public static class AssetManifestCheck
             {
                 var fbx = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Blender/" + row[assetColumn] + ".fbx");
                 if (fbx == null) throw new InvalidOperationException("Missing FBX for manifest asset " + row[assetColumn]);
+                referencedExternal.Add(row[assetColumn]);
                 t = fbx.transform.Find(row[pathColumn]);
             }
             if (t == null) throw new InvalidOperationException("Unresolved manifest path " + path);
@@ -62,6 +64,16 @@ public static class AssetManifestCheck
             {
                 if (t == root) continue;
                 string relative = AnimationUtility.CalculateTransformPath(t, hall.transform);
+                if (!paths.Contains(relative)) throw new InvalidOperationException("Unregistered asset object " + relative);
+            }
+        }
+        foreach (string asset in referencedExternal)
+        {
+            var fbx = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Blender/" + asset + ".fbx");
+            foreach (Transform t in fbx.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == fbx.transform) continue;
+                string relative = asset + "/" + AnimationUtility.CalculateTransformPath(t, fbx.transform);
                 if (!paths.Contains(relative)) throw new InvalidOperationException("Unregistered asset object " + relative);
             }
         }

@@ -346,6 +346,12 @@ public static class WingCheck
             var binder = copy.GetComponent<TurbineHallBinder>();
             binder.Bind();
             f += Report(binder.PlateCount == TurbineHallModel.EquipmentIds.Length, "the binder makes one live plate per equipment ID (" + binder.PlateCount + ")");
+            // The cap gate must count what the binder adds at runtime: its live TextMeshPro plates are renderers of the live hall.
+            RouteGraph.Space turbineSpace = null;
+            foreach (var sp in RouteGraph.Spaces) if (sp.RootName == WingBuilder.TurbineRoot) turbineSpace = sp;
+            int liveRenderers = copy.GetComponentsInChildren<Renderer>(true).Length;
+            f += Report(turbineSpace != null && liveRenderers <= turbineSpace.Caps.Renderers,
+                "the turbine hall stays within its renderer cap with the binder's live plates (" + liveRenderers + "/" + (turbineSpace != null ? turbineSpace.Caps.Renderers : -1) + ")");
             var rotor = binder.Rotor;
             var snap = new PlantSnapshot { TurbineRpm = ReactorSim.Physics.TurbineRatedRpm };
             Quaternion rest = rotor.localRotation;

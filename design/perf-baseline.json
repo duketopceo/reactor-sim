@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "Baseline before the world rework art pass. Editor play mode, 1600x900, one camera per view, median over 300 frames after 60 warm-up frames. Batches, setpass_calls and triangles gate; frame_ms_* are informational. setpass_calls can differ by 1 between runs. Regenerate with scripts/ci.sh PERF=1 (RenderPerf.Run) and copy the out/perf values.",
+  "note": "Baseline before the world rework art pass. Editor play mode, 1600x900, one camera per view, median over 300 frames after 60 warm-up frames. Batches, setpass_calls and triangles gate; frame_ms_* are informational. setpass_calls can differ by 1 between runs. Regenerate with PERF=1 UNITY_EXE=... bash scripts/ci.sh (RenderPerf.Run) and copy the out/perf values.",
   "unity": "6000.6.11f1",
   "views": {
     "seat": {

@@ -240,6 +240,7 @@ public class OperatorController : MonoBehaviour
     private void Teleport(Vector3 floorPos)
     {
         body.enabled = false;
+        floorY = floorPos.y;
         bodyT.position = new Vector3(floorPos.x, floorY, floorPos.z);
         body.enabled = true;
     }

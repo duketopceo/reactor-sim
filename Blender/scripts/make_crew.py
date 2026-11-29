@@ -44,7 +44,8 @@ def loft(geo, rings, caps=True):
 
 
 def limb(geo, top, bottom, rx0, ry0, rx1, ry1):
-    loft(geo, [ring_points((0, 0, top), rx0, ry0), ring_points((0, 0, bottom), rx1, ry1)])
+    ends = sorted([(top, rx0, ry0), (bottom, rx1, ry1)], key=lambda e: e[0])
+    loft(geo, [ring_points((0, 0, z), rx, ry) for z, rx, ry in ends])
 
 
 def ellipsoid(geo, center, rx, ry, rz, bands=4, top_only=False):

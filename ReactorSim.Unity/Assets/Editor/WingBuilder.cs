@@ -37,18 +37,27 @@ public static class WingBuilder
         public Material floorVinyl, floorConcrete, wall, carWall, ceiling, turbineWall, turbineCeiling, light, stripe;
     }
 
+    private static readonly string[] RequiredFbx = { "WingCorridor", "WingTurbineHall", "WingDeck", "TurbineHall" };
+
+    /// <summary>Throws when a required wing FBX is missing. The scene builder calls this before it deletes the old wing or cuts the doorway, so a failed build never saves a half-built scene.</summary>
+    public static void RequireFbxes()
+    {
+        var missing = new List<string>();
+        foreach (string n in RequiredFbx)
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/" + n + ".fbx") == null) missing.Add(n + ".fbx");
+        if (missing.Count > 0)
+            throw new System.InvalidOperationException("[WingBuilder] wing FBX missing under " + FbxDir + ": " + string.Join(", ", missing)
+                + " (run the Blender export and sync); scene not rebuilt.");
+    }
+
     /// <summary>Builds every wing root in the scene (the caller has already deleted the old ones).</summary>
     public static void Build(UnityEngine.SceneManagement.Scene scene, GameObject controlRoom)
     {
+        RequireFbxes();
         var corridorFbx = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/WingCorridor.fbx");
         var turbineFbx = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/WingTurbineHall.fbx");
         var deckFbx = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/WingDeck.fbx");
         var equipmentFbx = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/TurbineHall.fbx");
-        if (corridorFbx == null || turbineFbx == null || deckFbx == null || equipmentFbx == null)
-        {
-            Debug.LogError("[WingBuilder] a wing FBX is missing under " + FbxDir + " (run the Blender export and sync); no wing built.");
-            return;
-        }
 
         var roots = new Dictionary<string, GameObject>();
         foreach (string n in RootNames)
@@ -375,6 +384,9 @@ public static class WingBuilder
             var f = TurbineHallModel.Footprint(id);
             Col(t, "Equip_" + id.Substring(id.IndexOf('.') + 1), f.MinX, f.MaxX, f.MinY, f.MaxY, f.MinH, f.MaxH);
         }
+
+        // The low cooling-water inlet pipe (x 37.9, radius 0.30, height 0.9) south of the condenser box; clear of the guided lane (y 0.5 to 3.5).
+        Col(t, "Equip_CoolingInlet", 37.6f, 38.2f, -8.0f, -4.9f, 0.6f, 1.2f);
 
         BuildDeckColliders(roots[DeckRoot]);
     }

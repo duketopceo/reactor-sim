@@ -45,7 +45,7 @@ public static class PerfBudgetCheck
             if (err != null) { Debug.LogError("[PerfBudgetCheck] FAIL " + err); failures++; continue; }
             if (limits == null)
             {
-                string reportOnlyMismatch = PerfBudget.ViewMismatch(def.Name, report);
+                string reportOnlyMismatch = PerfBudget.ReportOnlyProblem(def.Name, report, readError);
                 if (reportOnlyMismatch != null) { Debug.LogError("[PerfBudgetCheck] FAIL " + reportOnlyMismatch); failures++; continue; }
                 Debug.Log("[PerfBudgetCheck] report-only " + def.Name + Describe(report));
                 continue;

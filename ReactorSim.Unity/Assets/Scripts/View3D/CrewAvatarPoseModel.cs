@@ -218,6 +218,13 @@ public static class CrewAvatarPoseModel
         return result;
     }
 
+    /// <summary>Seconds between two applied snapshots (the dt a remote avatar's movement is measured over). Zero for the first snapshot, a backwards clock or non-finite time.</summary>
+    public static float SnapshotInterval(bool hasPrevious, float previousTime, float now)
+    {
+        if (!hasPrevious || float.IsNaN(now) || float.IsInfinity(now) || float.IsNaN(previousTime)) return 0f;
+        return Math.Max(0f, now - previousTime);
+    }
+
     // ---- local body camera culling ----
 
     /// <summary>LayoutCheck occlusion rays ignore the hidden-layer body: it is never seen from the operator's eye, so it cannot block a view.</summary>

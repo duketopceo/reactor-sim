@@ -232,7 +232,9 @@ public class TurbineHallModelTests
         string[] consts = { "FOOT_TURBINE", "FOOT_GENERATOR", "FOOT_CONDENSER", "FOOT_FEED_PUMPS" };
         for (int i = 0; i < consts.Length; i++)
         {
-            var m = Regex.Match(script, @"^" + consts[i] + @"\s*=\s*\((-?[0-9.]+), (-?[0-9.]+), (-?[0-9.]+), (-?[0-9.]+), (-?[0-9.]+), (-?[0-9.]+)\)\s*$", RegexOptions.Multiline);
+            const string num = @"(-?[0-9.]+)";
+            const string sep = @"[ \t]*,[ \t]*";
+            var m = Regex.Match(script, @"^" + consts[i] + @"[ \t]*=[ \t]*\([ \t]*" + string.Join(sep, Enumerable.Repeat(num, 6)) + @"[ \t]*\)[ \t]*$", RegexOptions.Multiline);
             Assert.True(m.Success, consts[i] + " not found in make_turbine_hall.py");
             double[] v = Enumerable.Range(1, 6).Select(k => double.Parse(m.Groups[k].Value, CultureInfo.InvariantCulture)).ToArray();
             var f = TurbineHallModel.Footprint(TurbineHallModel.EquipmentIds[i]);

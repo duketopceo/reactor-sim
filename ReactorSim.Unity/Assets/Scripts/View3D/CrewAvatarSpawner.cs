@@ -13,6 +13,8 @@ public class CrewAvatarSpawner : MonoBehaviour
     private readonly Dictionary<string, CrewAvatar> avatars = new Dictionary<string, CrewAvatar>();
     private readonly HashSet<string> keep = new HashSet<string>();
     private readonly List<string> gone = new List<string>();
+    private float lastApplyTime;
+    private bool hasLastApply;
 
     public int AvatarCount { get { return avatars.Count; } }
 
@@ -56,7 +58,9 @@ public class CrewAvatarSpawner : MonoBehaviour
     {
         List<CrewAvatarPoseModel.Placement> plan = CrewAvatarPoseModel.Plan(rows, localPeerId);
         keep.Clear();
-        float dt = Time.deltaTime;
+        float dt = CrewAvatarPoseModel.SnapshotInterval(hasLastApply, lastApplyTime, Time.time);
+        lastApplyTime = Time.time;
+        hasLastApply = true;
         foreach (var p in plan)
         {
             keep.Add(p.PeerId);

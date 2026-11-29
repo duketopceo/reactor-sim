@@ -205,7 +205,7 @@ Sequence: U1 baseline → U2, U3, U4 (independent art and crew) → U5 → U6 �
 - **Files:**
   - New `Blender/scripts/make_crew.py` (KTD7, KTD8) and manifest rows.
   - New pure `ReactorSim.Unity/Assets/Scripts/View3D/CrewAvatarPoseModel.cs` (linked; named apart from `CrewPose` in `WorldSnapshot.cs`), new `ReactorSim.Core.Tests/CrewAvatarPoseModelTests.cs`.
-  - New `ReactorSim.Unity/Assets/Scripts/View3D/CrewAvatar.cs` (applies the pose and tint) and `CrewAvatarSpawner.cs` (one avatar per remote crew row from the session snapshot when a session is active).
+  - New `ReactorSim.Unity/Assets/Scripts/View3D/CrewAvatar.cs` (applies the pose and tint) and `CrewAvatarSpawner.cs` (one avatar per remote crew row from the session snapshot when a session is active). **Deferred dependency:** nothing calls `CrewAvatarSpawner.ApplySnapshot` yet, because `CoopSessionManager` (the LAN path) does not produce a `WorldSnapshot`; until that session-to-spawner wiring lands, remote crew rendering and R8 are not delivered, only the spawner and its pure model.
   - The Phase 2 local body (its U2 body items, KTD13): new `Blender/scripts/make_operator_body.py` sharing the crew mesh family; `ReactorSim.Unity/Assets/Scripts/View3D/OperatorController.cs` (body driven by `OperatorPoseModel`, head and torso on `LocalBodyHidden`, KTD9); `ProjectSettings/TagManager.asset` (the layer); `ReactorSim.Unity/Assets/Editor/LayoutCheck.cs` (ignore the layer).
   - `RoomRender`: the `crew` view, which places two avatars at stand points.
 - **Test scenarios:**
