@@ -25,6 +25,17 @@ Requires phase 2 navigation and at least the phase 5 pump-maintenance slice; pha
 4. **Cameras and environment.** Add fixed plant camera views with clear IDs, location and unavailable states; ensure no camera implies a missing area. Add weather/day-night only when their gameplay and performance cost are measured. Synchronize any authoritative doors or environment effects in co-op.
 5. **Streaming and budgets.** Keep the control room responsive; define scene loading, occlusion, LOD, navigation, audio and networking budgets per area. Prevent falls, inaccessible doors and lost task state when crossing streamed boundaries.
 
+### Recommended order for the designed rooms
+
+Recorded by the 2026-11-29 world rework plan (U8); the owner may reorder. Each room ships only with a meaningful readout, task or scenario, never as an empty shell.
+
+1. **Support/electrical:** switchgear and batteries unlock loss-of-power drills and give Phase 5 its first electrical fault.
+2. **North and south service corridors:** the second route the alarm-response rule in `docs/design/plant-and-assets.md` section 4 needs, so a blocked door has a bypass.
+3. **Maintenance bay:** the tag-out board and parts for Phase 5 repairs.
+4. **Supervisor/briefing:** missions and debrief behind a glass wall with a sightline to the board.
+5. **Cooling exterior:** circulating water and outfall; streamed additively once its cost is measured.
+6. **Containment airlock (view only):** last, because the operating containment stays inaccessible.
+
 ## Acceptance and verification
 
 - In a built player, traverse each released area and an alternate return route, identify the same equipment on the map and physical sign, and complete a cross-building desk/field task.
