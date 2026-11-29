@@ -204,6 +204,8 @@ public static class RenderPerf
         cam.orthographic = nv.view.ortho;
         if (nv.view.ortho) cam.orthographicSize = nv.view.orthoSize; else cam.fieldOfView = nv.view.fov;
         cam.aspect = (float)Width / Height;
+        // The top view hides the ceiling renderers; the baked occlusion still treats the ceiling as an occluder, so it would cull the room.
+        cam.useOcclusionCulling = !nv.hideCeiling;
         rt = new RenderTexture(Width, Height, 24, RenderTextureFormat.ARGB32);
         cam.targetTexture = rt;
 

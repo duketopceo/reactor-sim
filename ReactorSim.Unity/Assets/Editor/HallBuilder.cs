@@ -397,7 +397,13 @@ public static class HallBuilder
             if (tr.GetComponent<MeshRenderer>() != null && !HallAssetPlacer.IsMoving(tr))
                 GameObjectUtility.SetStaticEditorFlags(tr.gameObject, StaticEditorFlags.BatchingStatic);
         }
-        foreach (var l in root.GetComponentsInChildren<Light>(true)) l.cullingMask = 1 << ControlRoomSceneBuilder.HallLayer;
+        foreach (var l in root.GetComponentsInChildren<Light>(true))
+        {
+            l.cullingMask = 1 << ControlRoomSceneBuilder.HallLayer;
+            // Render budget (world rework U9): the second high-bay lamp and the core light are vertex lights, so a hall object takes at most two
+            // forward passes from the hall (measured: window-stand 420 -> 318 batches, hall-deck 122 -> 88).
+            if (l.name == "HallLight_1" || l.name.Contains("CoreLight")) l.renderMode = LightRenderMode.ForceVertex;
+        }
 
         var binder = root.AddComponent<PlantEquipmentBinder>();
         var bridgeGo = GameObject.Find("PlantSim");

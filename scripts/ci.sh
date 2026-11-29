@@ -8,6 +8,7 @@
 #   (UNITY_EXE also runs RoundTripCheck.Run and WalkRouteCheck.Run: play mode, no graphics; RoundTripCheck.RunNegative is run by hand.)
 #   ROOM_RENDER=1 UNITY_EXE=... bash scripts/ci.sh   # + play-mode room render of every catalog view (needs a GPU session; writes out/render/unity-*.png)
 #   PERF=1 UNITY_EXE=... bash scripts/ci.sh          # + render-cost probe per view (RenderPerf.Run; needs a GPU session; writes out/perf/perf-<view>.json)
+#                                                    #   then PerfBudgetCheck.Run: batches/SetPass/triangles against design/perf-baseline.json and the wing targets
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
@@ -75,6 +76,10 @@ if [ -n "${UNITY_EXE:-}" ]; then
   }
   # Scene drift guard: the committed scenes must equal what the builders generate. Unity re-rolls fileIDs on every save
   # (two builds of one hierarchy differ byte-wise), so compare scripts/scene-signature.sh output, not raw bytes.
+  # Only the two scenes are compared. Assets/Scenes/Bootstrap/OcclusionCullingData.asset (the baked occlusion volume the scene references,
+  # world rework U9) is deliberately NOT in the guard: two bakes of an identical scene differ byte-wise (measured), so the guard would fail
+  # on every run. The scene signature still pins its reference (the asset keeps its .meta guid across rebakes); a stale volume shows up as
+  # a failed PerfBudgetCheck, not as drift.
   scenes="ReactorSim.Unity/Assets/Scenes/Bootstrap.unity ReactorSim.Unity/Assets/Scenes/Menu.unity"
   scene_guard() {
     local rc=0 f committed built
@@ -122,6 +127,8 @@ if [ -n "${UNITY_EXE:-}" ]; then
   if [ "${PERF:-}" = "1" ]; then
     say "Unity: render perf probe (play mode, with graphics; out/perf/perf-<view>.json)"
     unity_gfx RenderPerf.Run
+    say "Unity: perf budgets (design/perf-baseline.json + KTD10 wing targets)"
+    unity PerfBudgetCheck.Run
   fi
 else
   say "Unity checks skipped (set UNITY_EXE to run them)"

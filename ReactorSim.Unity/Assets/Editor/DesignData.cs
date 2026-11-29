@@ -74,6 +74,12 @@ public static class DesignData
         return p.ParseValue() as Dictionary<string, object>;
     }
 
+    /// <summary>Parses any JSON text with the same minimal parser (objects, arrays, double, string, bool, null).</summary>
+    public static object ParseJson(string text)
+    {
+        return new JsonParser(text).ParseValue();
+    }
+
     // ---- layout helpers ----------------------------------------------------------------------------------
 
     public static object Get(object node, params string[] path)

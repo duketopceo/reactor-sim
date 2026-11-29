@@ -156,6 +156,19 @@ are used; when only some exist, the run fails naming the missing one.
 # design/perf-baseline.json holds the committed pre-rework numbers (batches, SetPass calls, triangles gate; frame time is informational;
 # SetPass calls can move by 1 between runs).
 
+# Perf budget gate (world rework U9): judges out/perf/perf-<view>.json against design/perf-baseline.json. Control-room and hall views
+# (seat, stand, top, window-seat, window-stand, hall-deck): batches <= baseline, SetPass <= baseline + 10 % (never less than +1). Wing views
+# (corridor, lift-lobby, lift, deck, turbine-entrance, turbine-floor): batches <= 600, triangles <= 400000. crew and frame time are reported only.
+# A missing JSON, or a gating counter that is null, fails; each failure names the view and the metric. Exits 0/1. Pure logic: PerfBudget
+# (ReactorSim.Core.Tests/PerfBudgetTests.cs). Run RenderPerf.Run first. In CI it follows RenderPerf under PERF=1.
+"<Unity.exe>" -batchmode -nographics -projectPath ReactorSim.Unity -executeMethod PerfBudgetCheck.Run -quit -logFile out/unity-PerfBudgetCheck.log
+# What buys the budget: static batching is flagged on every non-moving renderer but cannot merge forward-lit objects whose pixel-light sets
+# differ, so (1) the scene build bakes occlusion (StaticOcclusionCulling; every static renderer is an occludee, large opaque ones occluders;
+# the wing doorways are permanent openings, so no OcclusionPortals), which removes the control room and hall from the wing views, and
+# (2) the Ultra quality level allows 3 pixel lights (WingCheck asserts no level exceeds 3). The top view renders with occlusion off because
+# it hides the ceiling renderers. WingCheck also asserts no moving renderer (rotor, rods, flywheels, crew) carries any static flag.
+# The baked Assets/Scenes/Bootstrap/OcclusionCullingData.asset is not byte-stable across bakes, so scripts/ci.sh keeps it out of the scene drift guard.
+
 # Relief and bypass visuals (jets and the sparger plumes seen through the window) in four states (idle, PORV only, SG relief only, tripped turbine with bypass), stand and seat -> <REACTOR_ASSET_RENDER_DIR or out/reactor-assets>/relief/<state>-<view><REACTOR_ASSET_RENDER_SUFFIX>.png
 "<Unity.exe>" -batchmode -projectPath ReactorSim.Unity -executeMethod ReactorAssetRender.RunRelief -logFile out/unity-relief.log
 

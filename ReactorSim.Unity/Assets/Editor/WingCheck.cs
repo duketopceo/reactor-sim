@@ -22,6 +22,10 @@ public static class WingCheck
             failures += CheckRules();
             failures += CheckTurbineHall();
             failures += CheckNegativeControl();
+            failures += CheckMovingNotStatic();
+            failures += CheckOcclusionFlags();
+            failures += CheckPixelLightBudget();
+            failures += CheckNoTransparentOccluders();
 
             ControlRoomSceneBuilder.Build(false);
             var second = Measure();
@@ -155,6 +159,113 @@ public static class WingCheck
         var lift = GameObject.Find(WingBuilder.LiftRoot);
         f += Report(lift != null && lift.GetComponent<LiftInteraction>() != null && lift.GetComponent<LiftInteraction>().carLight != null, "Wing_Lift carries a LiftInteraction with the car light");
         return f;
+    }
+
+    // World rework U9: nothing that moves may carry any static flag (batching, occluder or occludee): a static flag would freeze it into a
+    // batch or let a baked occlusion volume hide it. Moving: the turbine rotor, the hall's rod banks, primary-flow flywheels and rotor
+    // (HallAssetPlacer.IsMoving) and the crew template under the avatar spawner (the lift car light is a Light and the operator body is
+    // spawned at runtime; the lift cabins themselves do not move, the operator is carried between them).
+    private static int CheckMovingNotStatic()
+    {
+        int moving = 0, flagged = 0;
+        foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            bool isMoving = IsUnderRotor(t) || HallAssetPlacer.IsMoving(t) || IsUnderCrew(t);
+            if (!isMoving || t.GetComponent<Renderer>() == null) continue;
+            moving++;
+            if (GameObjectUtility.GetStaticEditorFlags(t.gameObject) != 0)
+            {
+                flagged++;
+                Debug.LogError("[WingCheck] moving renderer carries a static flag: " + t.name);
+            }
+        }
+        return Report(moving > 0 && flagged == 0, $"every moving renderer (rotor, rod banks, flywheels, crew) has no static flag ({moving} checked, {flagged} flagged)");
+    }
+
+    private static bool IsUnderCrew(Transform t)
+    {
+        for (; t != null; t = t.parent) if (t.name == ControlRoomSceneBuilder.CrewRootName) return true;
+        return false;
+    }
+
+    // World rework U9 (KTD11): the baked occlusion needs the shell flagged as occluder and occludee, so the lift and corridor views do not
+    // draw the control room and hall through the walls. The control-room shell and every wing root carry at least one occluder.
+    private static int CheckOcclusionFlags()
+    {
+        int f = 0;
+        var room = ControlRoomSceneBuilder.FindRoot();
+        int roomOccluders = CountOccluders(room != null ? room.transform : null);
+        f += Report(roomOccluders >= 5, $"the control-room shell has occluder-static meshes ({roomOccluders})");
+        foreach (string name in WingBuilder.RootNames)
+        {
+            var root = GameObject.Find(name);
+            int n = CountOccluders(root != null ? root.transform : null);
+            f += Report(n >= 1, $"{name} has occluder-static meshes ({n})");
+        }
+        return f;
+    }
+
+    // World rework U9 (KTD11 light tuning): every forward pixel light adds a draw pass to each object it reaches and splits static batches,
+    // so the shipped quality level lights each object with at most three pixel lights; the dimmest influence falls back to a vertex light.
+    public const int MaxPixelLights = 3;
+    private static int CheckPixelLightBudget()
+    {
+        int worst = 0, original = QualitySettings.GetQualityLevel();
+        for (int i = 0; i < QualitySettings.names.Length; i++)
+        {
+            QualitySettings.SetQualityLevel(i, false);
+            worst = Mathf.Max(worst, QualitySettings.pixelLightCount);
+        }
+        QualitySettings.SetQualityLevel(original, false);
+        int f = Report(worst <= MaxPixelLights, $"no quality level allows more than {MaxPixelLights} pixel lights (highest {worst})");
+        // The hall's second high-bay lamp and the core light are per-vertex lights: with the other two they would add up to four passes on every hall object.
+        var hall = GameObject.Find(HallBuilder.RootName);
+        int vertexLights = 0, pixelLights = 0;
+        if (hall != null)
+            foreach (var l in hall.GetComponentsInChildren<Light>(true))
+            {
+                if (l.renderMode == LightRenderMode.ForceVertex) vertexLights++; else pixelLights++;
+            }
+        return f + Report(hall != null && vertexLights == 2 && pixelLights == 2, $"the hall keeps 2 pixel lights and 2 vertex lights (pixel {pixelLights}, vertex {vertexLights})");
+    }
+
+    // World rework U9: a see-through surface (render queue 2450 or more, or a Standard material not in Opaque mode) must never occlude: water, glass,
+    // glow cones and haze would hide the racks, crane and vessel behind them. The reactor hall carries no occluders at all. A negative control
+    // proves a transparent occluder is counted.
+    private static int CheckNoTransparentOccluders()
+    {
+        int bad = 0, hallOccluders = 0;
+        foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (!GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.OccluderStatic)) continue;
+            if (!ControlRoomSceneBuilder.IsOpaque(r)) { bad++; Debug.LogError("[WingCheck] transparent occluder: " + r.name); }
+            if (r.gameObject.layer == ControlRoomSceneBuilder.HallLayer) hallOccluders++;
+        }
+        int f = Report(bad == 0, $"no transparent or see-through renderer is an occluder ({bad} found)");
+        f += Report(hallOccluders == 0, $"the reactor hall carries no occluder-static renderer ({hallOccluders} found)");
+
+        var probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        try
+        {
+            var fade = ControlRoomSceneBuilder.MakeMaterial("TMP_FadeProbe", Color.white, true, false);
+            probe.GetComponent<MeshRenderer>().sharedMaterial = fade;
+            f += Report(!ControlRoomSceneBuilder.IsOpaque(probe.GetComponent<MeshRenderer>()), "negative control: a fade material is not opaque");
+            var solid = ControlRoomSceneBuilder.MakeMaterial("TMP_SolidProbe", Color.white, false, false);
+            probe.GetComponent<MeshRenderer>().sharedMaterial = solid;
+            f += Report(ControlRoomSceneBuilder.IsOpaque(probe.GetComponent<MeshRenderer>()), "negative control: an opaque Standard material is opaque");
+        }
+        finally { Object.DestroyImmediate(probe); }
+        return f;
+    }
+
+    private static int CountOccluders(Transform root)
+    {
+        if (root == null) return 0;
+        int n = 0;
+        foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+            if ((GameObjectUtility.GetStaticEditorFlags(r.gameObject) & (StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic))
+                == (StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic)) n++;
+        return n;
     }
 
     private static bool IsUnderRotor(Transform t)

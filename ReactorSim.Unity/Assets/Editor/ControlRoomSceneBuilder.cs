@@ -313,8 +313,10 @@ public static class ControlRoomSceneBuilder
         if (GameObject.Find("StartupChecklistUI") == null)
             new GameObject("StartupChecklistUI").AddComponent<StartupChecklistHud>();
 
+        ApplyOcclusionFlags(scene);
         if (save)
         {
+            BakeOcclusion();
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveOpenScenes();
         }
@@ -926,6 +928,55 @@ public static class ControlRoomSceneBuilder
         }
         Debug.Log("[Phase2SceneBuilder] " + flagged + " room renderers flagged for static batching.");
         return flagged;
+    }
+
+    // Occlusion (world rework KTD11): every renderer that is already static for batching is also an occludee, and every large opaque
+    // one is an occluder (never in the reactor hall: its pool water and glow volumes sit among the geometry, and the hall is only ever an occludee), so the baked volume hides the control room and hall behind the wing walls (and the wing behind the room).
+    // Moving objects carry no static flag and so stay out; they are still culled dynamically against the baked occluders. The wing
+    // doorways are permanent openings (no door leaf), so there are no OcclusionPortals.
+    public const float OccluderMinSizeM = 1.5f;
+    public static int ApplyOcclusionFlags(UnityEngine.SceneManagement.Scene scene)
+    {
+        int occludees = 0, occluders = 0;
+        foreach (var root in scene.GetRootGameObjects())
+        {
+            if (root.name != "ControlRoom" && root.name != HallBuilder.RootName && System.Array.IndexOf(WingBuilder.RootNames, root.name) < 0) continue;
+            foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var go = r.gameObject;
+                var flags = GameObjectUtility.GetStaticEditorFlags(go);
+                if ((flags & StaticEditorFlags.BatchingStatic) == 0 || !r.enabled) continue;
+                flags |= StaticEditorFlags.OccludeeStatic;
+                occludees++;
+                var size = r.bounds.size;
+                if (root.name != HallBuilder.RootName && IsOpaque(r) && Mathf.Max(size.x, Mathf.Max(size.y, size.z)) >= OccluderMinSizeM) { flags |= StaticEditorFlags.OccluderStatic; occluders++; }
+                GameObjectUtility.SetStaticEditorFlags(go, flags);
+            }
+        }
+        Debug.Log("[Phase2SceneBuilder] occlusion flags: " + occludees + " occludees, " + occluders + " occluders.");
+        return occluders;
+    }
+
+    // True only for a fully opaque surface: queue below 2450 and, for the Standard shader, Rendering Mode Opaque. Transparent, fade and
+    // cutout surfaces (water, glass, glow cones, haze) never occlude.
+    public static bool IsOpaque(Renderer r)
+    {
+        foreach (var m in r.sharedMaterials)
+        {
+            if (m == null || m.renderQueue >= 2450) return false;
+            if (m.HasProperty("_Mode") && m.GetFloat("_Mode") != 0f) return false;
+        }
+        return true;
+    }
+
+    // Bakes the occlusion volume for the open scene (stored beside it as Assets/Scenes/Bootstrap/OcclusionCullingData.asset).
+    private static void BakeOcclusion()
+    {
+        StaticOcclusionCulling.smallestOccluder = OccluderMinSizeM;
+        StaticOcclusionCulling.smallestHole = 0.25f;
+        StaticOcclusionCulling.backfaceThreshold = 100f;
+        if (!StaticOcclusionCulling.Compute()) Debug.LogError("[Phase2SceneBuilder] occlusion bake failed.");
+        else Debug.Log("[Phase2SceneBuilder] occlusion baked (" + StaticOcclusionCulling.umbraDataSize + " bytes).");
     }
 
     private static bool StaticExcluded(Transform t, Transform stop)

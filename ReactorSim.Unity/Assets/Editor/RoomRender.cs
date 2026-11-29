@@ -258,7 +258,7 @@ public static class RoomRender
             try
             {
                 if (nv.prepare != null) nv.prepare();
-                if (!RenderView(nv.view, path, nv.name, nv.cullingMask)) ok = false;
+                if (!RenderView(nv.view, path, nv.name, nv.cullingMask, !nv.hideCeiling)) ok = false;
             }
             finally
             {
@@ -386,7 +386,7 @@ public static class RoomRender
         return hidden;
     }
 
-    private static bool RenderView(View v, string path, string label, int cullingMask)
+    private static bool RenderView(View v, string path, string label, int cullingMask, bool occlusion = true)
     {
         var go = new GameObject("RoomRender_Cam_" + label);
         // HallVisibility gates the hall on Camera.main (the operator's camera, which may face away from the window); this camera is
@@ -410,6 +410,7 @@ public static class RoomRender
             cam.orthographic = v.ortho;
             if (v.ortho) cam.orthographicSize = v.orthoSize; else cam.fieldOfView = v.fov;
             cam.aspect = (float)Width / Height;
+            cam.useOcclusionCulling = occlusion;   // the top view hides the ceiling renderers, which the baked occlusion would still honour
             cam.targetTexture = rt;
             cam.Render();
 

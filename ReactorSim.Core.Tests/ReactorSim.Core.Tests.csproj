@@ -53,6 +53,7 @@
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\RouteGraph.cs" Link="Unity\RouteGraph.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\RenderViewCatalog.cs" Link="Unity\RenderViewCatalog.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\PerfReport.cs" Link="Unity\PerfReport.cs" />
+    <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\PerfBudget.cs" Link="Unity\PerfBudget.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\LiftTransitionModel.cs" Link="Unity\LiftTransitionModel.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\LiftCallModel.cs" Link="Unity\LiftCallModel.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\WalkRoutePlan.cs" Link="Unity\WalkRoutePlan.cs" />
