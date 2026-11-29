@@ -156,8 +156,8 @@ namespace ReactorSim.Core.Tests
         [InlineData(10)] // reserved for the Phase 2 Wing layer (phase-2 plan KTD4)
         public void BodyLayersNeverReuseAWorldLayer(int worldLayer)
         {
-            Assert.NotEqual(worldLayer, CrewAvatarPoseModel.LocalBodyHiddenLayer);
-            Assert.NotEqual(worldLayer, CrewAvatarPoseModel.LocalBodyLimbsLayer);
+            Assert.NotEqual(CrewAvatarPoseModel.LocalBodyHiddenLayer, worldLayer);
+            Assert.NotEqual(CrewAvatarPoseModel.LocalBodyLimbsLayer, worldLayer);
         }
 
         [Fact]
