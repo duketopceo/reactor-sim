@@ -142,10 +142,19 @@ are used; when only some exist, the run fails naming the missing one.
 # Blender Workbench (fast layout aid; never satisfies a gate) -> out/render/blender-{seat,stand,top}.png
 "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --python-exit-code 1 --python Blender/scripts/render_room.py
 
-# Unity play-mode render (the one the checks trust) -> out/render/unity-{seat,stand,top}.png
+# Unity play-mode render (the one the checks trust) -> out/render/unity-{seat,stand,top,window-seat,window-stand,hall-deck}.png
+# (the view list is RenderViewCatalog; hall-deck is the reactor hall from the deck rim, route.deck_rim)
 # Needs a GPU session: no -nographics, and no -quit (RoomRender exits the editor itself, 0 ok / 1 fail).
 "<Unity.exe>" -batchmode -projectPath ReactorSim.Unity -executeMethod RoomRender.Run -logFile out/unity-RoomRender.log
 #   or as a CI step: ROOM_RENDER=1 UNITY_EXE=... bash scripts/ci.sh
+
+# Render-cost probe: per catalog view, 60 warm-up frames then 300 sampled -> out/perf/perf-<view>.json
+# (CPU frame time p50/p95; batches, SetPass calls, draw calls, triangles, vertices as medians; a counter that did not report is null).
+# Same rules as RoomRender: graphics on, no -quit, the method exits the editor itself (0 ok / 1 fail).
+"<Unity.exe>" -batchmode -projectPath ReactorSim.Unity -executeMethod RenderPerf.Run -logFile out/unity-RenderPerf.log
+#   or as a CI step: PERF=1 UNITY_EXE=... bash scripts/ci.sh
+# design/perf-baseline.json holds the committed pre-rework numbers (batches, SetPass calls, triangles gate; frame time is informational;
+# SetPass calls can move by 1 between runs).
 
 # Relief and bypass visuals (jets and the sparger plumes seen through the window) in four states (idle, PORV only, SG relief only, tripped turbine with bypass), stand and seat -> <REACTOR_ASSET_RENDER_DIR or out/reactor-assets>/relief/<state>-<view><REACTOR_ASSET_RENDER_SUFFIX>.png
 "<Unity.exe>" -batchmode -projectPath ReactorSim.Unity -executeMethod ReactorAssetRender.RunRelief -logFile out/unity-relief.log

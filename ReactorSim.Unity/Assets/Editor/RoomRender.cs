@@ -6,13 +6,15 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using ReactorSim;
 
 // Renders the control room from named viewpoints IN PLAY MODE (so PlantBridge, CRT pages and the operator have
 // initialised) and writes <repo>/out/render/unity-<name>.png (1600x900, or ROOM_RENDER_SIZE=WxH / -roomRenderSize WxH). KTD7: this is the render the gates trust.
 //   "<Unity.exe>" -batchmode -projectPath ReactorSim.Unity -executeMethod RoomRender.Run -logFile out/unity-RoomRender.log
 // Needs a graphics device: do NOT pass -nographics. Do NOT pass -quit either: the work finishes asynchronously
 // (play mode), and the method exits the editor itself with 0 (all PNGs good) or 1 (any failure).
-// Anchors: CAM_Seat_A1, CAM_Stand_Center, CAM_Top. When NONE exist (today's room) fixed viewpoints computed from
+// Views come from RenderViewCatalog: seat, stand, top, window-seat, window-stand and hall-deck (route.deck_rim); a view whose chunk
+// root is missing fails the run. Anchors: CAM_Seat_A1, CAM_Stand_Center, CAM_Top. When NONE exist (today's room) fixed viewpoints computed from
 // the ControlRoom renderers' bounds are used; when some exist and one is missing the run fails naming it.
 // Log lines: "[RoomRender] OK <path> <bytes>" / "[RoomRender] FAIL ...".
 [InitializeOnLoad]
@@ -153,7 +155,7 @@ public static class RoomRender
         if (Application.isBatchMode) EditorApplication.Exit(code);
     }
 
-    private struct View
+    internal struct View
     {
         public Vector3 pos;
         public Quaternion rot;
@@ -162,8 +164,34 @@ public static class RoomRender
         public float fov;
     }
 
-    private static bool RenderAll()
+    internal struct NamedView
     {
+        public string name;
+        public View view;
+        public bool hideCeiling;
+    }
+
+    // The scene root a catalog view needs (ControlRoom, ReactorHall, later wing roots). Inactive roots count: HallVisibility
+    // switches the hall off whenever the window is out of frame.
+    internal static bool RootExists(string rootName)
+    {
+        var scene = SceneManager.GetActiveScene();
+        foreach (var root in scene.GetRootGameObjects())
+            if (root.name == rootName) return true;
+        return false;
+    }
+
+    // Resolves every RenderViewCatalog view to a camera pose. False (with an error logged) when a chunk root or anchor is missing,
+    // so a render never silently produces an empty image. Order: control-room views, then window views, then route-derived views.
+    internal static bool BuildViews(List<NamedView> result)
+    {
+        var missingRoots = RenderViewCatalog.Resolve(RootExists);
+        if (missingRoots.Count > 0)
+        {
+            Debug.LogError("[RoomRender] FAIL missing chunk root for view(s): " + string.Join(", ", missingRoots.ToArray()));
+            return false;
+        }
+
         var anchors = new Transform[Anchors.Length];
         var present = new List<string>();
         var missing = new List<string>();
@@ -181,15 +209,10 @@ public static class RoomRender
         if (fallback)
             Debug.Log("[RoomRender] no CAM_* anchors in the scene; using fixed viewpoints from the ControlRoom bounds");
 
-        string repoRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
-        string outDir = Path.Combine(repoRoot, "out", "render");
-        Directory.CreateDirectory(outDir);
-
         bool ok = true;
         var baseViews = new View?[2];
         for (int i = 0; i < Anchors.Length; i++)
         {
-            string path = Path.Combine(outDir, "unity-" + Names[i] + ".png");
             View view;
             if (fallback)
             {
@@ -209,24 +232,60 @@ public static class RoomRender
             if (i < 2) baseViews[i] = view;   // seat and stand positions seed the window views below
             Debug.Log($"[RoomRender] view {Names[i]} pos={view.pos} forward={view.rot * Vector3.forward} fov={view.fov} ortho={view.ortho}");
             // The top view looks down through the roof: hide the ceiling slab and fixtures the way render_room.py does.
-            var hidden = Names[i] == "top" ? HideCeiling() : null;
+            result.Add(new NamedView { name = Names[i], view = view, hideCeiling = Names[i] == "top" });
+        }
+        if (!AddWindowViews(baseViews, result)) ok = false;
+        if (!AddRouteViews(result)) ok = false;
+        return ok;
+    }
+
+    private static bool RenderAll()
+    {
+        var views = new List<NamedView>();
+        bool ok = BuildViews(views);
+
+        string repoRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+        string outDir = Path.Combine(repoRoot, "out", "render");
+        Directory.CreateDirectory(outDir);
+
+        foreach (var nv in views)
+        {
+            string path = Path.Combine(outDir, "unity-" + nv.name + ".png");
+            var hidden = nv.hideCeiling ? HideCeiling() : null;
             try
             {
-                if (!RenderView(view, path, Names[i])) ok = false;
+                if (!RenderView(nv.view, path, nv.name)) ok = false;
             }
             finally
             {
                 if (hidden != null) foreach (var r in hidden) r.enabled = true;
             }
         }
-        if (!RenderWindowViews(baseViews, outDir)) ok = false;
         return ok;
+    }
+
+    // Views derived from RouteGraph route points (KTD12). The scene is the room frame turned 180 degrees about the vertical axis (see RenderViewCatalog): Unity position = (-x, h, -y); yaw = heading + 180.
+    private static bool AddRouteViews(List<NamedView> result)
+    {
+        foreach (var def in RenderViewCatalog.Views)
+        {
+            if (def.RoutePointId == null) continue;
+            var v = new View
+            {
+                pos = new Vector3(def.UnityX, def.UnityY, def.UnityZ),
+                rot = Quaternion.Euler(0f, def.UnityYawDeg, 0f),
+                fov = 60f,
+            };
+            Debug.Log($"[RoomRender] view {def.Name} pos={v.pos} forward={v.rot * Vector3.forward} fov={v.fov} route={def.RoutePointId}");
+            result.Add(new NamedView { name = def.Name, view = v });
+        }
+        return true;
     }
 
     // U6: two views of the reactor window (the glass pane named Window_Glass). A seated operator cannot turn to the window
     // (it is behind the chair, outside SeatedYawRange), so "window-seat" is a camera at the seat position at the real SEATED eye
     // height (the eye HallSightline.Seat() checks) aimed at the glass; "window-stand" is taken from STAND_Center.
-    private static bool RenderWindowViews(View?[] baseViews, string outDir)
+    private static bool AddWindowViews(View?[] baseViews, List<NamedView> result)
     {
         var glass = FindInScene("Window_Glass");
         var glassR = glass != null ? glass.GetComponent<Renderer>() : null;
@@ -252,7 +311,7 @@ public static class RoomRender
             v.ortho = false;
             v.fov = 60f;
             Debug.Log($"[RoomRender] view {names[i]} pos={v.pos} forward={v.rot * Vector3.forward} fov={v.fov}");
-            if (!RenderView(v, Path.Combine(outDir, "unity-" + names[i] + ".png"), names[i])) ok = false;
+            result.Add(new NamedView { name = names[i], view = v });
         }
         return ok;
     }
@@ -349,7 +408,7 @@ public static class RoomRender
         return true;
     }
 
-    private static Transform FindInScene(string name)
+    internal static Transform FindInScene(string name)
     {
         var scene = SceneManager.GetActiveScene();
         foreach (var root in scene.GetRootGameObjects())

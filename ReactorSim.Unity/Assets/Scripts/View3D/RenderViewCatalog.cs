@@ -1,0 +1,78 @@
+using System;
+using System.Collections.Generic;
+
+namespace ReactorSim
+{
+    // Pure catalog (no UnityEngine) of the named render views RoomRender and RenderPerf walk. Control-room views keep their scene
+    // anchors (the editor reads the real pose from the scene); hall and wing views derive from RouteGraph route points.
+    // Frame: room frame of RouteGraph (X, Y plan, H height; heading from +y toward +x). The built scene is that frame turned 180
+    // degrees about the vertical axis (measured: STAND_Center, room frame (6.0, 4.5), sits at Unity (-6.0, 1.65, -4.5)), so
+    //     Unity position = (-X, H, -Y)       and       Unity yaw = HeadingDeg + 180 (wrapped to 0..360).
+    // For anchored views X/Y/H are a nominal reference (the control room centre at standing eye height), used for validation only.
+    public static class RenderViewCatalog
+    {
+        public sealed class ViewDef
+        {
+            public string Name;
+            /// <summary>Scene object whose transform is the camera pose, or null when the pose is derived.</summary>
+            public string AnchorName;
+            /// <summary>RouteGraph route point the pose derives from, or null for scene-anchored views.</summary>
+            public string RoutePointId;
+            public string RoomId;
+            /// <summary>Name of the scene root that must exist for the view to mean anything.</summary>
+            public string RootName;
+            public float X, Y, H, HeadingDeg;
+            public float UnityX { get { return -X; } }
+            public float UnityY { get { return H; } }
+            public float UnityZ { get { return -Y; } }
+            public float UnityYawDeg { get { return (HeadingDeg + 180f) % 360f; } }
+        }
+
+        public static readonly IList<ViewDef> Views;
+
+        static RenderViewCatalog()
+        {
+            var list = new List<ViewDef>();
+            RouteGraph.Room control = RouteGraph.FindRoom(RouteGraph.ControlRoomId);
+            float cx = control != null ? 0.5f * (control.Interior.MinX + control.Interior.MaxX) : RouteGraph.RoomWidth * 0.5f;
+            float cy = control != null ? 0.5f * (control.Interior.MinY + control.Interior.MaxY) : RouteGraph.RoomDepth * 0.5f;
+            float eye = OperatorMath.StandingEyeHeight;
+
+            list.Add(Anchored("seat", "CAM_Seat_A1", cx, cy, eye));
+            list.Add(Anchored("stand", "CAM_Stand_Center", cx, cy, eye));
+            list.Add(Anchored("top", "CAM_Top", cx, cy, RouteGraph.RoomCeiling));
+            list.Add(Anchored("window-seat", "Window_Glass", cx, cy, eye));
+            list.Add(Anchored("window-stand", "Window_Glass", cx, cy, eye));
+            list.Add(Routed("hall-deck", "route.deck_rim", "ReactorHall"));
+            Views = list;
+        }
+
+        private static ViewDef Anchored(string name, string anchor, float x, float y, float h)
+        {
+            return new ViewDef { Name = name, AnchorName = anchor, RoomId = RouteGraph.ControlRoomId, RootName = "ControlRoom", X = x, Y = y, H = h, HeadingDeg = 0f };
+        }
+
+        private static ViewDef Routed(string name, string routePointId, string rootName)
+        {
+            foreach (var p in RouteGraph.RoutePoints)
+                if (p.Id == routePointId)
+                    return new ViewDef { Name = name, RoutePointId = p.Id, RoomId = p.RoomId, RootName = rootName, X = p.X, Y = p.Y, H = p.FloorH + p.EyeHeight, HeadingDeg = p.HeadingDeg };
+            throw new InvalidOperationException("unknown route point " + routePointId);
+        }
+
+        public static ViewDef Find(string name)
+        {
+            foreach (var v in Views) if (v.Name == name) return v;
+            return null;
+        }
+
+        /// <summary>Names of the views whose chunk root does not exist in the scene. Empty when every view can render.</summary>
+        public static List<string> Resolve(Func<string, bool> rootExists)
+        {
+            if (rootExists == null) throw new ArgumentNullException("rootExists");
+            var missing = new List<string>();
+            foreach (var v in Views) if (!rootExists(v.RootName)) missing.Add(v.Name);
+            return missing;
+        }
+    }
+}

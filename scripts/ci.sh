@@ -6,7 +6,8 @@
 #   bash scripts/ci.sh
 #   UNITY_EXE="/Applications/Unity/Hub/Editor/6000.6.11f1/Unity.app/Contents/MacOS/Unity" bash scripts/ci.sh
 #   (UNITY_EXE also runs RoundTripCheck.Run: play mode, no graphics; RoundTripCheck.RunNegative is run by hand.)
-#   ROOM_RENDER=1 UNITY_EXE=... bash scripts/ci.sh   # + play-mode room render (needs a GPU session; writes out/render/unity-*.png)
+#   ROOM_RENDER=1 UNITY_EXE=... bash scripts/ci.sh   # + play-mode room render of every catalog view (needs a GPU session; writes out/render/unity-*.png)
+#   PERF=1 UNITY_EXE=... bash scripts/ci.sh          # + render-cost probe per view (RenderPerf.Run; needs a GPU session; writes out/perf/perf-<view>.json)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
@@ -113,6 +114,10 @@ if [ -n "${UNITY_EXE:-}" ]; then
     unity_gfx RoomRender.Run
     say "Unity: live reactor inspection"
     unity_gfx ReactorAssetPlayCheck.Run
+  fi
+  if [ "${PERF:-}" = "1" ]; then
+    say "Unity: render perf probe (play mode, with graphics; out/perf/perf-<view>.json)"
+    unity_gfx RenderPerf.Run
   fi
 else
   say "Unity checks skipped (set UNITY_EXE to run them)"
