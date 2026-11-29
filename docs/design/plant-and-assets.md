@@ -211,6 +211,17 @@ group plate.
 | `equip.condenser` | condenser | pressure, hotwell, vacuum pump `% command` |
 | `equip.feed_pump_group` | feed pumps (one group plate) | delivered `% rated`, pump `% command`, supply |
 
+Authored in `Blender/scripts/make_turbine_hall.py` (asset `TurbineHall`, about 4,900 triangles, one master material per mesh) and placed
+by `WingBuilder` under `Wing_TurbineHall`. Each equipment ID has a pivot `RS_THL_<Turbine|Generator|Condenser|FeedPumpGroup>_PIV`, a
+plate pivot `RS_THL_Plate<Name>_PIV` and a front-face marker `RS_THL_Plate<Name>_Text_PIV` (its offset from the plate pivot is the
+facing the live text is oriented by). The turbine rotor is `ROTOR_TurbineHall_PIV` with the axis marker
+`RS_ROD_RotorAxis_TurbineHall_PIV` and the only plant binding (`plant.turb.speed`); the hall's display cutaway keeps `ROTOR_Turbine_PIV`
+and manifest identities are unique, so the two rotors have different names. The train stands north of the walk lane (turbine and generator
+on one axis, `y` 6.5); the condenser and the feed pumps stand south of it, so the entrance and floor route points (`y` 2.0) stay clear.
+Footprints (`TurbineHallModel.Footprint`, also the collider boxes): turbine x 34.0 to 46.5, y 5.0 to 8.0; generator x 46.5 to 55.5,
+y 5.0 to 8.0; condenser x 37.0 to 49.0, y -5.0 to -1.3; feed pumps x 50.8 to 57.8, y -7.0 to -1.3. `TurbineHallBinder` fails at scene
+start naming any missing pivot, plate or marker.
+
 **Caps** (per space; a measured count over a cap fails the check). Sized from the existing hall budget: triangles are a share of
 `MaxHallTriangles` (120,000), renderers one per 200 triangles, colliders a quarter of the renderers (the hall has none and the room
 has no numeric cap, so those two are an original design choice), lights inside the 4-light pixel count with touching spaces summing
@@ -227,7 +238,7 @@ to at most 4. Wing lights light only the Wing layer.
 **Other IDs** for Phase 3: `route.door_east`, `route.corridor_mid`, `route.lift_lobby`, `route.lift_lower`, `route.lift_upper`,
 `route.deck_rim`, `route.turbine_entrance`, `route.turbine_floor` (standing points, also in `layout.json` `route_points` under the
 upper-case key, e.g. `ROUTE_DOOR_EAST`; they sit outside `operating_points` because every board-facing check iterates that).
-Equipment IDs (turbine, generator, condenser, feed-pump group and their plates) are added with unit U4.
+The equipment IDs above are the turbine hall's; their pivots and plates are listed with the equipment table.
 
 ## 5. Blender → Unity workflow
 

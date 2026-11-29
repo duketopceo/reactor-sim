@@ -1,0 +1,93 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace ReactorSim
+{
+    // Pure (no UnityEngine) budget evaluation for the render-cost gate (world rework KTD10). PerfBudgetCheck feeds it the
+    // out/perf reports and design/perf-baseline.json. Control-room and hall views: batches at most the pre-rework baseline,
+    // SetPass calls at most baseline + 10 % (never less than +1: SetPass moves by 1 between runs). Wing views: batches at most
+    // 600 and triangles at most 400,000. The crew view and frame time are reported, never gated.
+    public static class PerfBudget
+    {
+        public const double SetPassTolerance = 0.10;
+        public const int WingMaxBatches = 600;
+        public const int WingMaxTriangles = 400000;
+
+        public static readonly string[] RoomViews = { "seat", "stand", "top", "window-seat", "window-stand", "hall-deck" };
+        public static readonly string[] WingViews = { "corridor", "lift-lobby", "lift", "deck", "turbine-entrance", "turbine-floor" };
+
+        public sealed class Baseline
+        {
+            public double Batches, SetPassCalls;
+        }
+
+        public sealed class Limits
+        {
+            public double MaxBatches, MaxSetPass;
+            public double? MaxTriangles;
+        }
+
+        public static Limits RoomLimits(double baselineBatches, double baselineSetPass)
+        {
+            double tolerant = Math.Floor(baselineSetPass * (1.0 + SetPassTolerance) + 1e-9);
+            return new Limits { MaxBatches = baselineBatches, MaxSetPass = Math.Max(tolerant, baselineSetPass + 1.0) };
+        }
+
+        public static Limits WingLimits()
+        {
+            return new Limits { MaxBatches = WingMaxBatches, MaxSetPass = double.PositiveInfinity, MaxTriangles = WingMaxTriangles };
+        }
+
+        /// <summary>The limits for a view, or null with no error for a report-only view (crew). Null with an error when a gated room view has no baseline.</summary>
+        public static Limits LimitsFor(string view, IDictionary<string, Baseline> baseline, out string error)
+        {
+            error = null;
+            if (Array.IndexOf(WingViews, view) >= 0) return WingLimits();
+            if (Array.IndexOf(RoomViews, view) < 0) return null;
+            Baseline b;
+            if (baseline == null || !baseline.TryGetValue(view, out b))
+            {
+                error = view + ": no entry in the perf baseline";
+                return null;
+            }
+            return RoomLimits(b.Batches, b.SetPassCalls);
+        }
+
+        /// <summary>Failure lines, each naming the view and the metric. Empty when the view is within its limits.</summary>
+        public static List<string> Evaluate(string view, PerfReport report, Limits limits)
+        {
+            var failures = new List<string>();
+            if (report == null) { failures.Add(view + ": perf report missing"); return failures; }
+            string mismatch = ViewMismatch(view, report);
+            if (mismatch != null) { failures.Add(mismatch); return failures; }
+            Gate(failures, view, "batches", report.Batches, limits.MaxBatches);
+            if (!double.IsPositiveInfinity(limits.MaxSetPass)) Gate(failures, view, "setpass", report.SetPassCalls, limits.MaxSetPass);
+            if (limits.MaxTriangles.HasValue) Gate(failures, view, "triangles", report.Triangles, limits.MaxTriangles.Value);
+            return failures;
+        }
+
+        /// <summary>Report-only views have no limits but still need a readable report for their own view; null when it has one, else a failure line.</summary>
+        public static string ReportOnlyProblem(string view, PerfReport report, string readError)
+        {
+            if (readError != null) return view + ": " + readError;
+            if (report == null) return view + ": perf report missing";
+            return ViewMismatch(view, report);
+        }
+
+        /// <summary>Null when the report's view field names the view its file was loaded for; otherwise a failure naming that view.</summary>
+        public static string ViewMismatch(string view, PerfReport report)
+        {
+            if (report == null || report.View == view) return null;
+            return view + ": perf report view field is \"" + report.View + "\", expected \"" + view + "\"";
+        }
+
+        private static void Gate(List<string> failures, string view, string metric, PerfValue value, double max)
+        {
+            if (!value.Available) { failures.Add(view + " " + metric + ": counter unavailable"); return; }
+            if (value.Value > max)
+                failures.Add(view + " " + metric + ": " + value.Value.ToString("0.##", CultureInfo.InvariantCulture)
+                    + " exceeds the limit " + max.ToString("0.##", CultureInfo.InvariantCulture));
+        }
+    }
+}

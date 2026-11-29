@@ -86,5 +86,31 @@ namespace ReactorSim.Core.Tests
                 Assert.Equal(1.0, len, 9);
             }
         }
+
+        // World rework U5: on the operating deck and in the lift's upper landing the hall is around the camera, so the window gate must not hide it.
+        [Fact]
+        public void EyeAtOrAboveDeckLevelIsInsideTheHall()
+        {
+            double deck = RouteGraph.DeckFloorH;
+            Assert.True(HallVisibilityMath.EyeInHallLevel(deck + OperatorMath.StandingEyeHeight, deck));
+            Assert.True(HallVisibilityMath.EyeInHallLevel(deck - HallVisibilityMath.HallLevelMarginM + 0.01, deck));
+        }
+
+        [Fact]
+        public void EyeInTheControlRoomOrTheLowerLiftIsNotInTheHallLevel()
+        {
+            double deck = RouteGraph.DeckFloorH;
+            Assert.False(HallVisibilityMath.EyeInHallLevel(OperatorMath.StandingEyeHeight, deck));
+            Assert.False(HallVisibilityMath.EyeInHallLevel(0.0, deck));
+            Assert.False(HallVisibilityMath.EyeInHallLevel(deck - HallVisibilityMath.HallLevelMarginM - 0.5, deck));
+        }
+
+        [Fact]
+        public void NonFiniteEyeOrDeckIsNotInTheHallLevel()
+        {
+            Assert.False(HallVisibilityMath.EyeInHallLevel(double.NaN, 16.1));
+            Assert.False(HallVisibilityMath.EyeInHallLevel(20.0, double.NaN));
+            Assert.False(HallVisibilityMath.EyeInHallLevel(double.PositiveInfinity, 16.1));
+        }
     }
 }

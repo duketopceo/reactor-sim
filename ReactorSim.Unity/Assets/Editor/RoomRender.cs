@@ -6,13 +6,15 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using ReactorSim;
 
 // Renders the control room from named viewpoints IN PLAY MODE (so PlantBridge, CRT pages and the operator have
 // initialised) and writes <repo>/out/render/unity-<name>.png (1600x900, or ROOM_RENDER_SIZE=WxH / -roomRenderSize WxH). KTD7: this is the render the gates trust.
 //   "<Unity.exe>" -batchmode -projectPath ReactorSim.Unity -executeMethod RoomRender.Run -logFile out/unity-RoomRender.log
 // Needs a graphics device: do NOT pass -nographics. Do NOT pass -quit either: the work finishes asynchronously
 // (play mode), and the method exits the editor itself with 0 (all PNGs good) or 1 (any failure).
-// Anchors: CAM_Seat_A1, CAM_Stand_Center, CAM_Top. When NONE exist (today's room) fixed viewpoints computed from
+// Views come from RenderViewCatalog: seat, stand, top, window-seat, window-stand and hall-deck (route.deck_rim); a view whose chunk
+// root is missing fails the run. Anchors: CAM_Seat_A1, CAM_Stand_Center, CAM_Top. When NONE exist (today's room) fixed viewpoints computed from
 // the ControlRoom renderers' bounds are used; when some exist and one is missing the run fails naming it.
 // Log lines: "[RoomRender] OK <path> <bytes>" / "[RoomRender] FAIL ...".
 [InitializeOnLoad]
@@ -153,7 +155,7 @@ public static class RoomRender
         if (Application.isBatchMode) EditorApplication.Exit(code);
     }
 
-    private struct View
+    internal struct View
     {
         public Vector3 pos;
         public Quaternion rot;
@@ -162,8 +164,36 @@ public static class RoomRender
         public float fov;
     }
 
-    private static bool RenderAll()
+    internal struct NamedView
     {
+        public string name;
+        public View view;
+        public bool hideCeiling;
+        public int cullingMask;           // 0 = the operator camera's mask (no head or torso of the local body)
+        public Action prepare, cleanup;   // runs around the render of this view (the crew view places its avatars)
+    }
+
+    // The scene root a catalog view needs (ControlRoom, ReactorHall, later wing roots). Inactive roots count: HallVisibility
+    // switches the hall off whenever the window is out of frame.
+    internal static bool RootExists(string rootName)
+    {
+        var scene = SceneManager.GetActiveScene();
+        foreach (var root in scene.GetRootGameObjects())
+            if (root.name == rootName) return true;
+        return false;
+    }
+
+    // Resolves every RenderViewCatalog view to a camera pose. False (with an error logged) when a chunk root or anchor is missing,
+    // so a render never silently produces an empty image. Order: control-room views, then window views, then route-derived views.
+    internal static bool BuildViews(List<NamedView> result)
+    {
+        var missingRoots = RenderViewCatalog.Resolve(RootExists);
+        if (missingRoots.Count > 0)
+        {
+            Debug.LogError("[RoomRender] FAIL missing chunk root for view(s): " + string.Join(", ", missingRoots.ToArray()));
+            return false;
+        }
+
         var anchors = new Transform[Anchors.Length];
         var present = new List<string>();
         var missing = new List<string>();
@@ -181,15 +211,10 @@ public static class RoomRender
         if (fallback)
             Debug.Log("[RoomRender] no CAM_* anchors in the scene; using fixed viewpoints from the ControlRoom bounds");
 
-        string repoRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
-        string outDir = Path.Combine(repoRoot, "out", "render");
-        Directory.CreateDirectory(outDir);
-
         bool ok = true;
         var baseViews = new View?[2];
         for (int i = 0; i < Anchors.Length; i++)
         {
-            string path = Path.Combine(outDir, "unity-" + Names[i] + ".png");
             View view;
             if (fallback)
             {
@@ -209,24 +234,112 @@ public static class RoomRender
             if (i < 2) baseViews[i] = view;   // seat and stand positions seed the window views below
             Debug.Log($"[RoomRender] view {Names[i]} pos={view.pos} forward={view.rot * Vector3.forward} fov={view.fov} ortho={view.ortho}");
             // The top view looks down through the roof: hide the ceiling slab and fixtures the way render_room.py does.
-            var hidden = Names[i] == "top" ? HideCeiling() : null;
+            result.Add(new NamedView { name = Names[i], view = view, hideCeiling = Names[i] == "top" });
+        }
+        if (!AddWindowViews(baseViews, result)) ok = false;
+        if (!AddRouteViews(result)) ok = false;
+        if (!AddCrewView(result)) ok = false;
+        return ok;
+    }
+
+    private static bool RenderAll()
+    {
+        var views = new List<NamedView>();
+        bool ok = BuildViews(views);
+
+        string repoRoot = DesignData.RepoRoot;
+        string outDir = Path.Combine(repoRoot, "out", "render");
+        Directory.CreateDirectory(outDir);
+
+        foreach (var nv in views)
+        {
+            string path = Path.Combine(outDir, "unity-" + nv.name + ".png");
+            var hidden = nv.hideCeiling ? HideCeiling() : null;
             try
             {
-                if (!RenderView(view, path, Names[i])) ok = false;
+                if (nv.prepare != null) nv.prepare();
+                if (!RenderView(nv.view, path, nv.name, nv.cullingMask, !nv.hideCeiling)) ok = false;
             }
             finally
             {
                 if (hidden != null) foreach (var r in hidden) r.enabled = true;
+                if (nv.cleanup != null) nv.cleanup();
             }
         }
-        if (!RenderWindowViews(baseViews, outDir)) ok = false;
         return ok;
+    }
+
+    // Views derived from RouteGraph route points (KTD12). The scene is the room frame turned 180 degrees about the vertical axis (see RenderViewCatalog): Unity position = (-x, h, -y); yaw = heading + 180.
+    private static bool AddRouteViews(List<NamedView> result)
+    {
+        foreach (var def in RenderViewCatalog.Views)
+        {
+            if (def.RoutePointId == null) continue;
+            var v = new View
+            {
+                pos = new Vector3(def.UnityX, def.UnityY, def.UnityZ),
+                rot = Quaternion.Euler(0f, def.UnityYawDeg, 0f),
+                fov = 60f,
+            };
+            Debug.Log($"[RoomRender] view {def.Name} pos={v.pos} forward={v.rot * Vector3.forward} fov={v.fov} route={def.RoutePointId}");
+            result.Add(new NamedView { name = def.Name, view = v });
+        }
+        return true;
+    }
+
+    // World rework U4: the crew view. Two avatars (tint slots 1 and 2) stand at STAND_primary and STAND_safety, turned toward a
+    // camera that looks at them from inside the stand arc, eye height 1.5 m. The avatars exist only while this view renders.
+    private static bool AddCrewView(List<NamedView> result)
+    {
+        var spawner = CrewAvatarSpawner.Find();
+        var centre = FindInScene("STAND_Center");
+        var a = FindInScene(OperatorMath.StandAnchorForKey(2));
+        var b = FindInScene(OperatorMath.StandAnchorForKey(3));
+        if (spawner == null || spawner.template == null || centre == null || a == null || b == null)
+        {
+            Debug.LogError("[RoomRender] FAIL crew view: needs the CrewAvatars template and the STAND_Center, STAND_primary and STAND_safety anchors (rebuild with ReactorSim > Build Phase-2 Scene)");
+            return false;
+        }
+        Vector3 mid = (a.position + b.position) * 0.5f;
+        Vector3 outward = mid - centre.position;
+        outward.y = 0f;
+        outward = outward.sqrMagnitude > 1e-4f ? outward.normalized : Vector3.forward;
+        Vector3 camPos = mid - outward * 3.2f;
+        camPos.y = a.position.y + 1.5f;
+        Vector3 target = mid + Vector3.up * 0.95f;
+        var v = new View { pos = camPos, rot = Quaternion.LookRotation((target - camPos).normalized, Vector3.up), fov = 60f };
+        var placed = new List<GameObject>();
+        Debug.Log($"[RoomRender] view crew pos={v.pos} forward={v.rot * Vector3.forward} fov={v.fov} stands={a.name},{b.name}");
+        result.Add(new NamedView
+        {
+            name = "crew",
+            view = v,
+            // Remote avatars sit on the default layer; the local body (both its layers) stays out of this picture.
+            cullingMask = ~((1 << CrewAvatarPoseModel.LocalBodyHiddenLayer) | (1 << CrewAvatarPoseModel.LocalBodyLimbsLayer)),
+            prepare = () =>
+            {
+                Transform[] stands = { a, b };
+                for (int i = 0; i < 2; i++)
+                {
+                    Vector3 toCam = camPos - stands[i].position;
+                    float yaw = Mathf.Atan2(toCam.x, toCam.z) * Mathf.Rad2Deg;
+                    var avatar = spawner.Place("RenderCrew_" + i, stands[i].position, yaw, i + 1);
+                    if (avatar != null) placed.Add(avatar.gameObject);
+                }
+            },
+            cleanup = () =>
+            {
+                foreach (var go in placed) if (go != null) { go.SetActive(false); UnityEngine.Object.Destroy(go); }
+                placed.Clear();
+            },
+        });
+        return true;
     }
 
     // U6: two views of the reactor window (the glass pane named Window_Glass). A seated operator cannot turn to the window
     // (it is behind the chair, outside SeatedYawRange), so "window-seat" is a camera at the seat position at the real SEATED eye
     // height (the eye HallSightline.Seat() checks) aimed at the glass; "window-stand" is taken from STAND_Center.
-    private static bool RenderWindowViews(View?[] baseViews, string outDir)
+    private static bool AddWindowViews(View?[] baseViews, List<NamedView> result)
     {
         var glass = FindInScene("Window_Glass");
         var glassR = glass != null ? glass.GetComponent<Renderer>() : null;
@@ -252,7 +365,7 @@ public static class RoomRender
             v.ortho = false;
             v.fov = 60f;
             Debug.Log($"[RoomRender] view {names[i]} pos={v.pos} forward={v.rot * Vector3.forward} fov={v.fov}");
-            if (!RenderView(v, Path.Combine(outDir, "unity-" + names[i] + ".png"), names[i])) ok = false;
+            result.Add(new NamedView { name = names[i], view = v });
         }
         return ok;
     }
@@ -273,7 +386,7 @@ public static class RoomRender
         return hidden;
     }
 
-    private static bool RenderView(View v, string path, string label)
+    private static bool RenderView(View v, string path, string label, int cullingMask, bool occlusion = true)
     {
         var go = new GameObject("RoomRender_Cam_" + label);
         // HallVisibility gates the hall on Camera.main (the operator's camera, which may face away from the window); this camera is
@@ -292,9 +405,12 @@ public static class RoomRender
             cam.backgroundColor = new Color(0.05f, 0.05f, 0.08f, 1f);
             cam.nearClipPlane = 0.05f;
             cam.farClipPlane = 500f;
+            // Same layers as the player's camera: the local body's head and torso are never drawn, its arms and legs are.
+            cam.cullingMask = cullingMask != 0 ? cullingMask : CrewAvatarPoseModel.OperatorCullingMask(~0);
             cam.orthographic = v.ortho;
             if (v.ortho) cam.orthographicSize = v.orthoSize; else cam.fieldOfView = v.fov;
             cam.aspect = (float)Width / Height;
+            cam.useOcclusionCulling = occlusion;   // the top view hides the ceiling renderers, which the baked occlusion would still honour
             cam.targetTexture = rt;
             cam.Render();
 
@@ -349,7 +465,7 @@ public static class RoomRender
         return true;
     }
 
-    private static Transform FindInScene(string name)
+    internal static Transform FindInScene(string name)
     {
         var scene = SceneManager.GetActiveScene();
         foreach (var root in scene.GetRootGameObjects())

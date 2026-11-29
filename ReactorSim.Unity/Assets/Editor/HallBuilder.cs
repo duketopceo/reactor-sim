@@ -35,21 +35,27 @@ public static class HallBuilder
         // Warm greys for the building, brushed stainless for the vessel (metallic but not a mirror: nothing in the hall for it to
         // reflect), cream paint on the containment, safety yellow on the crane; the water is the only strongly blue thing. The
         // colours and the light levels live in HallPalette, where HallExposureTests checks they neither blow out nor go black.
-        Material concrete = makeMaterial("M_HallConcrete", Rgb(HallPalette.Concrete), false, false);
+        // Concrete and deck carry the baked poured-concrete map (formwork seams, tie holes) tinted to the palette; it needs UVs, which the
+        // shell meshes below write (MeshBuilder.UvTile). Without the map (a bare checkout) the materials fall back to the flat palette colour.
+        var concreteMap = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Blender/Textures/T_HallConcrete_BaseColor.png");
+        if (concreteMap == null) Debug.LogWarning("[HallBuilder] T_HallConcrete_BaseColor.png missing; hall concrete stays a flat colour.");
+        Material concrete = makeMaterial("M_HallConcrete", ConcreteTint(HallPalette.Concrete, concreteMap != null), false, false);
         concrete.EnableKeyword("_EMISSION");
         concrete.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
         float ce = HallPalette.ConcreteEmission;
         if (concrete.HasProperty("_EmissionColor")) concrete.SetColor("_EmissionColor", new Color(ce, ce, ce * 1.1f));
         // A visibly cool submerged wall gives the gallery a sense of water depth without obscuring the core.
-        Material underwaterWall = makeMaterial("M_HallUnderwater", new Color(0.13f, 0.34f, 0.42f), false, false);
+        Material underwaterWall = makeMaterial("M_HallUnderwater", new Color(0.10f, 0.34f, 0.40f), false, false);
         underwaterWall.EnableKeyword("_EMISSION");
         underwaterWall.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-        if (underwaterWall.HasProperty("_EmissionColor")) underwaterWall.SetColor("_EmissionColor", new Color(0.02f, 0.10f, 0.16f));
-        Material deck = makeMaterial("M_HallDeck", Rgb(HallPalette.Deck), false, false);
+        if (underwaterWall.HasProperty("_EmissionColor")) underwaterWall.SetColor("_EmissionColor", Glow(0.55f));
+        Material deck = makeMaterial("M_HallDeck", ConcreteTint(HallPalette.Deck, concreteMap != null), false, false);
+        if (concreteMap != null) { concrete.mainTexture = concreteMap; deck.mainTexture = concreteMap; }
+        Tune(deck, 0f, 0.12f);
         Material tile = makeMaterial("M_PoolTile", Rgb(HallPalette.PoolTile), false, false);
         tile.EnableKeyword("_EMISSION");
         tile.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-        if (tile.HasProperty("_EmissionColor")) tile.SetColor("_EmissionColor", new Color(0.02f, 0.12f, 0.19f));
+        if (tile.HasProperty("_EmissionColor")) tile.SetColor("_EmissionColor", Glow(0.3f));
         Material steel = makeMaterial("M_HallSteel", Rgb(HallPalette.Stainless), false, false);
         Material dark = makeMaterial("M_HallSteelDark", Rgb(HallPalette.DarkSteel), false, false);
         Material paint = makeMaterial("M_ContainmentPaint", Rgb(HallPalette.ContainmentPaint), false, false);
@@ -61,15 +67,25 @@ public static class HallBuilder
         Tune(cranePaint, 0.1f, 0.4f);
         // Water: the surface carries an emissive baseline so the pool reads blue at zero power and under any lighting; the
         // volume is two tints (teal near the surface, deep blue below) so depth shows as a colour change, not only as darkness.
+        // The glow is emission (HallPalette.PoolGlow), never a lamp: the hall's four pixel lights are all spoken for.
         Material waterVolumeShallow = makeMaterial("M_PoolVolumeShallow", Rgb(HallPalette.ShallowWater, 0.05f), true, false);
-        Material waterVolumeDeep = makeMaterial("M_PoolVolumeDeep", Rgb(HallPalette.DeepWater, 0.08f), true, false);
-        Material waterSurface = makeMaterial("M_PoolSurface", new Color(0.10f, 0.50f, 0.70f, 0.10f), true, false);
-        waterSurface.EnableKeyword("_EMISSION");
-        waterSurface.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-        if (waterSurface.HasProperty("_EmissionColor")) waterSurface.SetColor("_EmissionColor", new Color(0.01f, 0.07f, 0.13f));
+        Material waterVolumeDeep = makeMaterial("M_PoolVolumeDeep", Rgb(HallPalette.DeepWater, 0.09f), true, false);
+        Material waterSurface = makeMaterial("M_PoolSurface", new Color(0.08f, 0.50f, 0.58f, 0.12f), true, false);
+        foreach (var wm in new[] { waterVolumeShallow, waterVolumeDeep, waterSurface })
+        {
+            wm.EnableKeyword("_EMISSION");
+            wm.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        }
+        if (waterVolumeShallow.HasProperty("_EmissionColor")) waterVolumeShallow.SetColor("_EmissionColor", Glow(0.5f));
+        if (waterVolumeDeep.HasProperty("_EmissionColor")) waterVolumeDeep.SetColor("_EmissionColor", Glow(0.3f));
+        if (waterSurface.HasProperty("_EmissionColor")) waterSurface.SetColor("_EmissionColor", Glow(0.3f));
 
         // ---- shell: hall wall, deck, ceiling, floor, pool wall ----
-        var ang = Angles(D, Rh);
+        // The lift opening (RouteGraph.HallLiftOpening, a non-window wall): the wall strips between its two edges stop at the deck,
+        // keep the sill below, and resume as a lintel above the opening. The edges are real sample angles, so the cut is exact.
+        float openA, openB;
+        OpeningAngles(T, out openA, out openB);
+        var ang = Angles(D, Rh, openA, openB);
         var hallEdge = new List<Vector2>();
         var poolEdge = new List<Vector2>();
         foreach (float a in ang)
@@ -80,8 +96,9 @@ public static class HallBuilder
         }
         // wall: curved part full height; the straight stretch on the control-room wall plane only up to the room floor (above
         // it the room's own wall is there)
-        var arcWall = new MeshBuilder();
-        var chordWall = new MeshBuilder();
+        float tileM = concreteMap != null ? HallConcreteTileM : 0f;
+        var arcWall = new MeshBuilder { UvTile = tileM, PolarUv = true };
+        var chordWall = new MeshBuilder { UvTile = tileM };
         var submergedWall = new MeshBuilder();
         for (int i = 0; i + 1 < hallEdge.Count; i++)
         {
@@ -92,17 +109,22 @@ public static class HallBuilder
             else
             {
                 submergedWall.AddWallStrip(seg, 0f, water, true);
-                arcWall.AddWallStrip(seg, water, ceilY, true);
+                if (midAngle > Mathf.Min(openA, openB) && midAngle < Mathf.Max(openA, openB))
+                {
+                    arcWall.AddWallStrip(seg, water, deckY, true);
+                    arcWall.AddWallStrip(seg, deckY + RouteGraph.HallLiftOpening.Height, ceilY, true);
+                }
+                else arcWall.AddWallStrip(seg, water, ceilY, true);
             }
         }
         arcWall.Attach(T, "Hall_Wall", concrete);
         submergedWall.Attach(T, "Hall_SubmergedWall", underwaterWall);
         chordWall.Attach(T, "Hall_NearWall", concrete);
 
-        var deckMesh = new MeshBuilder();
+        var deckMesh = new MeshBuilder { UvTile = tileM };
         deckMesh.AddBand(poolEdge, hallEdge, deckY, true);
         deckMesh.Attach(T, "Hall_Deck", deck);
-        var ceiling = new MeshBuilder();
+        var ceiling = new MeshBuilder { UvTile = tileM };
         ceiling.AddFan(Vector2.zero, hallEdge, ceilY, false);
         ceiling.Attach(T, "Hall_Ceiling", concrete);
 
@@ -148,6 +170,8 @@ public static class HallBuilder
         BuildReliefAnchors(T, steel, dark);
         PolarCrane.Build(T, cranePaint, dark, deckY + HallDimensions.CraneRailAboveDeck, Rh, D);
         CableTray.Build(T, dark, Rh - 0.45f, deckY + 3.6f, 0.15f * Mathf.PI, 0.85f * Mathf.PI);
+
+        BuildDressing(T, deckY, cranePaint, dark);
 
         // ---- spent-fuel racks on a ledge on the far wall; their glow follows plant power (U7) ----
         Material rackCells = makeMaterial("M_RackCells", new Color(0.05f, 0.10f, 0.18f), false, true);
@@ -198,6 +222,93 @@ public static class HallBuilder
         FinishHall(root, windowBounds);
         root.AddComponent<ReactorWaterAtmosphere>();
         return root;
+    }
+
+    /// <summary>Metres per tile of the concrete map on the hall shell: one formwork panel.</summary>
+    public const float HallConcreteTileM = 3f;
+    private const string DressingFbx = "Assets/Blender/SetDressing.fbx";
+
+    /// <summary>
+    /// Deck-edge railing, hazard stripe and wall signs (U3). The plan is HallDressing; the railing and plates are the control room's
+    /// SetDressing props (make_set_dressing.py), instanced without colliders and repainted onto hall materials so they batch with the
+    /// crane and tray. The stripe is two small procedural meshes. No lights, no shadows.
+    /// </summary>
+    private static void BuildDressing(Transform hall, float deckY, Material yellow, Material dark)
+    {
+        var group = new GameObject("HallDressing");
+        group.transform.SetParent(hall, false);
+
+        // hazard stripe on the deck, just outside the pool edge: alternating yellow and dark cells round the deck side (baked with the railing below)
+        double a0, a1;
+        float rIn = HallDimensions.PoolRadius + HallDressing.StripeInnerOffset, rOut = HallDimensions.PoolRadius + HallDressing.StripeOuterOffset;
+        HallDressing.EdgeSpan(rOut, out a0, out a1);
+        var yellowCells = new MeshBuilder();
+        var darkCells = new MeshBuilder();
+        float y = deckY + 0.02f;
+        for (int i = 0; i < HallDressing.StripeCells; i++)
+        {
+            float u0 = (float)(a0 + (a1 - a0) * i / HallDressing.StripeCells), u1 = (float)(a0 + (a1 - a0) * (i + 1) / HallDressing.StripeCells);
+            var inner = new List<Vector2> { new Vector2(Mathf.Cos(u0) * rIn, Mathf.Sin(u0) * rIn), new Vector2(Mathf.Cos(u1) * rIn, Mathf.Sin(u1) * rIn) };
+            var outer = new List<Vector2> { new Vector2(Mathf.Cos(u0) * rOut, Mathf.Sin(u0) * rOut), new Vector2(Mathf.Cos(u1) * rOut, Mathf.Sin(u1) * rOut) };
+            ((i & 1) == 0 ? yellowCells : darkCells).AddBand(inner, outer, y, true);
+        }
+        var bins = new Dictionary<Material, List<CombineInstance>>();
+        bins[yellow] = new List<CombineInstance> { new CombineInstance { mesh = yellowCells.ToMesh("HazardStripeYellow"), transform = Matrix4x4.identity } };
+        bins[dark] = new List<CombineInstance> { new CombineInstance { mesh = darkCells.ToMesh("HazardStripeDark"), transform = Matrix4x4.identity } };
+
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(DressingFbx);
+        if (prefab == null) { Debug.LogError("[HallBuilder] " + DressingFbx + " not found; no railing or signs placed."); return; }
+        // The hall is not statically batched in play (it is switched on and off by HallVisibility), so every renderer would be a draw
+        // call, times the pixel lights on it. The stripe, railing and plates are therefore baked into one mesh per material here.
+        Transform rail = ControlRoomSceneBuilder.FindDeep(prefab.transform, "RS_DRS_RailSegment_PIV");
+        if (rail == null) Debug.LogError("[HallBuilder] RailSegment missing from " + DressingFbx);
+        else
+            foreach (HallDressing.Rail r in HallDressing.RailSegments())
+                AddProp(bins, rail, new Vector3((float)r.X, deckY, (float)r.Z), (float)r.YawDeg, 1f, yellow, dark);
+
+        float wallR = HallDimensions.HallRadius - 0.06f;
+        foreach (HallDressing.Sign sg in HallDressing.WallSigns())
+        {
+            Transform src = ControlRoomSceneBuilder.FindDeep(prefab.transform, "RS_DRS_" + sg.Prop + "_PIV");
+            if (src == null) { Debug.LogError("[HallBuilder] sign " + sg.Prop + " missing from " + DressingFbx); continue; }
+            float a = (float)sg.Angle;
+            AddProp(bins, src, new Vector3(Mathf.Cos(a) * wallR, deckY + (float)sg.Height, Mathf.Sin(a) * wallR),
+                    Mathf.Atan2(-Mathf.Cos(a), -Mathf.Sin(a)) * Mathf.Rad2Deg, HallDressing.SignScale, null, dark);
+        }
+        foreach (var kv in bins)
+        {
+            var mesh = new Mesh { name = "HallDressing_" + kv.Key.name, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.CombineMeshes(kv.Value.ToArray(), true, true);
+            var go = new GameObject("HallDressing_" + kv.Key.name);
+            go.transform.SetParent(group.transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = kv.Key;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+        }
+    }
+
+    // One prop instance, as geometry only: front toward the yaw, hall-group space; steel and paint go onto hall materials (beige -> hazard yellow).
+    private static void AddProp(Dictionary<Material, List<CombineInstance>> bins, Transform src, Vector3 at, float yawDeg, float scale, Material beigeTo, Material steelTo)
+    {
+        Matrix4x4 root = Matrix4x4.TRS(at, Quaternion.Euler(0f, yawDeg, 0f) * src.localRotation, src.localScale * scale);
+        foreach (var mr in src.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            var mf = mr.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) continue;
+            Matrix4x4 rel = src.worldToLocalMatrix * mr.transform.localToWorldMatrix;
+            var mats = mr.sharedMaterials;
+            for (int k = 0; k < mats.Length && k < mf.sharedMesh.subMeshCount; k++)
+            {
+                Material m = mats[k];
+                if (m == null) continue;
+                if (beigeTo != null && m.name == "M_ConsoleBeige") m = beigeTo;
+                else if (steelTo != null && m.name == "M_BrushedSteel") m = steelTo;
+                if (!bins.TryGetValue(m, out var list)) bins[m] = list = new List<CombineInstance>();
+                list.Add(new CombineInstance { mesh = mf.sharedMesh, subMeshIndex = k, transform = root * rel });
+            }
+        }
     }
 
     /// <summary>
@@ -275,7 +386,13 @@ public static class HallBuilder
             if (tr.GetComponent<MeshRenderer>() != null && !HallAssetPlacer.IsMoving(tr))
                 GameObjectUtility.SetStaticEditorFlags(tr.gameObject, StaticEditorFlags.BatchingStatic);
         }
-        foreach (var l in root.GetComponentsInChildren<Light>(true)) l.cullingMask = 1 << ControlRoomSceneBuilder.HallLayer;
+        foreach (var l in root.GetComponentsInChildren<Light>(true))
+        {
+            l.cullingMask = 1 << ControlRoomSceneBuilder.HallLayer;
+            // Render budget (world rework U9): the second high-bay lamp and the core light are vertex lights, so a hall object takes at most two
+            // forward passes from the hall (measured: window-stand 420 -> 318 batches, hall-deck 122 -> 88).
+            if (l.name == "HallLight_1" || l.name.Contains("CoreLight")) l.renderMode = LightRenderMode.ForceVertex;
+        }
 
         var binder = root.AddComponent<PlantEquipmentBinder>();
         var bridgeGo = GameObject.Find("PlantSim");
@@ -290,6 +407,16 @@ public static class HallBuilder
     // ---- colour helpers ----
 
     private static Color Rgb(float[] c, float alpha = 1f) { return new Color(c[0], c[1], c[2], alpha); }
+
+    // The palette colour, divided by the concrete map's mean when the map is on (so the lit result matches the palette the tests pin).
+    internal static Color ConcreteTint(float[] albedo, bool mapped)
+    {
+        if (!mapped) return Rgb(albedo);
+        return new Color(HallPalette.TextureTint(albedo[0]), HallPalette.TextureTint(albedo[1]), HallPalette.TextureTint(albedo[2]), 1f);
+    }
+
+    // The pool's teal emission (HallPalette.PoolGlow) at a share of full strength.
+    private static Color Glow(float share) { return new Color(HallPalette.PoolGlow[0] * share, HallPalette.PoolGlow[1] * share, HallPalette.PoolGlow[2] * share); }
 
     // Standard-shader metal and gloss for a hall surface (guarded: other shaders may lack the properties).
     private static void Tune(Material m, float metallic, float smoothness)
@@ -310,15 +437,66 @@ public static class HallBuilder
 
     // Sample angles for one closed sweep from the first point where the hall circle leaves the control-room wall plane, round
     // the circle, to the same point again. The second kink (where the circle meets the plane again) is always a sample.
-    private static List<float> Angles(float D, float Rh)
+    private static List<float> Angles(float D, float Rh, float openA, float openB)
     {
         float k = Mathf.Asin(Mathf.Clamp01(D / Rh));
         var list = new List<float>();
         const int n = 120;
         for (int i = 0; i <= n; i++) list.Add(-k + 2f * Mathf.PI * i / n);
         list.Add(Mathf.PI + k);
+        list.Add(openA);
+        list.Add(openB);
         list.Sort();
         return list;
+    }
+
+    /// <summary>
+    /// The hall axis in the room frame, read from where the hall is really built: a route-frame point (x, y) is Unity (-x, -y), so the
+    /// hall root at Unity (cx, cz) has its axis at route (-cx, -cz). The built axis is x 2.0 (the window centre 3.0 less the vessel shift:
+    /// HallBuilder.Build adds the shift in the mirrored Unity x), not RouteGraph.HallCentreX; WingBuilder and the opening cut use this.
+    /// </summary>
+    public static void RouteAxis(Transform hall, out float x, out float y)
+    {
+        x = -hall.position.x;
+        y = -hall.position.z;
+    }
+
+    /// <summary>Route-frame x where the hall wall circle crosses the line y (the east side, the +x half of the circle).</summary>
+    public static float WallXAtRouteY(Transform hall, float y)
+    {
+        float cx, cy;
+        RouteAxis(hall, out cx, out cy);
+        float dy = y - cy;
+        return cx + Mathf.Sqrt(Mathf.Max(0f, HallDimensions.HallRadius * HallDimensions.HallRadius - dy * dy));
+    }
+
+    /// <summary>True when the route-frame point is on the deck walkway as built: between the pool edge and the hall wall, a body width from each, and clear of the control-room wall plane.</summary>
+    public static bool OnDeckFootprint(Transform hall, float x, float y)
+    {
+        Vector3 local = hall.InverseTransformPoint(new Vector3(-x, 0f, -y));
+        float r = Mathf.Sqrt(local.x * local.x + local.z * local.z);
+        return r >= HallDimensions.PoolRadius + 0.4f && r <= HallDimensions.HallRadius - 0.4f && local.z >= -HallDimensions.PoolAxisFromWall + 0.5f;
+    }
+
+    // Hall-space angles (x = r cos a, z = r sin a, in the sweep from -k) of the two edges of the lift opening: the points where the
+    // hall circle crosses the room-frame lines y = opening.Y -+ Width / 2. A route-frame point (x, y) is Unity (-x, -y).
+    private static void OpeningAngles(Transform hall, out float a, out float b)
+    {
+        var op = RouteGraph.HallLiftOpening;
+        float k = Mathf.Asin(Mathf.Clamp01(HallDimensions.PoolAxisFromWall / HallDimensions.HallRadius));
+        float[] edges = new float[2];
+        for (int i = 0; i < 2; i++)
+        {
+            float y = op.Y + (i == 0 ? -0.5f : 0.5f) * op.Width;
+            float x = WallXAtRouteY(hall, y);
+            Vector3 local = hall.InverseTransformPoint(new Vector3(-x, 0f, -y));
+            float ang = Mathf.Atan2(local.z, local.x);
+            while (ang < -k) ang += 2f * Mathf.PI;
+            while (ang > 2f * Mathf.PI - k) ang -= 2f * Mathf.PI;
+            edges[i] = ang;
+        }
+        a = edges[0];
+        b = edges[1];
     }
 
     private static List<Vector2> ScaleAll(List<Vector2> pts, float s)

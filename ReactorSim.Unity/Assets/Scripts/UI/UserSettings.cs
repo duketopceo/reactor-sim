@@ -10,6 +10,7 @@ public static class UserSettings
     private const string TextKey = "reactorsim.textScale";
     private const string FovKey = "reactorsim.fov";
     private const string SensKey = "reactorsim.mouseSensitivity";
+    private const string ShakeKey = "reactorsim.shakeIntensity";
 
     private const string ChecklistHiddenKey = "reactorsim.checklistHidden";
     private const string InvertYKey = "reactorsim.invertY";
@@ -28,6 +29,7 @@ public static class UserSettings
     private static float textScale = OperatorMath.TextScaleDefault;
     private static float fov = OperatorMath.FovDefault;
     private static float sensitivity = OperatorMath.SensitivityDefault;
+    private static float shakeIntensity = OperatorMath.ShakeIntensityDefault;
 
     /// <summary>Bumped on every change; cheap to poll.</summary>
     public static int Version { get; private set; }
@@ -48,6 +50,13 @@ public static class UserSettings
     {
         get { Load(); return sensitivity; }
         set { Load(); sensitivity = OperatorMath.ClampSensitivity(value); Store(SensKey, sensitivity); }
+    }
+
+    /// <summary>Camera-shake intensity 0 (off) to 1 (full); full when never set.</summary>
+    public static float ShakeIntensity
+    {
+        get { Load(); return shakeIntensity; }
+        set { Load(); shakeIntensity = OperatorMath.ClampShakeIntensity(value); Store(ShakeKey, shakeIntensity); }
     }
 
     /// <summary>Master volume 0-1 (applied to the listener); full when never set.</summary>
@@ -142,6 +151,7 @@ public static class UserSettings
         textScale = OperatorMath.ClampTextScale(Read(TextKey, OperatorMath.TextScaleDefault));
         fov = OperatorMath.ClampFov(Read(FovKey, OperatorMath.FovDefault));
         sensitivity = OperatorMath.ClampSensitivity(Read(SensKey, OperatorMath.SensitivityDefault));
+        shakeIntensity = OperatorMath.ClampShakeIntensity(Read(ShakeKey, OperatorMath.ShakeIntensityDefault));
         checklistHidden = Read(ChecklistHiddenKey, 0f) > 0.5f;
         invertY = Read(InvertYKey, 0f) > 0.5f;
         masterVolume = ReadOptional(MasterVolumeKey);

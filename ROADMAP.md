@@ -11,7 +11,7 @@ This roadmap describes intended work, not a release promise. Progress is measure
 | Phase | Execution plan | Depends on | Status |
 |---|---|---|---|
 | 1 | [Trustworthy plant, controls and audio](docs/plans/2026-11-14-ce-phase-1-trustworthy-plant-plan.md) | Current baseline | In progress |
-| 2 | [Player and first connected buildings](docs/plans/2026-11-14-ce-phase-2-player-buildings-plan.md) | Phase 1 playable baseline | Planned |
+| 2 | [Player and first connected buildings](docs/plans/2026-11-14-ce-phase-2-player-buildings-plan.md) | Phase 1 playable baseline | In progress (wing built and walkable; [world rework](docs/plans/2026-11-29-ce-world-rework-plan.md)) |
 | 3 | [Shared plant and visible crew](docs/plans/2026-11-14-ce-phase-3-shared-crew-plan.md) | Phase 2 route and player | In progress (session contract) |
 | 4 | [Radiation and controlled access](docs/plans/2026-11-14-ce-phase-4-radiation-access-plan.md) | Phase 2 route; Phase 3 for co-op | In progress (dose model) |
 | 5 | [Field operations and maintenance](docs/plans/2026-11-14-ce-phase-5-field-maintenance-plan.md) | Phases 2 and 4; Phase 3 for co-op | Planned |
@@ -100,6 +100,7 @@ Plans may be designed in parallel, but a co-op or whole-plant claim is gated on 
 - Make paths, labels, equipment IDs, process connections, access restrictions and camera feeds consistent with the simulated system graph and status wall. Add elevators or service routes only where navigation and synchronization are verified.
 - Add weather, day/night and environmental ambience where they materially affect the experience or operations; keep plant access and performance robust.
 - Build additions in small connected slices, each with at least one meaningful readout, task or scenario and an explicit budget for assets, lighting, memory and networking.
+- Recommended order for the six designed rooms: support/electrical, then the north and south service corridors, the maintenance bay, supervisor/briefing, the cooling exterior, and the containment airlock view last (see the Phase 6 plan).
 
 **Gate:** players can navigate the facility with consistent maps and equipment identities, complete a cross-building operating task, and maintain target performance in single-player and co-op.
 

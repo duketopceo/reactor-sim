@@ -26,6 +26,27 @@ public static class ControlRoomSceneBuilder
     private const string ScenePath = "Assets/Scenes/Bootstrap.unity";
     private const string FbxDir = "Assets/Blender";
 
+    public const string CrewRootName = "CrewAvatars";
+
+    // World rework U4: the crew model (Blender Crew.fbx) as an inactive template under the crew spawner. The local operator body and
+    // every remote crew avatar are copies of it, so one mesh family serves both (KTD9). Nothing renders or collides until copied.
+    private static void BuildCrewTemplate(UnityEngine.SceneManagement.Scene scene)
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/Crew.fbx");
+        if (prefab == null)
+        {
+            Debug.LogWarning("[Phase2SceneBuilder] Crew.fbx not found; the scene has no crew model (run the Blender sync).");
+            return;
+        }
+        var root = new GameObject(CrewRootName);
+        UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(root, scene);
+        var template = new GameObject("CrewModel");
+        template.transform.SetParent(root.transform, false);
+        PrefabUtility.InstantiatePrefab(prefab, template.transform);
+        template.SetActive(false);
+        root.AddComponent<CrewAvatarSpawner>().template = template;
+    }
+
     [MenuItem("ReactorSim/Build Phase-2 Scene")]
     public static void BuildPhase2Scene()
     {
@@ -50,9 +71,13 @@ public static class ControlRoomSceneBuilder
 
         var crPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/ControlRoom.fbx");
 
+        // Fail before anything is deleted or cut if a wing FBX is missing (a throw leaves the scene unsaved).
+        WingBuilder.RequireFbxes();
+
         // KTD12: replace, never reuse. (Old PlantEquipment instances go too; the room has no plant geometry.)
         foreach (var root in scene.GetRootGameObjects())
-            if (root.name == "ControlRoom" || root.name == "PlantEquipment" || root.name == HallBuilder.RootName || root.name == HallBuilder.GateName)
+            if (root.name == "ControlRoom" || root.name == "PlantEquipment" || root.name == HallBuilder.RootName || root.name == HallBuilder.GateName || root.name == CrewRootName
+                || System.Array.IndexOf(WingBuilder.RootNames, root.name) >= 0)
                 Object.DestroyImmediate(root);
         RemoveMissingScripts(scene);
         ApplyRoomAmbient();
@@ -156,6 +181,7 @@ public static class ControlRoomSceneBuilder
         AttachStandbyScreens(crRoot, bridge);   // before the darkening: it finds the faces by their exported screen material
         DarkenGlowingScreens(crRoot);
         ApplyRoomLooks(crRoot);
+        PlaceDressing(crRoot);
         Debug.Log("[Phase2SceneBuilder] " + collisionBoxes + " collision proxies, " + oos + " out-of-service rows tagged.");
 
         // U14: indicators have no collider of their own. Each bound gauge row's CTL_ root gets a hover-only collider
@@ -183,6 +209,10 @@ public static class ControlRoomSceneBuilder
 
         // U6: window in the south wall beside the door, and the reactor hall beyond it (primitives, no Blender asset).
         BuildReactorWindow(crRoot.transform);
+
+        // World rework U5: the east doorway into the wing, and the wing itself (needs the hall's Hall_Deck for the deck walkway collider).
+        BuildEastDoorway(crRoot.transform);
+        WingBuilder.Build(scene, crRoot);
 
         // The overview is a separate read-only surface, rebuilt with the room.
         var wallMapPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/PlantOverview.fbx");
@@ -228,6 +258,8 @@ public static class ControlRoomSceneBuilder
         MarkStaticBatching(crRoot);
 
         // RoomCam: reuse imported camera if present, else create one.
+        BuildCrewTemplate(scene);
+
         Camera cam = Camera.main;
         if (cam == null)
         {
@@ -284,8 +316,10 @@ public static class ControlRoomSceneBuilder
         if (GameObject.Find("StartupChecklistUI") == null)
             new GameObject("StartupChecklistUI").AddComponent<StartupChecklistHud>();
 
+        ApplyOcclusionFlags(scene);
         if (save)
         {
+            BakeOcclusion();
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveOpenScenes();
         }
@@ -362,10 +396,14 @@ public static class ControlRoomSceneBuilder
     // window looks well off to one side from the stand. The pool is moved toward the stand sightline (VesselShiftX, from the
     // window centre) and set back by HallDimensions.PoolAxisFromWall so one position reads reasonably centred from both.
     private static readonly float VesselShiftX = HallDimensions.VesselShiftX;
-    private const int IgnoreRaycastLayer = 2;
+    public const int IgnoreRaycastLayer = 2;
     // Unnamed user layer for the reactor hall (culling only; no TagManager change). Hall lights light only this layer,
     // room lights skip it.
     public const int HallLayer = 9;
+    // The wing layer (TagManager "Wing"): wing lights light only it, and the room lights skip it as they skip the hall.
+    public const int WingLayer = WingBuilder.WingLayer;
+    /// <summary>Culling mask of every control-room light: everything except the hall and the wing.</summary>
+    public const int RoomLightMask = ~((1 << HallLayer) | (1 << WingLayer));
 
 
     private static void BuildReactorWindow(Transform crRoot)
@@ -457,6 +495,65 @@ public static class ControlRoomSceneBuilder
         HallBuilder.Build(wx + VesselShiftX, y0, zOuter, -inward, gateBounds, MakeMaterial);
         Debug.Log($"[Phase2SceneBuilder] reactor window built: opening x {xl:0.00}..{xr:0.00} (door x {doorX:0.00}), sill {WindowSill:0.00} m, "
                   + $"{WindowWidth:0.00} x {WindowHeight:0.00} m, wall z {zInner:0.00}/{zOuter:0.00}; hall built.");
+    }
+
+    // ---- World rework U5: the east doorway (RouteGraph door.control_east) ----
+    // Wall_East (visual) and COL_Wall_East (collision) go dark and are replaced by pieces: south and north of the opening at full height,
+    // and a header over it. The visual pieces keep the room's tinted wall material; the collision is split into two BoxColliders on the
+    // Ignore Raycast layer, like every COL_ proxy. The corridor, its threshold and the door frame come from WingBuilder.
+    private static void BuildEastDoorway(Transform crRoot)
+    {
+        Transform wallT = FindDeep(crRoot, "Wall_East");
+        var wallR = wallT != null ? wallT.GetComponent<Renderer>() : null;
+        if (wallR == null)
+        {
+            Debug.LogWarning("[Phase2SceneBuilder] Wall_East not found, no east doorway cut.");
+            return;
+        }
+        var door = RouteGraph.FindDoorway("door.control_east");
+        Bounds wb = wallR.bounds;
+        float zLo = wb.min.z, zHi = wb.max.z, yBot = wb.min.y, yTop = wb.max.y;
+        // The opening in Unity: route y maps to -y, so the aperture is z -(door.Y + w/2) .. -(door.Y - w/2).
+        float oLo = RouteFrame.UnityZ(door.Y + door.Width * 0.5f), oHi = RouteFrame.UnityZ(door.Y - door.Width * 0.5f);
+        float yHead = yBot + door.Height;
+        wallR.enabled = false;
+        wallT.gameObject.SetActive(false);
+        Transform colWall = FindDeep(crRoot, "COL_Wall_East");
+        if (colWall != null) colWall.gameObject.SetActive(false);
+        else Debug.LogWarning("[Phase2SceneBuilder] COL_Wall_East not found, the old wall collider may still block the doorway.");
+
+        Material wallMat = wallR.sharedMaterial;
+        var group = new GameObject("EastDoorway");
+        group.transform.SetParent(crRoot, true);
+        float xMid = wb.center.x, thick = Mathf.Max(0.05f, wb.size.x);
+        EastPiece(group.transform, "EastDoor_WallSouth", xMid, thick, zLo, oLo, yBot, yTop, wallMat);
+        EastPiece(group.transform, "EastDoor_WallNorth", xMid, thick, oHi, zHi, yBot, yTop, wallMat);
+        EastPiece(group.transform, "EastDoor_Header", xMid, thick, oLo, oHi, yHead, yTop, wallMat);
+        EastCollider(group.transform, "COL_Wall_East_South", xMid, thick, zLo, oLo, yBot, yTop);
+        EastCollider(group.transform, "COL_Wall_East_North", xMid, thick, oHi, zHi, yBot, yTop);
+        Debug.Log($"[Phase2SceneBuilder] east doorway cut: aperture z {oLo:0.00}..{oHi:0.00}, head {yHead - yBot:0.00} m.");
+    }
+
+    private static void EastPiece(Transform parent, string name, float x, float thick, float z0, float z1, float y0, float y1, Material mat)
+    {
+        if (z1 - z0 < 0.001f || y1 - y0 < 0.001f) return;
+        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        go.name = name;
+        go.transform.SetParent(parent, true);
+        go.transform.position = new Vector3(x, 0.5f * (y0 + y1), 0.5f * (z0 + z1));
+        go.transform.localScale = new Vector3(thick, y1 - y0, z1 - z0);
+        go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+        Object.DestroyImmediate(go.GetComponent<Collider>());
+    }
+
+    private static void EastCollider(Transform parent, string name, float x, float thick, float z0, float z1, float y0, float y1)
+    {
+        if (z1 - z0 < 0.001f) return;
+        var go = new GameObject(name);
+        go.transform.SetParent(parent, true);
+        go.transform.position = new Vector3(x, 0.5f * (y0 + y1), 0.5f * (z0 + z1));
+        go.AddComponent<BoxCollider>().size = new Vector3(thick, y1 - y0, z1 - z0);
+        go.layer = IgnoreRaycastLayer;
     }
 
     // A box spanning x0..x1, y0..y1, centred on z with the given thickness. Solid pieces keep a collider on the Ignore Raycast
@@ -615,7 +712,7 @@ public static class ControlRoomSceneBuilder
                 l.intensity = RoomLighting.TaskIntensity;
                 l.range = RoomLighting.TaskRange;
                 l.shadows = LightShadows.None;
-                l.cullingMask = ~(1 << HallLayer);
+                l.cullingMask = RoomLightMask;
                 tasks++;
                 continue;
             }
@@ -634,10 +731,15 @@ public static class ControlRoomSceneBuilder
                 r.sharedMaterials = fm;
                 continue;
             }
+            if (n == "Floor")
+            {
+                ApplyFloorFinish(r);
+                tinted++;
+                continue;
+            }
             Rgba? tint = null;
             if (n.StartsWith("Wall_")) tint = RoomLighting.WallTint;
             else if (n == "Ceiling") tint = RoomLighting.CeilingTint;
-            else if (n == "Floor") tint = RoomLighting.FloorTint;
             if (!tint.HasValue) continue;
             var mats = r.sharedMaterials;
             for (int i = 0; i < mats.Length; i++)
@@ -645,12 +747,96 @@ public static class ControlRoomSceneBuilder
                 if (mats[i] == null || !mats[i].HasProperty("_Color")) continue;
                 var copy = new Material(mats[i]) { name = mats[i].name + "_" + n };
                 copy.color = copy.color * ThemeColors.ToColor(tint.Value);
+                float fill = n.StartsWith("Wall_") ? RoomLighting.WallFill : n == "Ceiling" ? RoomLighting.CeilingFill : 0f;
+                if (fill > 0f && copy.HasProperty("_EmissionColor"))
+                {
+                    copy.EnableKeyword("_EMISSION");
+                    copy.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                    copy.SetColor("_EmissionColor", copy.color * fill);
+                }
                 mats[i] = copy;
                 tinted++;
             }
             r.sharedMaterials = mats;
         }
         Debug.Log("[Phase2SceneBuilder] " + tasks + " task lights, " + tinted + " room surfaces stepped, " + fixtures + " fixture emissions cooled.");
+    }
+
+    // Dark speckled vinyl: the baked speckle map (Blender/scripts/bake_trim_sheets.py) tiled over the floor's metre-based UVs.
+    private static void ApplyFloorFinish(MeshRenderer r)
+    {
+        var speckle = AssetDatabase.LoadAssetAtPath<Texture2D>(FbxDir + "/Textures/T_FloorSpeckle_BaseColor.png");
+        if (speckle == null) Debug.LogWarning("[Phase2SceneBuilder] T_FloorSpeckle_BaseColor.png missing; the floor stays a flat colour.");
+        var mats = r.sharedMaterials;
+        for (int i = 0; i < mats.Length; i++)
+        {
+            if (mats[i] == null) continue;
+            var copy = new Material(mats[i]) { name = mats[i].name + "_Floor" };
+            copy.color = ThemeColors.ToColor(RoomLighting.FloorTint);
+            if (speckle != null)
+            {
+                copy.mainTexture = speckle;
+                copy.mainTextureScale = new Vector2(1f / RoomLighting.FloorTileM, 1f / RoomLighting.FloorTileM);
+            }
+            if (copy.HasProperty("_Glossiness")) copy.SetFloat("_Glossiness", 0.25f);
+            if (copy.HasProperty("_Metallic")) copy.SetFloat("_Metallic", 0f);
+            mats[i] = copy;
+        }
+        r.sharedMaterials = mats;
+    }
+
+    // Set dressing (KTD6): small shared props from SetDressing.fbx, placed from design/control-room/dressing.json in the room
+    // frame. A route-frame point (x, y, h) is Unity (-x, h, -y), and a Blender yaw is a Unity yaw of -yaw (the importer mirrors X).
+    // Props carry no colliders (only the shell collides), reuse the room's own master materials so static batching merges them,
+    // and add no lights.
+    private static void PlaceDressing(GameObject crRoot)
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/SetDressing.fbx");
+        if (prefab == null) { Debug.LogError("[Phase2SceneBuilder] " + FbxDir + "/SetDressing.fbx not found; no dressing placed."); return; }
+        var data = DesignData.LoadDressing();
+        var placements = DesignData.Get(data, "placements") as List<object>;
+        if (placements == null) { Debug.LogError("[Phase2SceneBuilder] dressing.json has no placements."); return; }
+
+        var shared = new Dictionary<string, Material>();
+        foreach (var rr in crRoot.GetComponentsInChildren<MeshRenderer>(true))
+            foreach (var m in rr.sharedMaterials)
+                if (m != null && !shared.ContainsKey(m.name)) shared[m.name] = m;
+
+        var root = new GameObject("Dressing");
+        root.transform.SetParent(crRoot.transform, false);
+        int props = 0, renderers = 0;
+        foreach (object o in placements)
+        {
+            string id = DesignData.Get(o, "prop") as string;
+            Transform src = FindDeep(prefab.transform, "RS_DRS_" + id + "_PIV");
+            if (src == null) { Debug.LogError("[Phase2SceneBuilder] dressing prop " + id + " not in SetDressing.fbx."); continue; }
+            var pos = DesignData.Get(o, "pos") as List<object>;
+            var step = DesignData.Get(o, "step") as List<object>;
+            float h = DesignData.Num(o, 0f, "h"), yaw = DesignData.Num(o, 0f, "yaw_deg");
+            int count = Mathf.Max(1, Mathf.RoundToInt(DesignData.Num(o, 1f, "count")));
+            for (int i = 0; i < count; i++)
+            {
+                float x = (float)(double)pos[0] + (step != null ? (float)(double)step[0] * i : 0f);
+                float y = (float)(double)pos[1] + (step != null ? (float)(double)step[1] * i : 0f);
+                var go = Object.Instantiate(src.gameObject, root.transform);
+                go.name = id + (count > 1 ? "_" + (i + 1).ToString("00") : "");
+                go.transform.localPosition = new Vector3(-x, h, -y);
+                go.transform.localRotation = Quaternion.Euler(0f, -yaw, 0f) * src.localRotation;
+                foreach (var c in go.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+                foreach (var rr in go.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    var mats = rr.sharedMaterials;
+                    for (int k = 0; k < mats.Length; k++)
+                        if (mats[k] != null && shared.TryGetValue(mats[k].name, out var room)) mats[k] = room;
+                    rr.sharedMaterials = mats;
+                    rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    rr.receiveShadows = false;
+                    renderers++;
+                }
+                props++;
+            }
+        }
+        Debug.Log("[Phase2SceneBuilder] " + props + " dressing props placed (" + renderers + " renderers, no colliders, shared room materials).");
     }
 
     private static void ApplyRoomAmbient()
@@ -669,7 +855,7 @@ public static class ControlRoomSceneBuilder
         light.color = ThemeColors.ToColor(RoomLighting.KeyColor);
         if (light.type == LightType.Point || light.type == LightType.Spot) light.range = RoomLightRange;
         light.shadows = LightShadows.None;
-        light.cullingMask = ~(1 << HallLayer);
+        light.cullingMask = RoomLightMask;
     }
 
     private static void RemoveMissingScripts(UnityEngine.SceneManagement.Scene scene)
@@ -745,6 +931,55 @@ public static class ControlRoomSceneBuilder
         }
         Debug.Log("[Phase2SceneBuilder] " + flagged + " room renderers flagged for static batching.");
         return flagged;
+    }
+
+    // Occlusion (world rework KTD11): every renderer that is already static for batching is also an occludee, and every large opaque
+    // one is an occluder (never in the reactor hall: its pool water and glow volumes sit among the geometry, and the hall is only ever an occludee), so the baked volume hides the control room and hall behind the wing walls (and the wing behind the room).
+    // Moving objects carry no static flag and so stay out; they are still culled dynamically against the baked occluders. The wing
+    // doorways are permanent openings (no door leaf), so there are no OcclusionPortals.
+    public const float OccluderMinSizeM = 1.5f;
+    public static int ApplyOcclusionFlags(UnityEngine.SceneManagement.Scene scene)
+    {
+        int occludees = 0, occluders = 0;
+        foreach (var root in scene.GetRootGameObjects())
+        {
+            if (root.name != "ControlRoom" && root.name != HallBuilder.RootName && System.Array.IndexOf(WingBuilder.RootNames, root.name) < 0) continue;
+            foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var go = r.gameObject;
+                var flags = GameObjectUtility.GetStaticEditorFlags(go);
+                if ((flags & StaticEditorFlags.BatchingStatic) == 0 || !r.enabled) continue;
+                flags |= StaticEditorFlags.OccludeeStatic;
+                occludees++;
+                var size = r.bounds.size;
+                if (root.name != HallBuilder.RootName && IsOpaque(r) && Mathf.Max(size.x, Mathf.Max(size.y, size.z)) >= OccluderMinSizeM) { flags |= StaticEditorFlags.OccluderStatic; occluders++; }
+                GameObjectUtility.SetStaticEditorFlags(go, flags);
+            }
+        }
+        Debug.Log("[Phase2SceneBuilder] occlusion flags: " + occludees + " occludees, " + occluders + " occluders.");
+        return occluders;
+    }
+
+    // True only for a fully opaque surface: queue below 2450 and, for the Standard shader, Rendering Mode Opaque. Transparent, fade and
+    // cutout surfaces (water, glass, glow cones, haze) never occlude.
+    public static bool IsOpaque(Renderer r)
+    {
+        foreach (var m in r.sharedMaterials)
+        {
+            if (m == null || m.renderQueue >= 2450) return false;
+            if (m.HasProperty("_Mode") && m.GetFloat("_Mode") != 0f) return false;
+        }
+        return true;
+    }
+
+    // Bakes the occlusion volume for the open scene (stored beside it as Assets/Scenes/Bootstrap/OcclusionCullingData.asset).
+    private static void BakeOcclusion()
+    {
+        StaticOcclusionCulling.smallestOccluder = OccluderMinSizeM;
+        StaticOcclusionCulling.smallestHole = 0.25f;
+        StaticOcclusionCulling.backfaceThreshold = 100f;
+        if (!StaticOcclusionCulling.Compute()) Debug.LogError("[Phase2SceneBuilder] occlusion bake failed.");
+        else Debug.Log("[Phase2SceneBuilder] occlusion baked (" + StaticOcclusionCulling.umbraDataSize + " bytes).");
     }
 
     private static bool StaticExcluded(Transform t, Transform stop)

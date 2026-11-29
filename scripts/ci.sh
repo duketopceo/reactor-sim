@@ -5,8 +5,10 @@
 # Any failure exits nonzero. Runs on Linux (dotnet 8+) and Git Bash on Windows.
 #   bash scripts/ci.sh
 #   UNITY_EXE="/Applications/Unity/Hub/Editor/6000.6.11f1/Unity.app/Contents/MacOS/Unity" bash scripts/ci.sh
-#   (UNITY_EXE also runs RoundTripCheck.Run: play mode, no graphics; RoundTripCheck.RunNegative is run by hand.)
-#   ROOM_RENDER=1 UNITY_EXE=... bash scripts/ci.sh   # + play-mode room render (needs a GPU session; writes out/render/unity-*.png)
+#   (UNITY_EXE also runs RoundTripCheck.Run and WalkRouteCheck.Run: play mode, no graphics; RoundTripCheck.RunNegative is run by hand.)
+#   ROOM_RENDER=1 UNITY_EXE=... bash scripts/ci.sh   # + play-mode room render of every catalog view (needs a GPU session; writes out/render/unity-*.png)
+#   PERF=1 UNITY_EXE=... bash scripts/ci.sh          # + render-cost probe per view (RenderPerf.Run; needs a GPU session; writes out/perf/perf-<view>.json)
+#                                                    #   then PerfBudgetCheck.Run: batches/SetPass/triangles against design/perf-baseline.json and the wing targets
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
@@ -74,6 +76,11 @@ if [ -n "${UNITY_EXE:-}" ]; then
   }
   # Scene drift guard: the committed scenes must equal what the builders generate. Unity re-rolls fileIDs on every save
   # (two builds of one hierarchy differ byte-wise), so compare scripts/scene-signature.sh output, not raw bytes.
+  # Only the two scenes are compared. Assets/Scenes/Bootstrap/OcclusionCullingData.asset (the baked occlusion volume the scene references,
+  # world rework U9) is deliberately NOT in the guard: two bakes of an identical scene differ byte-wise (measured), so the guard would fail
+  # on every run. The scene signature still pins its reference (the asset keeps its .meta guid across rebakes). The scene build above re-bakes
+  # occlusion on every run, so the perf gate measures a fresh bake. The committed asset is what a player build ships, and its staleness is
+  # NOT detected automatically: rebuild the scene and commit the asset after geometry or static-flag changes.
   scenes="ReactorSim.Unity/Assets/Scenes/Bootstrap.unity ReactorSim.Unity/Assets/Scenes/Menu.unity"
   scene_guard() {
     local rc=0 f committed built
@@ -102,17 +109,31 @@ if [ -n "${UNITY_EXE:-}" ]; then
   unity InstrumentCheck.Run
   say "Unity: reactor hall (module scale, layers, budgets, rebuild)"
   unity HallCheck.Run
+  say "Unity: east wing (caps, layers, lights, rebuild)"
+  unity WingCheck.Run
   say "Unity: authored reactor endpoints, motion and metadata"
   unity ReactorAssetCheck.Run
   say "Unity: layout (reach, view angle, occlusion)"
   unity LayoutCheck.Run
   say "Unity: round trip (every bound control, play mode)"
   unity_play RoundTripCheck.Run
+  say "Unity: walk route (every RouteGraph edge both ways through the real operator, play mode)"
+  unity_play WalkRouteCheck.Run
   if [ "${ROOM_RENDER:-}" = "1" ]; then
     say "Unity: room render (play mode, with graphics)"
     unity_gfx RoomRender.Run
     say "Unity: live reactor inspection"
     unity_gfx ReactorAssetPlayCheck.Run
+  else
+    say "Unity: room render NOT run (set ROOM_RENDER=1)"
+  fi
+  if [ "${PERF:-}" = "1" ]; then
+    say "Unity: render perf probe (play mode, with graphics; out/perf/perf-<view>.json)"
+    unity_gfx RenderPerf.Run
+    say "Unity: perf budgets (design/perf-baseline.json + KTD10 wing targets)"
+    unity PerfBudgetCheck.Run
+  else
+    say "Unity: perf probe and budgets NOT run (set PERF=1)"
   fi
 else
   say "Unity checks skipped (set UNITY_EXE to run them)"

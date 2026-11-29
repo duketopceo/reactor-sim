@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using ReactorSim;
 using ReactorSim.Core.Tests;
 using Xunit;
@@ -120,5 +122,172 @@ public class TurbineHallModelTests
     {
         string doc = File.ReadAllText(TestRepo.Find("docs", "design", "plant-and-assets.md"));
         foreach (string id in TurbineHallModel.EquipmentIds) Assert.Contains("`" + id + "`", doc);
+    }
+    // ---- World rework U6: the engine-side contract (pivot names, rotor step, footprints) ----
+
+    private static readonly string[] Keys = { "Turbine", "Generator", "Condenser", "FeedPumpGroup" };
+
+    [Fact]
+    public void RotorStepIsTheSignedVisualStepAndFollowsTheSnapshotSpeed()
+    {
+        var rated = Snap(s => s.TurbineRpm = Physics.TurbineRatedRpm);
+        Assert.Equal(-TurbineHallModel.RotorDegPerSecondAtRated * 0.1, TurbineHallModel.RotorStepDeg(rated, 0.1f), 4);
+        var half = Snap(s => s.TurbineRpm = Physics.TurbineRatedRpm * 0.5);
+        Assert.Equal(-TurbineHallModel.RotorDegPerSecondAtRated * 0.05, TurbineHallModel.RotorStepDeg(half, 0.1f), 4);
+        Assert.Equal(0, TurbineHallModel.RotorStepDeg(Snap(s => s.TurbineRpm = 0), 0.1f));
+    }
+
+    [Fact]
+    public void RotorStepIsZeroNotNaNForUnavailableInput()
+    {
+        var rated = Snap(s => s.TurbineRpm = Physics.TurbineRatedRpm);
+        Assert.Equal(0, TurbineHallModel.RotorStepDeg(null, 0.1f));
+        Assert.Equal(0, TurbineHallModel.RotorStepDeg(Snap(s => s.TurbineRpm = double.NaN), 0.1f));
+        Assert.Equal(0, TurbineHallModel.RotorStepDeg(rated, float.NaN));
+        Assert.Equal(0, TurbineHallModel.RotorStepDeg(rated, float.PositiveInfinity));
+        Assert.Equal(0, TurbineHallModel.RotorStepDeg(rated, -0.1f));
+    }
+
+    [Fact]
+    public void TripSlowsTheRotorStepFrameByFrame()
+    {
+        var c = ParityScenarios.Generate(ParityScenarios.TurbineTripBypass);
+        int first = c.Frames.FindIndex(f => f.TurbineTripped);
+        Assert.True(first >= 0);
+        double prev = double.MaxValue, before = Math.Abs(TurbineHallModel.RotorStepDeg(c.Frames[Math.Max(0, first - 1)], 0.02f));
+        double last = before;
+        for (int i = first; i < c.Frames.Count; i++)
+        {
+            double step = Math.Abs(TurbineHallModel.RotorStepDeg(c.Frames[i], 0.02f));
+            Assert.True(step <= prev + 1e-9 || c.Frames[i].TurbineRpm > 0 && !c.Frames[i].TurbineTripped, "rotor step grew while tripped, frame " + i);
+            prev = step;
+            last = step;
+        }
+        Assert.True(last < before, "the rotor step never fell below its pre-trip value");
+    }
+
+    [Fact]
+    public void PivotAndPlateNamesAreStableUniqueAndNeverTheHallDisplayRotor()
+    {
+        var all = new System.Collections.Generic.List<string> { TurbineHallModel.RotorPivot, TurbineHallModel.RotorAxisMarker };
+        for (int i = 0; i < Keys.Length; i++)
+        {
+            string id = TurbineHallModel.EquipmentIds[i];
+            Assert.Equal("RS_THL_" + Keys[i] + "_PIV", TurbineHallModel.EquipmentPivot(id));
+            Assert.Equal("RS_THL_Plate" + Keys[i] + "_PIV", TurbineHallModel.PlatePivot(id));
+            Assert.Equal("RS_THL_Plate" + Keys[i] + "_Text_PIV", TurbineHallModel.PlateTextMarker(id));
+            all.Add(TurbineHallModel.EquipmentPivot(id));
+            all.Add(TurbineHallModel.PlatePivot(id));
+            all.Add(TurbineHallModel.PlateTextMarker(id));
+        }
+        Assert.Equal(all.Count, all.Distinct().Count());
+        Assert.DoesNotContain("ROTOR_Turbine_PIV", all);
+        Assert.StartsWith("RS_ROD_RotorAxis_", TurbineHallModel.RotorAxisMarker);
+        Assert.Null(TurbineHallModel.EquipmentPivot("equip.nonexistent"));
+        Assert.Null(TurbineHallModel.PlatePivot(null));
+        Assert.Null(TurbineHallModel.PlateTextMarker("equip.feed_pump_1"));
+    }
+
+    [Fact]
+    public void FootprintsStayInsideTheHallClearOfWallsAndOffTheWalkLane()
+    {
+        var hall = RouteGraph.FindRoom("room.turbine_hall").Interior;
+        var routePoints = RouteGraph.RoutePoints.Where(p => p.RoomId == "room.turbine_hall").ToList();
+        Assert.NotEmpty(routePoints);
+        foreach (string id in TurbineHallModel.EquipmentIds)
+        {
+            var f = TurbineHallModel.Footprint(id);
+            Assert.True(f.MinX >= hall.MinX + 0.5f && f.MaxX <= hall.MaxX - 0.5f, id + " too close to a side wall");
+            Assert.True(f.MinY >= hall.MinY + 0.5f && f.MaxY <= hall.MaxY - 0.5f, id + " too close to the north or south wall");
+            Assert.True(f.MinH >= 0f && f.MaxH <= hall.MaxH - 1.0f, id + " height outside the hall");
+            Assert.False(f.MaxY > TurbineHallModel.LaneMinY && f.MinY < TurbineHallModel.LaneMaxY, id + " blocks the walk lane");
+            foreach (var p in routePoints)
+                Assert.False(p.X > f.MinX - 0.5f && p.X < f.MaxX + 0.5f && p.Y > f.MinY - 0.5f && p.Y < f.MaxY + 0.5f, id + " covers " + p.Id);
+        }
+        var entrance = routePoints.First(p => p.Id == "route.turbine_entrance");
+        var floor = routePoints.First(p => p.Id == "route.turbine_floor");
+        Assert.InRange(entrance.Y, TurbineHallModel.LaneMinY, TurbineHallModel.LaneMaxY);
+        Assert.InRange(floor.Y, TurbineHallModel.LaneMinY, TurbineHallModel.LaneMaxY);
+    }
+
+    [Fact]
+    public void FootprintsDoNotOverlapEachOther()
+    {
+        var ids = TurbineHallModel.EquipmentIds;
+        for (int i = 0; i < ids.Length; i++)
+            for (int j = i + 1; j < ids.Length; j++)
+            {
+                var a = TurbineHallModel.Footprint(ids[i]);
+                var b = TurbineHallModel.Footprint(ids[j]);
+                bool overlap = a.MinX < b.MaxX && b.MinX < a.MaxX && a.MinY < b.MaxY && b.MinY < a.MaxY;
+                Assert.False(overlap, ids[i] + " overlaps " + ids[j]);
+            }
+        Assert.Throws<ArgumentException>(() => TurbineHallModel.Footprint("equip.nonexistent"));
+    }
+
+    [Fact]
+    public void BlenderScriptFootprintsMatchTheModel()
+    {
+        string script = File.ReadAllText(TestRepo.Find("Blender", "scripts", "make_turbine_hall.py"));
+        string[] consts = { "FOOT_TURBINE", "FOOT_GENERATOR", "FOOT_CONDENSER", "FOOT_FEED_PUMPS" };
+        for (int i = 0; i < consts.Length; i++)
+        {
+            const string num = @"(-?[0-9.]+)";
+            const string sep = @"[ \t]*,[ \t]*";
+            var m = Regex.Match(script, @"^" + consts[i] + @"[ \t]*=[ \t]*\([ \t]*" + string.Join(sep, Enumerable.Repeat(num, 6)) + @"[ \t]*\)[ \t]*$", RegexOptions.Multiline);
+            Assert.True(m.Success, consts[i] + " not found in make_turbine_hall.py");
+            double[] v = Enumerable.Range(1, 6).Select(k => double.Parse(m.Groups[k].Value, CultureInfo.InvariantCulture)).ToArray();
+            var f = TurbineHallModel.Footprint(TurbineHallModel.EquipmentIds[i]);
+            Assert.Equal(new double[] { f.MinX, f.MinY, f.MinH, f.MaxX, f.MaxY, f.MaxH }, v.Select(x => x).ToArray(), new DoubleClose());
+        }
+    }
+
+    private sealed class DoubleClose : System.Collections.Generic.IEqualityComparer<double>
+    {
+        public bool Equals(double a, double b) { return Math.Abs(a - b) < 1e-6; }
+        public int GetHashCode(double d) { return 0; }
+    }
+
+    [Fact]
+    public void ManifestListsEveryPivotAndBindsOnlyTheRotorToTurbineSpeed()
+    {
+        var rows = File.ReadAllLines(TestRepo.Find("assets", "manifest.csv")).Skip(1).Select(l => l.Split(',')).ToList();
+        string BindOf(string id) { var r = rows.FirstOrDefault(x => x[0] == id); Assert.True(r != null, id + " missing from assets/manifest.csv"); return r[3]; }
+        Assert.Equal("plant.turb.speed", BindOf(TurbineHallModel.RotorPivot));
+        Assert.Equal("", BindOf(TurbineHallModel.RotorAxisMarker));
+        foreach (string id in TurbineHallModel.EquipmentIds)
+        {
+            Assert.Equal("", BindOf(TurbineHallModel.EquipmentPivot(id)));
+            Assert.Equal("", BindOf(TurbineHallModel.PlatePivot(id)));
+            Assert.Equal("", BindOf(TurbineHallModel.PlateTextMarker(id)));
+        }
+        Assert.Equal(1, rows.Count(r => r[3] == "plant.turb.speed" && r[12] == "TurbineHall"));
+    }
+
+    [Fact]
+    public void PlateStatusIsTheWallComponentStatusAndTripIsAnAlarm()
+    {
+        var c = ParityScenarios.Generate(ParityScenarios.TurbineTripBypass);
+        foreach (var s in c.Frames)
+        {
+            Assert.Equal(PlantWallMapModel.Component("Turbine", s), TurbineHallModel.PlateStatus(TurbineHallModel.Turbine, s));
+            Assert.Equal(PlantWallMapModel.Component("FeedPump", s), TurbineHallModel.PlateStatus(TurbineHallModel.FeedPumpGroup, s));
+            if (s.TurbineTripped) Assert.Equal(PlantWallMapModel.Status.Alarm, TurbineHallModel.PlateStatus(TurbineHallModel.Turbine, s));
+        }
+        Assert.Equal(PlantWallMapModel.Status.Unavailable, TurbineHallModel.PlateStatus("equip.nonexistent", c.Frames[0]));
+    }
+
+    [Fact]
+    public void OneUnavailableReadingShowsNotMeasuredNeverZero()
+    {
+        var turbine = TurbineHallModel.Plate(TurbineHallModel.Turbine, Snap(s => s.TurbineRpm = double.NaN));
+        Assert.Contains("SPEED N/M", turbine);
+        Assert.DoesNotContain("SPEED 0", turbine);
+        var inf = TurbineHallModel.Plate(TurbineHallModel.Generator, Snap(s => s.GeneratorKw = double.PositiveInfinity));
+        Assert.Contains("OUTPUT N/M", inf);
+        var cond = TurbineHallModel.Plate(TurbineHallModel.Condenser, Snap(s => s.CondenserPressureBar = double.NaN));
+        Assert.Contains("PRESS N/M", cond);
+        var feed = TurbineHallModel.Plate(TurbineHallModel.FeedPumpGroup, Snap(s => s.FeedwaterDeliveredFrac = double.NaN));
+        Assert.Contains("DELIVERED N/M", feed);
     }
 }

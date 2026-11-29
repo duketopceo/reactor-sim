@@ -8,9 +8,10 @@ using System.Collections.Generic;
 //
 // Frame ("room frame"): the control-room frame of design/control-room/layout.json. x runs west to east, y runs front to back
 // (the south wall, the one with the window and the decorative door, is y 0; the room interior is y 0..10), h is height above
-// the control-room floor. Blender (x, y, z) is the same triple; the FBX import maps it to Unity (x, z, y), so
-//     Unity position = (x, h, y)       and       Unity yaw = heading
-// (ControlRoomSceneBuilder: "FBX maps Blender (x,y,z) to Unity (x,z,y)"). A heading is degrees from +y toward +x, the same
+// the control-room floor. Blender (x, y, z) is the same triple; in the built scene it arrives turned 180 degrees about
+// the vertical axis (measured: STAND_Center, room frame (6.0, 4.5), is at Unity (-6.0, 1.65, -4.5)), so
+//     Unity position = (-x, h, -y)     and       Unity yaw = heading + 180
+// (RenderViewCatalog and RouteFrame in WalkRoutePlan.cs carry the same mapping). A heading is degrees from +y toward +x, the same
 // convention as layout.json facing_deg; a heading of 90 faces east. HallSightline's "along" runs from the window centre toward
 // the window side, so a viewpoint's x is WindowCentreX - along (STAND_Center: 3.0 + 3.0 = 6.0).
 //

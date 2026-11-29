@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 // Pure lighting maths (no UnityEngine) for the reactor hall, so "no blown highlights, no black walls, surfaces tell apart" is a
 // number checked on any box. It estimates the display value (0..1, before tone mapping) of a diffuse surface lit by one point light
@@ -59,13 +60,13 @@ namespace ReactorSim
 
     /// <summary>
     /// The hall's colours and light settings (sRGB 0..1 triples, metres), shared by HallBuilder and the tests. Dim, cool blue-teal high-bay lamps over
-    /// cool water and rack glow; concrete and deck in warm greys, stainless and painted steel separated in value and hue.
+    /// cool water and rack glow; concrete and deck in cool blue-greys (the lit control room is the warm space), stainless and painted steel separated in value and hue.
     /// </summary>
     public static class HallPalette
     {
-        public static readonly float[] Concrete = { 0.50f, 0.47f, 0.43f };
-        public static readonly float[] Deck = { 0.36f, 0.35f, 0.34f };
-        public static readonly float[] PoolTile = { 0.42f, 0.60f, 0.64f };
+        public static readonly float[] Concrete = { 0.40f, 0.43f, 0.47f };
+        public static readonly float[] Deck = { 0.27f, 0.29f, 0.32f };
+        public static readonly float[] PoolTile = { 0.16f, 0.36f, 0.42f };
         public static readonly float[] Stainless = { 0.80f, 0.82f, 0.84f };
         public static readonly float[] ContainmentPaint = { 0.66f, 0.64f, 0.58f };
         public static readonly float[] CranePaint = { 0.86f, 0.62f, 0.10f };
@@ -90,10 +91,87 @@ namespace ReactorSim
             double[] l = HighBayPositions()[lamp];
             return Math.Sqrt((l[0] - x) * (l[0] - x) + (l[1] - y) * (l[1] - y) + (l[2] - z) * (l[2] - z));
         }
-        public static readonly float[] ShallowWater = { 0.05f, 0.42f, 0.52f };
-        public static readonly float[] DeepWater = { 0.01f, 0.12f, 0.30f };
+        public const int HighBayCount = 2;                    // the two lamps above
+        public const int CoreLights = 1;                      // the cool light over the reactor core (HallAssetPlacer); the rack light is HallDimensions.RackLights
+        /// <summary>Largest allowed ratio of the hall's mean surface brightness to the lit control room's wall brightness (ambient included): the window must read as a darker space.</summary>
+        public const double MaxHallToRoomBrightness = 0.45;
+        /// <summary>Mean albedo of the baked hall concrete map (T_HallConcrete_BaseColor); the material tint is the palette colour divided by this.</summary>
+        public const float ConcreteTextureMean = 0.80f;
+        /// <summary>Material tint (per channel) that puts a palette albedo on the concrete map.</summary>
+        public static float TextureTint(float albedoChannel) { return albedoChannel / ConcreteTextureMean; }
+        /// <summary>Teal emission the water layers, pool tile and surface share: the pool's own glow, so no extra lamp is needed.</summary>
+        public static readonly float[] PoolGlow = { 0.02f, 0.18f, 0.17f };
+        public static readonly float[] ShallowWater = { 0.03f, 0.46f, 0.50f };
+        public static readonly float[] DeepWater = { 0.00f, 0.20f, 0.32f };
 
         public static double AlbedoLuminance(float[] c) { return HallExposure.Luminance(c[0], c[1], c[2]); }
         public static double HighBayLuminance() { return HallExposure.Luminance(HighBayColour[0], HighBayColour[1], HighBayColour[2]); }
+    }
+}
+
+namespace ReactorSim
+{
+    /// <summary>
+    /// Pure plan for the hall's set dressing (deck-edge railing, hazard stripe, wall signs), shared by HallBuilder and the tests. Hall space:
+    /// pool axis at the origin, +z away from the control-room window. Nothing is placed on the window side, where the deck ends at the wall plane.
+    /// </summary>
+    public static class HallDressing
+    {
+        public const float RailOffset = 0.80f;                // rail line radius beyond the pool edge
+        public const float RailNominalLength = 2.2f;          // one RailSegment prop, along the tangent
+        public const float StripeInnerOffset = 0.15f;         // hazard stripe starts this far beyond the pool edge ...
+        public const float StripeOuterOffset = 0.60f;         // ... and ends here
+        public const float WindowSideMargin = 1.0f;           // dressing keeps this far inside the control-room wall plane
+        public const float SignScale = 3.0f;                  // wall signs are the control-room plates scaled up to read across the hall
+        public const int RailPropTriangles = 120;             // measured from RS_DRS_RailSegment_* (Blender manifest); the hall check re-measures the built hall
+        public const int SignPropTriangles = 160;             // upper bound over the hall sign plates (text included; the largest is 148)
+        public const int StripeCells = 96;
+        public const int MaxTriangles = 8000;
+
+        public struct Rail { public double X, Z, YawDeg, Length; }
+        public struct Sign { public string Prop; public double Angle, Height; }
+
+        /// <summary>Angular span (radians, x = r cos a, z = r sin a) of the circle of radius r that stays on the deck side of the window wall.</summary>
+        public static void EdgeSpan(double radius, out double a0, out double a1)
+        {
+            double k = Math.Asin(Math.Min(1.0, (HallDimensions.PoolAxisFromWall - WindowSideMargin) / radius));
+            a0 = -k;
+            a1 = Math.PI + k;
+        }
+
+        /// <summary>Rail segment centres and headings round the pool edge (yaw faces the pool axis, Unity degrees about y).</summary>
+        public static List<Rail> RailSegments()
+        {
+            double r = HallDimensions.PoolRadius + RailOffset, a0, a1;
+            EdgeSpan(r, out a0, out a1);
+            int n = (int)Math.Max(1, Math.Round((a1 - a0) * r / RailNominalLength));
+            double step = (a1 - a0) / n;
+            var list = new List<Rail>();
+            for (int i = 0; i < n; i++)
+            {
+                double a = a0 + (i + 0.5) * step;
+                list.Add(new Rail { X = Math.Cos(a) * r, Z = Math.Sin(a) * r, YawDeg = Math.Atan2(-Math.Cos(a), -Math.Sin(a)) * 180.0 / Math.PI, Length = 2.0 * r * Math.Sin(step * 0.5) });
+            }
+            return list;
+        }
+
+        /// <summary>Wall signs: prop id (SetDressing), angle round the hall wall, height above the deck. All on the far wall, under the cable tray.</summary>
+        public static List<Sign> WallSigns()
+        {
+            double d = Math.PI / 180.0;
+            return new List<Sign>
+            {
+                new Sign { Prop = "HallSignReactor", Angle = 90 * d, Height = 2.6 },
+                new Sign { Prop = "HallSignHardHat", Angle = 52 * d, Height = 2.4 },
+                new Sign { Prop = "HallSignCrane", Angle = 128 * d, Height = 2.4 },
+                new Sign { Prop = "HallSignPool", Angle = 15 * d, Height = 2.4 },
+                new Sign { Prop = "HallSignCaution", Angle = 165 * d, Height = 2.4 },
+            };
+        }
+
+        public static int EstimatedTriangles()
+        {
+            return RailSegments().Count * RailPropTriangles + WallSigns().Count * SignPropTriangles + StripeCells * 2 * 2;
+        }
     }
 }

@@ -166,3 +166,15 @@ handler and a page list per screen, and the pages become cycle entries on one K1
 
 NUREG-0700 Rev 3 was not fetched in this unit, so the ergonomic numbers above are still the background-knowledge
 values of KTD3 (bench height, annunciator band, eye height, reach). They are all in `layout.json`; change them there.
+
+## Look and set dressing (world rework U2)
+
+Walls are a warm light grey and the ceiling is off-white (`RoomLighting` tints over the `M_GaugeFace` master), so the slate and
+beige panel faces separate from the room; `RoomLighting.MinSurfaceContrast` is the tested luminance ratio. The floor is dark
+speckled vinyl (`T_FloorSpeckle_BaseColor`, tiled by `RoomLighting.FloorTileM`) under the yellow lines and section pads. The emissive
+ceiling panels are the main fill. Section mimic colours, lamp colours and signs are unchanged, no room light casts shadows and the
+room's light count is unchanged.
+
+Props are original and low-poly (`Blender/scripts/make_set_dressing.py`, one FBX, the eight master materials, rows in
+`assets/manifest.csv` with asset `SetDressing`). `design/control-room/dressing.json` places them in the room frame; the builder
+shares the room's materials, turns colliders off and flags them for static batching, so `LayoutCheck` rays are unaffected.

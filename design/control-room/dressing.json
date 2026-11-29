@@ -1,0 +1,46 @@
+{
+  "_doc": "Control-room set dressing (world rework U2, KTD6). Props come from Blender/scripts/make_set_dressing.py (assets/manifest.csv asset SetDressing, pivot RS_DRS_<id>_PIV). Placements use the room frame of layout.json: pos [x, y] in metres, h = height of the prop origin above the floor, yaw_deg = Blender Z rotation counter-clockwise from above. A prop is authored with its back at y = 0 and its front toward -Y, so yaw 0 faces south (-y), 90 faces east (+x), 180 faces north (+y), 270 faces west (-x). A placement may repeat: count copies, each moved by step [dx, dy]. Dressing has no colliders (only the shell collides), so LayoutCheck occlusion rays and walking are unaffected. The last six props are reactor-hall dressing, placed by HallBuilder from HallDressing (hall space, not this room frame). No check threshold, camera, panel, section or operating point lives here.",
+  "props": [
+    {"id": "CableTray", "note": "4 m ladder tray with cable bundle, hung under the ceiling"},
+    {"id": "WallClock", "note": "analogue wall clock, 0.4 m"},
+    {"id": "BinderShelf", "note": "open steel shelf of procedure binders"},
+    {"id": "ShiftLogDesk", "note": "desk with the shift log, a pad and a lamp"},
+    {"id": "FireExtinguisher", "note": "wall-mounted extinguisher"},
+    {"id": "FilingCabinet", "note": "three-drawer filing cabinet"},
+    {"id": "SignPlate", "note": "EXIT plate"},
+    {"id": "SignPlateFire", "note": "FIRE EXTINGUISHER plate"},
+    {"id": "SignPlateProcedures", "note": "PROCEDURES plate"},
+    {"id": "SignPlateLog", "note": "SHIFT LOG plate"},
+    {"id": "RailSegment", "note": "reactor hall: 2.2 m deck-edge railing section (placed by HallBuilder from HallDressing, not by placements)"},
+    {"id": "HallSignReactor", "note": "reactor hall: REACTOR HALL wall plate (HallDressing)"},
+    {"id": "HallSignHardHat", "note": "reactor hall: HARD HAT AREA wall plate (HallDressing)"},
+    {"id": "HallSignCrane", "note": "reactor hall: CRANE ZONE wall plate (HallDressing)"},
+    {"id": "HallSignPool", "note": "reactor hall: POOL EDGE wall plate (HallDressing)"},
+    {"id": "HallSignCaution", "note": "reactor hall: CAUTION wall plate (HallDressing)"}
+  ],
+  "placements": [
+    {"prop": "BinderShelf", "pos": [0.02, 2.30], "h": 0.0, "yaw_deg": 90},
+    {"prop": "SignPlateProcedures", "pos": [0.02, 2.30], "h": 2.15, "yaw_deg": 90},
+    {"prop": "FilingCabinet", "pos": [0.02, 3.35], "h": 0.0, "yaw_deg": 90, "count": 2, "step": [0.0, 0.50]},
+    {"prop": "WallClock", "pos": [0.02, 1.25], "h": 2.40, "yaw_deg": 90},
+    {"prop": "SignPlateFire", "pos": [0.02, 0.70], "h": 1.80, "yaw_deg": 90},
+    {"prop": "FireExtinguisher", "pos": [0.02, 0.70], "h": 0.90, "yaw_deg": 90},
+
+    {"prop": "ShiftLogDesk", "pos": [11.98, 3.55], "h": 0.0, "yaw_deg": 270},
+    {"prop": "SignPlateLog", "pos": [11.98, 3.55], "h": 1.95, "yaw_deg": 270},
+    {"prop": "WallClock", "pos": [11.98, 0.40], "h": 2.40, "yaw_deg": 270},
+    {"prop": "FilingCabinet", "pos": [11.98, 0.45], "h": 0.0, "yaw_deg": 270},
+    {"prop": "FireExtinguisher", "pos": [11.98, 0.80], "h": 0.90, "yaw_deg": 270},
+
+    {"prop": "SignPlate", "pos": [6.0, 0.02], "h": 2.40, "yaw_deg": 180},
+
+    {"prop": "CableTray", "pos": [0.50, 2.00], "h": 2.88, "yaw_deg": 90},
+    {"prop": "CableTray", "pos": [11.50, 2.00], "h": 2.88, "yaw_deg": 90},
+    {"prop": "CableTray", "pos": [2.00, 0.30], "h": 2.88, "yaw_deg": 0, "count": 3, "step": [4.0, 0.0]},
+    {"prop": "CableTray", "pos": [2.00, 5.70], "h": 2.88, "yaw_deg": 0, "count": 3, "step": [4.0, 0.0]},
+    {"prop": "CableTray", "pos": [2.00, 9.80], "h": 2.88, "yaw_deg": 0, "count": 3, "step": [4.0, 0.0]},
+
+    {"prop": "WallClock", "pos": [4.20, 9.98], "h": 2.55, "yaw_deg": 0},
+    {"prop": "WallClock", "pos": [7.80, 9.98], "h": 2.55, "yaw_deg": 0}
+  ]
+}

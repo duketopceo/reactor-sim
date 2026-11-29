@@ -88,7 +88,7 @@ namespace ReactorSim
         public static readonly float HallCeilingAboveDeck = 10.0f;   // hall ceiling over the deck: clears the trolley and motor on the crane
 
         // ---- budgets (KTD9). The graded copies live in scripts/check-captures.sh; these are the build-time sanity limits ----
-        public static readonly int MaxRealtimeLights = 4;            // the default pixel-light count: every real light on the hall layer is a pixel light
+        public static readonly int MaxRealtimeLights = 4;            // realtime lights on the hall layer: 2 pixel lights plus 2 vertex lights (WingCheck pins the split; QualitySettings caps pixel lights at 3)
         public static readonly int RackLights = 1;                   // one shared real light for all rack arrays; the glow cue is emissive first
         public static readonly int MaxHallTriangles = 120000;
 
@@ -112,7 +112,7 @@ namespace ReactorSim
             if (RackLedgeHeight < ContainmentBase + 4.0f) bad.Add("the rack ledge is too deep to read from the gallery");
             if (RackLedgeHeight + RackCellHeight + RackHazeLength >= WaterDepth) bad.Add("the rack haze would poke above the water");
             if (RackLights < 1 || RackLights > 2) bad.Add("the racks need one or two real lights");
-            if (MaxRealtimeLights > 4) bad.Add("more than 4 real lights on the hall layer exceeds the default pixel-light count");
+            if (MaxRealtimeLights > 4) bad.Add("more than 4 realtime lights (pixel plus vertex) on the hall layer");
             if (HallCeilingAboveDeck < CraneRailAboveDeck + 3.5f) bad.Add("the hall ceiling is lower than the top of the crane trolley");
             if (WindowSill >= StandEyeHeight) bad.Add("the window sill is above the standing eye");
             if (WindowSill >= SeatEyeHeight) bad.Add("the window sill is above the seated eye");

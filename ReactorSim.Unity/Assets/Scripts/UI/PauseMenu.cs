@@ -90,6 +90,8 @@ public class PauseMenu : MonoBehaviour
             UserSettings.Fov, v => UserSettings.Fov = v);
         AddSetting(col, "Mouse sensitivity", OperatorMath.SensitivityMin, OperatorMath.SensitivityMax,
             UserSettings.MouseSensitivity, v => UserSettings.MouseSensitivity = v);
+        AddSetting(col, "Camera shake (0 = off)", OperatorMath.ShakeIntensityMin, OperatorMath.ShakeIntensityMax,
+            UserSettings.ShakeIntensity, v => UserSettings.ShakeIntensity = v);
         RuntimeUi.MakeDivider(col);
         RuntimeUi.MakeButton(col, "Quit to menu", QuitToMenu);
         RuntimeUi.MakeLabel(col, "The sandbox is not saved. Quitting to the menu discards this plant.", TextRole.Caption,
