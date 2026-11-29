@@ -16,7 +16,7 @@
 | Tool | Use |
 |---|---|
 | .NET SDK 8 | builds; the Core library targets netstandard2.1 for Unity |
-| Unity 6 (6000.6.7f1) | optional: the control room front-end and its batchmode checks |
+| Unity 6 (6000.6.11f1) | optional: the control room front-end and its batchmode checks |
 | Blender 5.x | optional: regenerate the procedural assets (`Blender/README.md`) |
 
 ## Open-source physics references
