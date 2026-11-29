@@ -54,7 +54,7 @@ Fresh renders show a flat, dim world: dark navy walls, sparse props, empty floor
 **Crew**
 
 - R7. An original, fictional crew model exists as a Blender-authored asset with a manifest row.
-- R8. The local player has a body that never blocks the first-person view of desks, and remote crew render at their snapshot pose with a per-crew tint.
+- R8. The local player has the Phase 2 operator body (visible when looking down, never blocking the view of desks), and remote crew render the crew model at their snapshot pose with a per-crew tint.
 
 **Verification and sequencing**
 
@@ -66,9 +66,9 @@ Fresh renders show a flat, dim world: dark navy walls, sparse props, empty floor
 ### Acceptance Examples
 
 - AE1. After U2, `unity-seat.png` shows lit, distinguishable panel faces, a visible floor finish and readable section signs, and `LayoutCheck` passes unchanged. Covers R1, R3.
-- AE2. After U6, a play-mode walk from `route.door_east` to `route.deck_rim` and to `route.turbine_floor` succeeds in `WalkRouteCheck`. Covers R4, R5.
+- AE2. After U7, a play-mode walk from `route.door_east` to `route.deck_rim` and to `route.turbine_floor` succeeds in `WalkRouteCheck`. Covers R4, R5.
 - AE3. With the plant at rated power, the turbine hall plates show the live MWe and the rotor turns; after a trip the rotor slows. Covers R5.
-- AE4. A crew render shows two tinted crew models at stand points; the seat and stand views show no part of the local body. Covers R7, R8.
+- AE4. A crew render shows two tinted crew models at stand points; the seat and stand views show no head or torso of the local body, and looking down shows the body. Covers R7, R8.
 - AE5. `out/perf/perf-<view>.json` exists for every view before and after; the PR lists both. Covers R11, R12.
 
 ### Scope Boundaries
@@ -96,16 +96,16 @@ Fresh renders show a flat, dim world: dark navy walls, sparse props, empty floor
 - KTD2. **Merge when green** (session-settled: user-directed — chosen over leaving merge to the owner: the owner said "merge when green"). The agent squash-merges once GitHub checks pass and review feedback is resolved. Never force-push or push to master.
 - KTD3. **Stay on the built-in render pipeline.** The project uses `Standard` materials, realtime lights and no post-processing package. Moving to URP would rewrite every material, shader lookup and gate in one change. Rejected: URP migration, because it is a separate project with its own risk and the visual targets here are reachable with materials, lighting and dressing. Covers R1, R2.
 - KTD4. **Art direction: a lit, working industrial control room** (agent recommendation; owner may veto). Keep the slate panels, beige consoles and section mimic colours. Lift wall and ceiling values from navy to a warm light grey and off-white so panel faces separate from walls. Use a dark speckled vinyl floor with the existing yellow lines and section pads. Add ceiling light panels with emissive faces as the main fill. Set dressing is functional: cable trays, wall clocks, procedure binders, a shift log desk, fire extinguishers, filing cabinets and signage, all original. The reactor hall stays darker and cooler so the window reads as "another space", with a teal pool glow. Rejected: a dark moody palette, because readability from the desk is the goal. Covers R1-R3.
-- KTD5. **Shadows only where they read.** One shadow-casting key light per space at most (hard shadows on Medium quality and up); task lights and fixture fills stay shadowless. U9 measures the cost and may switch a key light off if it exceeds its share. Covers R1, R2, R12.
+- KTD5. **No realtime shadows; light budgets unchanged.** Phase 2 KTD6 builds every room light without shadows, the hall keeps `HallDimensions.MaxRealtimeLights` (4) on the hall layer, and wing lights light only the Wing layer. Depth comes from contrast, emissive ceiling panels and baked-in trim-sheet ambient occlusion, not shadow maps. Rejected: a shadow-casting key light per space, because it breaks the Phase 2 light budget for a modest gain. Covers R1, R2, R12.
 - KTD6. **Dressing is Blender-authored, placed by builders.** New props come from a new `make_set_dressing.py` exporting one FBX of small, shared meshes using the eight master materials, so batching and instancing stay effective. Placement lives in builders from data (`layout.json` for the control room, `RouteGraph` frames for the wing), never by hand in the scene. Covers R1, R2, R6.
 - KTD7. **Crew model style: a low-poly operator in coveralls and a hard hat** (agent recommendation; owner may veto). The model is original, with a target of 2,000 triangles or fewer, one material and a tint region driven per renderer by a `MaterialPropertyBlock` colour. The design is fictional and generic, with no logo or real-world uniform. Covers R7, R8.
-- KTD8. **No skeletal rig in this plan.** The model is split into a few rigid parts (body, head, arms) with pivots. A pure `CrewPoseModel` drives a simple walk bob and a seated pose from velocity and pose name. Rejected: an armature with animation clips, because it adds an animator and clip pipeline for little gain at this camera distance. Covers R8.
-- KTD9. **The local body is hidden from its own camera by layer.** The local body sits on a new `LocalBody` layer excluded from the operator camera's culling mask, and it casts no shadow. Other cameras (render views, remote peers) still see it. `LayoutCheck` occlusion rays ignore that layer. Covers R8.
+- KTD8. **No skeletal rig in this plan.** The model is split into a few rigid parts (body, head, arms) with pivots. A pure `CrewAvatarPoseModel` drives a simple walk bob and a seated pose from velocity and pose name. Rejected: an armature with animation clips, because it adds an animator and clip pipeline for little gain at this camera distance. Covers R8.
+- KTD9. **The local body follows Phase 2 R4/KTD6; only the head and torso hide.** The local player uses Phase 2's operator body driven by the existing pure `OperatorPoseModel`, with its blob shadow. Its head and torso sit on a new `LocalBodyHidden` layer excluded from the operator camera, so arms, legs and the downward view stay visible. `LayoutCheck` occlusion rays ignore that layer. The crew model (KTD7) is the same mesh family, so local and remote bodies match. Covers R8.
 - KTD10. **Measurement and targets.** A new editor method `RenderPerf.Run` enters play mode with graphics, warms each `RoomRender` view for 60 frames and then samples 300 frames. It records CPU frame time p50/p95 (`FrameTimingManager`, with `unscaledDeltaTime` as fallback) and `ProfilerRecorder` counters: batches, SetPass calls, draw calls, triangles and vertices. It writes `out/perf/perf-<view>.json`. Batches, SetPass calls and triangles are deterministic per scene and gate; frame time on this Mac is recorded but informational only.
   - Targets (agent recommendation; owner may veto): each control-room and hall view has batches ≤ its pre-rework baseline and SetPass ≤ baseline + 10 % after U9. Each wing view has batches ≤ 600 and visible triangles ≤ 400,000. Frame-time p95 must not rise more than 4 ms over baseline (the `scripts/check-captures.sh` room rule).
   Covers R11, R12.
 - KTD11. **Optimization order: free wins first, streaming last.** Static batching for everything non-moving (extend `MarkStaticBatching` to the wing), GPU instancing on master materials, occlusion culling baked at doors (`StaticOcclusionCulling.Compute` in the builder, with portals on the wing doors), `LODGroup` on turbine-hall equipment and dressing props, then shadow-distance and light-range tuning. Additive streaming of the turbine hall happens only if the turbine-hall view still misses its target after those. Rejected: streaming first, because it changes load flow and save/co-op behaviour, and Phase 6 owns cross-area streaming. Covers R12.
-- KTD12. **Render views come from data.** Each chunk view is a named camera anchor. Control-room views stay in `layout.json`; wing and hall views derive from `RouteGraph` route points (position, eye height, heading). New view names: `hall-deck`, `corridor`, `lift-lobby`, `lift`, `deck`, `turbine-entrance`, `turbine-floor`, `crew`. A view whose chunk root is missing fails the render rather than producing an empty image. Covers R9.
+- KTD12. **Render views come from data.** Each chunk view is a named camera anchor. Control-room views keep the scene's `CAM_*` anchors that `RoomRender` reads today (`CAM_Seat_A1`, `CAM_Stand_Center`, `CAM_Top`, plus the two window views); wing and hall views derive from `RouteGraph` route points (position, eye height, heading). New view names: `hall-deck`, `corridor`, `lift-lobby`, `lift`, `deck`, `turbine-entrance`, `turbine-floor`, `crew`. A view whose chunk root is missing fails the render rather than producing an empty image. Covers R9.
 - KTD13. **Wing scope follows the Phase 2 plan's engine slice exactly.** U5-U7 execute that plan's U2 (camera fixes), U3 (shell, lift, deck) and U4/U5 engine parts (turbine hall equipment, caps and walk check) against its KTD1-KTD7. Wing ambience audio is excluded by the silent rule. Covers R4-R6.
 - KTD14. **No personal data in repo files** (session-settled: user-approved — chosen over naming the build machine: personal-data rule). Plans, docs, scripts and comments name no host, user, home path or email.
 - KTD15. **Scene and import hygiene.** After any builder change, regenerate and commit `Bootstrap.unity` and `Menu.unity` so the drift guard passes. Unity's re-import of the Inter SDF font asset is churn: restore it and never commit it.
@@ -120,7 +120,7 @@ flowchart LR
   CRB & WB & HB --> SC[Bootstrap.unity]
   SC --> RR[RoomRender views] --> PNG[out/render/*.png]
   SC --> RP[RenderPerf] --> JSON[out/perf/*.json]
-  Snap[WorldSnapshot crew rows] --> CPM[CrewPoseModel] --> AV[Crew avatars]
+  Snap[WorldSnapshot crew rows] --> CPM[CrewAvatarPoseModel] --> AV[Crew avatars]
 ```
 
 Sequence: U1 baseline → U2, U3, U4 (independent art and crew) → U5 → U6 → U7 → U8 docs → U9 optimization and after-measurement.
@@ -144,22 +144,24 @@ Sequence: U1 baseline → U2, U3, U4 (independent art and crew) → U5 → U6 �
 
 ### U1. Baseline measurement and render views for existing chunks
 
-- **Goal:** numbers and images for the world as it is, before any art change.
+- **Goal:** numbers and images for the world as it is, before any art change, and a committed baseline the later budget check reads.
 - **Requirements:** R9, R11.
 - **Dependencies:** none.
 - **Files:**
   - New `ReactorSim.Unity/Assets/Editor/RenderPerf.cs` (KTD10).
   - `ReactorSim.Unity/Assets/Editor/RoomRender.cs`: a data-driven view list (KTD12); add `hall-deck` now; wing and crew views register later.
   - New pure `ReactorSim.Unity/Assets/Scripts/View3D/RenderViewCatalog.cs` (view names, anchors from `RouteGraph` route points), linked into tests.
-  - New `ReactorSim.Core.Tests/RenderViewCatalogTests.cs`.
-  - `scripts/ci.sh`: a `PERF=1` option running `RenderPerf.Run`.
+  - New pure `ReactorSim.Unity/Assets/Scripts/View3D/PerfReport.cs` (linked): the perf JSON writer and reader.
+  - New `design/perf-baseline.json`: per-view batches, SetPass calls and triangles from the baseline run (committed; frame times recorded but not gated).
+  - New `ReactorSim.Core.Tests/RenderViewCatalogTests.cs` and `ReactorSim.Core.Tests/PerfReportTests.cs`.
+  - `scripts/ci.sh`: run the new views under `ROOM_RENDER=1` and add a `PERF=1` option running `RenderPerf.Run`.
   - `docs/TESTING.md`: the render and perf commands.
 - **Approach:** sample counters per view after warm-up; write one JSON per view with a schema version; commit nothing under `out/`. Record baseline numbers in the PR body.
 - **Patterns to follow:** `RoomRender`'s play-mode entry and exit; `InputProbe`'s `ProfilerRecorder` use.
 - **Test scenarios:**
   - Every catalog view has a unique name and a finite position, and every `RouteGraph`-derived view sits inside its room.
-  - A view whose root object is missing reports a failure with its name.
-  - Perf JSON parses and includes every counter, with unavailable counters marked as such.
+  - `RenderViewCatalog.Resolve(rootExists)` returns the names of views whose chunk root is missing, and none when all exist.
+  - `PerfReport` round-trips every counter; an unavailable counter round-trips as unavailable, never zero; a wrong schema version is rejected.
 - **Verification:** `RoomRender.Run` writes the existing five views plus `hall-deck`; `RenderPerf.Run` writes six JSON files; CI with Unity passes.
 
 ### U2. Control-room art pass
@@ -179,7 +181,7 @@ Sequence: U1 baseline → U2, U3, U4 (independent art and crew) → U5 → U6 �
 - **Test scenarios:**
   - Section mimic colours and lamp colours equal the documented hex values.
   - Wall and ceiling luminance exceed panel-face luminance by a minimum contrast ratio defined in `RoomLighting`.
-  - The room has at most one shadow-casting light.
+  - No room light casts shadows, and the room's light count does not rise above its pre-rework count.
   - Every dressing prop has a manifest row and uses one of the eight master materials.
 - **Verification:** `LayoutCheck`, `InstrumentCheck`, `ControlMapCheck`, `RoundTripCheck` and the drift guard pass; renders show AE1.
 
@@ -202,33 +204,33 @@ Sequence: U1 baseline → U2, U3, U4 (independent art and crew) → U5 → U6 �
 - **Dependencies:** U1.
 - **Files:**
   - New `Blender/scripts/make_crew.py` (KTD7, KTD8) and manifest rows.
-  - New pure `ReactorSim.Unity/Assets/Scripts/View3D/CrewPoseModel.cs` (linked), new `ReactorSim.Core.Tests/CrewPoseModelTests.cs`.
+  - New pure `ReactorSim.Unity/Assets/Scripts/View3D/CrewAvatarPoseModel.cs` (linked; named apart from `CrewPose` in `WorldSnapshot.cs`), new `ReactorSim.Core.Tests/CrewAvatarPoseModelTests.cs`.
   - New `ReactorSim.Unity/Assets/Scripts/View3D/CrewAvatar.cs` (applies the pose and tint) and `CrewAvatarSpawner.cs` (one avatar per remote crew row from the session snapshot when a session is active).
-  - `ReactorSim.Unity/Assets/Scripts/View3D/OperatorController.cs` (local body on the `LocalBody` layer, KTD9); `ProjectSettings/TagManager.asset` (the layer); `ReactorSim.Unity/Assets/Editor/LayoutCheck.cs` (ignore the layer).
+  - The Phase 2 local body (its U2 body items, KTD13): new `Blender/scripts/make_operator_body.py` sharing the crew mesh family; `ReactorSim.Unity/Assets/Scripts/View3D/OperatorController.cs` (body driven by `OperatorPoseModel`, head and torso on `LocalBodyHidden`, KTD9); `ProjectSettings/TagManager.asset` (the layer); `ReactorSim.Unity/Assets/Editor/LayoutCheck.cs` (ignore the layer).
   - `RoomRender`: the `crew` view, which places two avatars at stand points.
 - **Test scenarios:**
   - The pose model gives the seated pose at seated eye height and the standing pose at standing eye height.
   - Walk bob amplitude is zero at rest and bounded at full speed; non-finite input yields the rest pose.
   - Tint colours are distinct per crew slot and deterministic.
   - A crew row with an unknown location ID spawns no avatar.
-  - The operator camera's culling mask excludes `LocalBody`.
+  - The operator camera's culling mask excludes `LocalBodyHidden` and still renders the arms and legs.
 - **Verification:** `check_reactor_assets.py` passes with the new rows; the crew triangle count is at most 2,000; `LayoutCheck` passes; the `crew` render shows AE4.
 
 ### U5. Phase 2 camera fixes and the wing shell, lift and deck
 
 - **Goal:** walk from the control room to the deck rim (AE2, first half).
 - **Requirements:** R4, R6.
-- **Dependencies:** U2 (control-room builder changes land first).
-- **Files:** as listed in the Phase 2 plan's U2 and U3 (KTD13), including new `ReactorSim.Unity/Assets/Editor/WingBuilder.cs`, `Scripts/View3D/LiftInteraction.cs`, `Blender/scripts/make_wing_corridor.py`, `make_wing_deck_additions.py`, and the east doorway cut in `ControlRoomSceneBuilder.cs`. The wing uses U2's palette and dressing.
-- **Test scenarios:** the Phase 2 plan's U2 and U3 scenarios.
-- **Verification:** the drift guard, `LayoutCheck` and `HallCheck` pass; `corridor`, `lift-lobby`, `lift` and `deck` renders exist.
+- **Dependencies:** U2 (control-room builder changes land first) and U4 (body work in `OperatorController.cs`).
+- **Files:** the Phase 2 plan's U2 camera fixes only (near clip, floor follow, entry yaw, shake; the body is U4) and its U3 (KTD13): new `ReactorSim.Unity/Assets/Editor/WingBuilder.cs`, `Scripts/View3D/LiftInteraction.cs`, `Blender/scripts/make_wing_corridor.py`, `make_wing_deck_additions.py`, `make_wing_turbine_hall.py` (turbine-hall shell and lift lobby), the east doorway cut in `ControlRoomSceneBuilder.cs`, and new `Editor/WalkRouteCheck.cs` covering the corridor, lift and deck. The wing uses U2's palette and dressing.
+- **Test scenarios:** the Phase 2 plan's U2 camera scenarios and its U3 scenarios.
+- **Verification:** the drift guard, `LayoutCheck`, `HallCheck` and `WalkRouteCheck` pass; `corridor`, `lift-lobby`, `lift` and `deck` renders exist.
 
 ### U6. Turbine hall shell and equipment
 
 - **Goal:** a walkable turbine hall with live equipment (AE2 second half, AE3).
 - **Requirements:** R5, R6.
 - **Dependencies:** U5.
-- **Files:** as in the Phase 2 plan's U3 (turbine-hall shell) and U4 engine slice, except the ambience: `Blender/scripts/make_wing_turbine_hall.py`, `make_turbine_hall.py`, `Scripts/View3D/TurbineHallBinder.cs`, and the existing pure `TurbineHallModel` if present or its creation per that plan.
+- **Files:** the Phase 2 plan's U4 engine slice, except the ambience: `Blender/scripts/make_turbine_hall.py` (equipment only; the shell is U5), `Scripts/View3D/TurbineHallBinder.cs`, and the existing pure `TurbineHallModel` if present or its creation per that plan.
 - **Test scenarios:** the Phase 2 plan's U4 scenarios (rotor speed from the snapshot, plate text rules, binder failing loudly on a missing pivot).
 - **Verification:** `turbine-entrance` and `turbine-floor` renders exist; CI passes.
 
@@ -237,7 +239,7 @@ Sequence: U1 baseline → U2, U3, U4 (independent art and crew) → U5 → U6 �
 - **Goal:** prove the wing is walkable and within caps.
 - **Requirements:** R4-R6, R9.
 - **Dependencies:** U6.
-- **Files:** the Phase 2 plan's U5 engine files: new `Editor/WingCheck.cs`, new `Editor/WalkRouteCheck.cs`, `ControlRoomSceneBuilder.MarkStaticBatching`, `scripts/ci.sh`; plus `RenderViewCatalog` registration of the wing views.
+- **Files:** the Phase 2 plan's U5 engine files: new `Editor/WingCheck.cs`, `Editor/WalkRouteCheck.cs` (extended to the turbine-hall points), `ControlRoomSceneBuilder.MarkStaticBatching`, `scripts/ci.sh`; plus `RenderViewCatalog` registration of the wing views.
 - **Test scenarios:** the Phase 2 plan's U5 cap evaluation scenarios; the walk reaches every route point.
 - **Verification:** `WingCheck` and `WalkRouteCheck` run in CI and pass; every wing view renders.
 
@@ -255,7 +257,7 @@ Sequence: U1 baseline → U2, U3, U4 (independent art and crew) → U5 → U6 �
 - **Goal:** meet KTD10's targets and record before/after numbers (AE5).
 - **Requirements:** R11, R12.
 - **Dependencies:** U1-U7.
-- **Files:** `ControlRoomSceneBuilder.cs`, `WingBuilder.cs`, `HallBuilder.cs` (static flags, occlusion bake, LOD groups), `BlenderAssetPostprocessor.cs` (enable GPU instancing on master materials), `Blender/scripts/export_unity.py` (LOD1 meshes for turbine equipment and dressing), new `ReactorSim.Unity/Assets/Editor/PerfBudgetCheck.cs` (compares the after JSON with the targets), `scripts/ci.sh` (run it under `PERF=1`), `docs/TESTING.md`.
+- **Files:** `ControlRoomSceneBuilder.cs`, `WingBuilder.cs`, `HallBuilder.cs` (static flags, occlusion bake, LOD groups), `BlenderAssetPostprocessor.cs` (enable GPU instancing on master materials), `Blender/scripts/export_unity.py` (LOD1 meshes for turbine equipment and dressing), new `ReactorSim.Unity/Assets/Editor/PerfBudgetCheck.cs` (compares the after JSON with `design/perf-baseline.json` and the KTD10 targets), `scripts/ci.sh` (run it under `PERF=1`), `docs/TESTING.md`.
 - **Approach:** follow KTD11's order and re-measure after each step; stop once targets are met. Commit the occlusion data only if it is deterministic across rebuilds; otherwise bake at build time and exclude it from the drift guard with a recorded reason.
 - **Test scenarios:**
   - `PerfBudgetCheck` passes at the target, fails one over, and fails when a view's JSON is missing.
