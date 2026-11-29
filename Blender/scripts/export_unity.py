@@ -1,6 +1,6 @@
 # Export Blender scenes -> Unity-ready FBX (run headless or GUI inside Blender)
 # Usage: blender -b --python Blender/scripts/export_unity.py [optional -- <blend-name>]
-# Exports ControlRoom, PanelKits, PlantEquipment to Blender/exports/*.fbx
+# Exports ControlRoom, PanelKits, PlantEquipment, SetDressing and the rest to Blender/exports/*.fbx
 # Axis: -Z Forward / Y Up (Unity native), meters 1:1 (BTD1/BTD2).
 import bpy
 import os
@@ -14,7 +14,7 @@ EXPORT_DIR = os.path.join(BLEND_DIR, "exports")
 os.makedirs(EXPORT_DIR, exist_ok=True)
 
 BLENDS = ["ControlRoom", "PanelKits", "PlantEquipment", "PlantOverview"]
-REACTOR_BLENDS = ["ReactorCore", "VesselInternals", "RotatingEquipment"]
+REACTOR_BLENDS = ["ReactorCore", "VesselInternals", "RotatingEquipment", "SetDressing"]
 BLENDS += REACTOR_BLENDS
 
 # Optional CLI filter: -- ControlRoom PanelKits

@@ -67,6 +67,13 @@ public static class DesignData
         return p.ParseValue() as Dictionary<string, object>;
     }
 
+    public static Dictionary<string, object> LoadDressing()
+    {
+        string path = Path.Combine(DesignDir, "dressing.json");
+        var p = new JsonParser(File.ReadAllText(path, Encoding.UTF8));
+        return p.ParseValue() as Dictionary<string, object>;
+    }
+
     // ---- layout helpers ----------------------------------------------------------------------------------
 
     public static object Get(object node, params string[] path)

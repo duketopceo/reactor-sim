@@ -6,7 +6,9 @@
 #   T_<mat>_BaseColor.png         albedo, via Base Color -> Emission -> EMIT (sRGB)
 #   T_<mat>_MetallicSmoothness.png  R = metallic, A = 1 - roughness (Unity Standard)
 #   T_<mat>_Emission.png          EMIT pass, only for materials with emission > 0
-# plus AnnunciatorAtlas_24.png (6x4 OFF-state tiles). Output: Blender/exports/Textures/.
+# plus AnnunciatorAtlas_24.png (6x4 OFF-state tiles) and T_FloorSpeckle_BaseColor.png (the seamless dark vinyl floor finish, applied
+# by ControlRoomSceneBuilder with RoomLighting.FloorTileM tiling). Output: Blender/exports/Textures/.
+# Only the speckle: blender -b --python Blender/scripts/bake_trim_sheets.py -- --speckle-only
 # Blends are opened read-only in memory and never saved.
 import os
 import struct
@@ -183,8 +185,50 @@ def make_annunciator_atlas():
     print(f"ATLAS_OK {out} (24 tiles {cols}x{rows})")
 
 
+def write_png(path, rgba):
+    """Write an 8-bit RGBA array (h, w, 4) as a PNG without any Blender image state."""
+    h, w = rgba.shape[:2]
+    raw = b"".join(b"\x00" + rgba[y].tobytes() for y in range(h))
+
+    def chunk(tag, payload):
+        c = struct.pack(">I", len(payload)) + tag + payload
+        return c + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
+
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+    png += chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+    with open(path, "wb") as f:
+        f.write(png)
+
+
+def make_floor_speckle():
+    """Seamless dark vinyl: a cool-grey base with fine value noise and sparse light and dark flecks.
+    The mean albedo matches RoomLighting.FloorBaseAlbedo (0.21, 0.21, 0.22); a seeded generator keeps the file byte-stable."""
+    size, cell = 512, 2
+    rng = np.random.default_rng(20261129)
+    n = size // cell
+    base = np.array([0.21, 0.21, 0.22])
+    value = rng.normal(0.0, 0.022, (n, n, 1))
+    tone = np.broadcast_to(base, (n, n, 3)) + value
+    fleck = rng.random((n, n))
+    light, dark = fleck > 0.965, fleck < 0.035
+    tone[light] += np.array([0.20, 0.19, 0.17]) * rng.random((int(light.sum()), 1))
+    tone[dark] -= np.array([0.09, 0.09, 0.10]) * rng.random((int(dark.sum()), 1))
+    # Bring the mean back onto the documented base after the flecks.
+    tone += base - tone.reshape(-1, 3).mean(axis=0)
+    tone = np.clip(np.kron(tone, np.ones((cell, cell, 1))), 0.0, 1.0)
+    rgba = np.empty((size, size, 4), dtype=np.uint8)
+    rgba[:, :, :3] = np.round(tone * 255.0).astype(np.uint8)
+    rgba[:, :, 3] = 255
+    out = os.path.join(EXPORT_DIR, "T_FloorSpeckle_BaseColor.png")
+    write_png(out, rgba)
+    print("SPECKLE_OK", out, "mean", tuple(round(float(v), 3) for v in tone.reshape(-1, 3).mean(axis=0)))
+
+
 def main():
     os.makedirs(EXPORT_DIR, exist_ok=True)
+    if "--speckle-only" in args:
+        make_floor_speckle()
+        return
     remaining = list(MATERIALS)
     for blend in BLENDS:
         path = os.path.join(BLEND_DIR, blend)
@@ -215,6 +259,7 @@ def main():
             if bake_material(built[name]):
                 remaining.remove(name)
     make_annunciator_atlas()
+    make_floor_speckle()
     baked = len(MATERIALS) - len(remaining)
     print(f"TRIM_SHEETS_BAKED {baked}/{len(MATERIALS)} materials @ {BAKE_RES}px")
     if remaining:

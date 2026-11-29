@@ -93,15 +93,22 @@ def build():
     bpy.context.scene.collection.objects.link(root)
 
     # ---- shell ----------------------------------------------------------------------------------------------
+    # World rework U2: walls and ceiling start from the off-white gauge-face master (the builder tints them warm grey / off-white) so the
+    # slate and beige panel faces separate from the room; the floor stays the dark vinyl master (the builder adds the speckle map).
     # Interior is x 0..W, y 0..D, z 0..H; walls, floor and ceiling sit outside it.
-    add_box("Floor", (W / 2, D / 2, -0.05), (W + 2 * T, D + 2 * T, 0.10), M["M_FloorDark"], col_room, parent=root)
-    add_box("Ceiling", (W / 2, D / 2, H + 0.05), (W + 2 * T, D + 2 * T, 0.10), M["M_PanelSlate"], col_room, parent=root)["ceiling"] = 1
+    floor = add_box("Floor", (W / 2, D / 2, -0.05), (W + 2 * T, D + 2 * T, 0.10), M["M_FloorDark"], col_room, parent=root)
+    # World-space floor UVs, one UV unit per metre: the builder tiles the speckle map by RoomLighting.FloorTileM over them.
+    uv = floor.data.uv_layers.active or floor.data.uv_layers.new(name="UVMap")
+    for loop in floor.data.loops:
+        co = floor.data.vertices[loop.vertex_index].co
+        uv.data[loop.index].uv = (co.x + W / 2 + T, co.y + D / 2 + T)
+    add_box("Ceiling", (W / 2, D / 2, H + 0.05), (W + 2 * T, D + 2 * T, 0.10), M["M_GaugeFace"], col_room, parent=root)["ceiling"] = 1
     walls = [("South", (W / 2, -T / 2, H / 2), (W + 2 * T, T, H)),
              ("North", (W / 2, D + T / 2, H / 2), (W + 2 * T, T, H)),
              ("West", (-T / 2, D / 2, H / 2), (T, D, H)),
              ("East", (W + T / 2, D / 2, H / 2), (T, D, H))]
     for n, loc, dim in walls:
-        add_box("Wall_" + n, loc, dim, M["M_PanelSlate"], col_room, parent=root)
+        add_box("Wall_" + n, loc, dim, M["M_GaugeFace"], col_room, parent=root)
     mark_collision(add_box("COL_Floor", (W / 2, D / 2, -0.25), (W + 2 * T, D + 2 * T, 0.50), None, col_col, parent=root))
     for n, loc, dim in walls:
         mark_collision(add_box("COL_Wall_" + n, loc, dim, None, col_col, parent=root))

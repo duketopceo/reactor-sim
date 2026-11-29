@@ -11,7 +11,9 @@ import sys
 import bpy
 
 
-NAMES = ("ReactorCore", "VesselInternals", "RotatingEquipment")
+NAMES = ("ReactorCore", "VesselInternals", "RotatingEquipment", "SetDressing")
+MASTERS = ("M_PanelSlate", "M_ConsoleBeige", "M_BrushedSteel", "M_DarkRubber",
+           "M_CrtScreen", "M_GaugeFace", "M_AnnunciatorEmissive", "M_ContainmentGlass")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FIELDS = ("rs_id", "family", "status", "rs_bind", "priority", "lod", "collider",
           "material", "pivot", "est_tris", "license", "author", "asset", "object_path")
@@ -58,6 +60,15 @@ def inspect():
                 obj.parent.name if obj.parent else "", count,
                 obj["rs_license"], obj["rs_author"], name, object_path(obj),
             ))))
+        if name == "SetDressing":
+            for row in rows:
+                if row["asset"] != name:
+                    continue
+                assert row["family"] == "DRS", "Dressing name must be RS_DRS_*: " + row["rs_id"]
+                assert row["collider"] == "none", "Dressing carries no collider: " + row["rs_id"]
+                if row["object_path"].count("/"):
+                    assert row["material"] in MASTERS, "Dressing must use exactly one master material: " + row["rs_id"]
+            assert tris <= 8000, "Set dressing exceeds its 8k resident triangle allocation"
         if name == "ReactorCore":
             assert rodlets >= 100, "Hero lattice lacks its rodlets"
             for letter in "ABCD":

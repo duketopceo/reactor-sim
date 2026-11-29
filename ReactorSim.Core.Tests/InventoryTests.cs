@@ -738,5 +738,98 @@ namespace ReactorSim.Core.Tests
             Assert.Equal("pushbutton", r["physical_type"]);
             Assert.Equal("annunciator_tile", Load().Single(x => x.Id == r["paired_indicator"])["physical_type"]);
         }
+
+        // ---- set dressing (world rework U2): design/control-room/dressing.json + the SetDressing rows of assets/manifest.csv ----
+
+        private static readonly string[] MasterMaterials =
+        {
+            "M_PanelSlate", "M_ConsoleBeige", "M_BrushedSteel", "M_DarkRubber",
+            "M_CrtScreen", "M_GaugeFace", "M_AnnunciatorEmissive", "M_ContainmentGlass",
+        };
+
+        private static readonly string[] RequiredDressing =
+            { "CableTray", "WallClock", "BinderShelf", "ShiftLogDesk", "FireExtinguisher", "FilingCabinet", "SignPlate" };
+
+        private static JsonElement LoadDressing()
+        {
+            string path = TestRepo.Find("design", "control-room", "dressing.json");
+            return JsonDocument.Parse(File.ReadAllText(path, Encoding.UTF8)).RootElement;
+        }
+
+        private static List<Dictionary<string, string>> LoadManifest()
+        {
+            string path = TestRepo.Find("assets", "manifest.csv");
+            var records = ReactorSim.Csv.CsvReader.Parse(File.ReadAllText(path, Encoding.UTF8));
+            var header = records[0];
+            var rows = new List<Dictionary<string, string>>();
+            for (int i = 1; i < records.Count; i++)
+            {
+                var d = new Dictionary<string, string>();
+                for (int c = 0; c < header.Count; c++) d[header[c]] = records[i][c];
+                rows.Add(d);
+            }
+            return rows;
+        }
+
+        [Fact]
+        public void Dressing_EveryPropHasAManifestRow_AndUsesOnlyMasterMaterials()
+        {
+            var dressing = LoadDressing();
+            var manifest = LoadManifest().Where(r => r["asset"] == "SetDressing").ToList();
+            Assert.NotEmpty(manifest);
+            var propIds = dressing.GetProperty("props").EnumerateArray().Select(p => p.GetProperty("id").GetString()).ToList();
+            foreach (string need in RequiredDressing) Assert.Contains(need, propIds);
+            foreach (string id in propIds)
+            {
+                string pivot = "RS_DRS_" + id + "_PIV";
+                Assert.True(manifest.Any(r => r["rs_id"] == pivot && r["object_path"] == pivot), "no manifest row for prop pivot " + pivot);
+                var meshes = manifest.Where(r => r["object_path"].StartsWith(pivot + "/")).ToList();
+                Assert.NotEmpty(meshes);
+                foreach (var m in meshes)
+                {
+                    Assert.Equal("none", m["collider"]);
+                    Assert.Contains(m["material"], MasterMaterials);   // exactly one master, no '|' list
+                    Assert.True(int.Parse(m["est_tris"]) > 0, m["rs_id"]);
+                }
+            }
+            foreach (var r in manifest)
+                if (r["material"].Length > 0) Assert.Contains(r["material"], MasterMaterials);
+            foreach (var r in manifest)
+                Assert.Contains(propIds, id => r["object_path"].StartsWith("RS_DRS_" + id + "_PIV"));
+        }
+
+        [Fact]
+        public void Dressing_PlacementsNameKnownProps_StayInTheRoom_AndStayCheap()
+        {
+            var dressing = LoadDressing();
+            var layout = LoadJson("layout.json");
+            double w = D(layout, "room", "width"), d = D(layout, "room", "depth");
+            var tris = LoadManifest().Where(r => r["asset"] == "SetDressing" && r["lod"] == "0")
+                .GroupBy(r => r["object_path"].Split('/')[0]).ToDictionary(g => g.Key, g => g.Sum(r => int.Parse(r["est_tris"])));
+            var ids = dressing.GetProperty("props").EnumerateArray().Select(p => p.GetProperty("id").GetString()).ToHashSet();
+            int placed = 0, totalTris = 0;
+            var used = new HashSet<string>();
+            foreach (var pl in dressing.GetProperty("placements").EnumerateArray())
+            {
+                string prop = pl.GetProperty("prop").GetString();
+                Assert.Contains(prop, ids);
+                used.Add(prop);
+                int count = pl.TryGetProperty("count", out var c) ? c.GetInt32() : 1;
+                var pos = pl.GetProperty("pos").EnumerateArray().Select(v => v.GetDouble()).ToArray();
+                var step = pl.TryGetProperty("step", out var st) ? st.EnumerateArray().Select(v => v.GetDouble()).ToArray() : new double[] { 0, 0 };
+                Assert.InRange(count, 1, 40);
+                for (int i = 0; i < count; i++)
+                {
+                    double x = pos[0] + step[0] * i, y = pos[1] + step[1] * i;
+                    Assert.InRange(x, 0.0, w);
+                    Assert.InRange(y, 0.0, d);
+                }
+                placed += count;
+                totalTris += count * tris["RS_DRS_" + prop + "_PIV"];
+            }
+            foreach (string need in RequiredDressing) Assert.Contains(need, used);
+            Assert.InRange(placed, 12, 120);
+            Assert.True(totalTris <= 14000, "dressing adds " + totalTris + " triangles");
+        }
     }
 }

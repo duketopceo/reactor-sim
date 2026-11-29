@@ -156,6 +156,7 @@ public static class ControlRoomSceneBuilder
         AttachStandbyScreens(crRoot, bridge);   // before the darkening: it finds the faces by their exported screen material
         DarkenGlowingScreens(crRoot);
         ApplyRoomLooks(crRoot);
+        PlaceDressing(crRoot);
         Debug.Log("[Phase2SceneBuilder] " + collisionBoxes + " collision proxies, " + oos + " out-of-service rows tagged.");
 
         // U14: indicators have no collider of their own. Each bound gauge row's CTL_ root gets a hover-only collider
@@ -634,10 +635,15 @@ public static class ControlRoomSceneBuilder
                 r.sharedMaterials = fm;
                 continue;
             }
+            if (n == "Floor")
+            {
+                ApplyFloorFinish(r);
+                tinted++;
+                continue;
+            }
             Rgba? tint = null;
             if (n.StartsWith("Wall_")) tint = RoomLighting.WallTint;
             else if (n == "Ceiling") tint = RoomLighting.CeilingTint;
-            else if (n == "Floor") tint = RoomLighting.FloorTint;
             if (!tint.HasValue) continue;
             var mats = r.sharedMaterials;
             for (int i = 0; i < mats.Length; i++)
@@ -645,12 +651,96 @@ public static class ControlRoomSceneBuilder
                 if (mats[i] == null || !mats[i].HasProperty("_Color")) continue;
                 var copy = new Material(mats[i]) { name = mats[i].name + "_" + n };
                 copy.color = copy.color * ThemeColors.ToColor(tint.Value);
+                float fill = n.StartsWith("Wall_") ? RoomLighting.WallFill : n == "Ceiling" ? RoomLighting.CeilingFill : 0f;
+                if (fill > 0f && copy.HasProperty("_EmissionColor"))
+                {
+                    copy.EnableKeyword("_EMISSION");
+                    copy.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                    copy.SetColor("_EmissionColor", copy.color * fill);
+                }
                 mats[i] = copy;
                 tinted++;
             }
             r.sharedMaterials = mats;
         }
         Debug.Log("[Phase2SceneBuilder] " + tasks + " task lights, " + tinted + " room surfaces stepped, " + fixtures + " fixture emissions cooled.");
+    }
+
+    // Dark speckled vinyl: the baked speckle map (Blender/scripts/bake_trim_sheets.py) tiled over the floor's metre-based UVs.
+    private static void ApplyFloorFinish(MeshRenderer r)
+    {
+        var speckle = AssetDatabase.LoadAssetAtPath<Texture2D>(FbxDir + "/Textures/T_FloorSpeckle_BaseColor.png");
+        if (speckle == null) Debug.LogWarning("[Phase2SceneBuilder] T_FloorSpeckle_BaseColor.png missing; the floor stays a flat colour.");
+        var mats = r.sharedMaterials;
+        for (int i = 0; i < mats.Length; i++)
+        {
+            if (mats[i] == null) continue;
+            var copy = new Material(mats[i]) { name = mats[i].name + "_Floor" };
+            copy.color = ThemeColors.ToColor(RoomLighting.FloorTint);
+            if (speckle != null)
+            {
+                copy.mainTexture = speckle;
+                copy.mainTextureScale = new Vector2(1f / RoomLighting.FloorTileM, 1f / RoomLighting.FloorTileM);
+            }
+            if (copy.HasProperty("_Glossiness")) copy.SetFloat("_Glossiness", 0.25f);
+            if (copy.HasProperty("_Metallic")) copy.SetFloat("_Metallic", 0f);
+            mats[i] = copy;
+        }
+        r.sharedMaterials = mats;
+    }
+
+    // Set dressing (KTD6): small shared props from SetDressing.fbx, placed from design/control-room/dressing.json in the room
+    // frame. A route-frame point (x, y, h) is Unity (-x, h, -y), and a Blender yaw is a Unity yaw of -yaw (the importer mirrors X).
+    // Props carry no colliders (only the shell collides), reuse the room's own master materials so static batching merges them,
+    // and add no lights.
+    private static void PlaceDressing(GameObject crRoot)
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/SetDressing.fbx");
+        if (prefab == null) { Debug.LogError("[Phase2SceneBuilder] " + FbxDir + "/SetDressing.fbx not found; no dressing placed."); return; }
+        var data = DesignData.LoadDressing();
+        var placements = DesignData.Get(data, "placements") as List<object>;
+        if (placements == null) { Debug.LogError("[Phase2SceneBuilder] dressing.json has no placements."); return; }
+
+        var shared = new Dictionary<string, Material>();
+        foreach (var rr in crRoot.GetComponentsInChildren<MeshRenderer>(true))
+            foreach (var m in rr.sharedMaterials)
+                if (m != null && !shared.ContainsKey(m.name)) shared[m.name] = m;
+
+        var root = new GameObject("Dressing");
+        root.transform.SetParent(crRoot.transform, false);
+        int props = 0, renderers = 0;
+        foreach (object o in placements)
+        {
+            string id = DesignData.Get(o, "prop") as string;
+            Transform src = FindDeep(prefab.transform, "RS_DRS_" + id + "_PIV");
+            if (src == null) { Debug.LogError("[Phase2SceneBuilder] dressing prop " + id + " not in SetDressing.fbx."); continue; }
+            var pos = DesignData.Get(o, "pos") as List<object>;
+            var step = DesignData.Get(o, "step") as List<object>;
+            float h = DesignData.Num(o, 0f, "h"), yaw = DesignData.Num(o, 0f, "yaw_deg");
+            int count = Mathf.Max(1, Mathf.RoundToInt(DesignData.Num(o, 1f, "count")));
+            for (int i = 0; i < count; i++)
+            {
+                float x = (float)(double)pos[0] + (step != null ? (float)(double)step[0] * i : 0f);
+                float y = (float)(double)pos[1] + (step != null ? (float)(double)step[1] * i : 0f);
+                var go = Object.Instantiate(src.gameObject, root.transform);
+                go.name = id + (count > 1 ? "_" + (i + 1).ToString("00") : "");
+                go.transform.localPosition = new Vector3(-x, h, -y);
+                go.transform.localRotation = Quaternion.Euler(0f, -yaw, 0f) * src.localRotation;
+                foreach (var c in go.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+                foreach (var rr in go.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    var mats = rr.sharedMaterials;
+                    for (int k = 0; k < mats.Length; k++)
+                        if (mats[k] != null && shared.TryGetValue(mats[k].name, out var room)) mats[k] = room;
+                    rr.sharedMaterials = mats;
+                    rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    rr.receiveShadows = false;
+                    renderers++;
+                }
+                props++;
+            }
+        }
+        Debug.Log("[Phase2SceneBuilder] " + props + " dressing props placed (" + renderers + " renderers, no colliders, shared room materials).");
     }
 
     private static void ApplyRoomAmbient()
