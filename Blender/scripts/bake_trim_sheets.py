@@ -8,7 +8,10 @@
 #   T_<mat>_Emission.png          EMIT pass, only for materials with emission > 0
 # plus AnnunciatorAtlas_24.png (6x4 OFF-state tiles) and T_FloorSpeckle_BaseColor.png (the seamless dark vinyl floor finish, applied
 # by ControlRoomSceneBuilder with RoomLighting.FloorTileM tiling). Output: Blender/exports/Textures/.
+# and T_HallConcrete_BaseColor.png (poured concrete with formwork seams and tie holes for the reactor hall walls and deck, tinted by
+# HallBuilder; mean albedo HallPalette.ConcreteTextureMean).
 # Only the speckle: blender -b --python Blender/scripts/bake_trim_sheets.py -- --speckle-only
+# Only the hall concrete: blender -b --python Blender/scripts/bake_trim_sheets.py -- --hall-concrete-only
 # Blends are opened read-only in memory and never saved.
 import os
 import struct
@@ -224,10 +227,53 @@ def make_floor_speckle():
     print("SPECKLE_OK", out, "mean", tuple(round(float(v), 3) for v in tone.reshape(-1, 3).mean(axis=0)))
 
 
+def make_hall_concrete():
+    """Seamless poured concrete, one 3 m panel per tile: soft low-frequency mottling, fine grain, sparse pits, a formwork seam along two
+    tile edges and four tie holes. Neutral grey: HallBuilder tints it cool. The mean is pinned to HallPalette.ConcreteTextureMean (0.80)."""
+    size, mean = 512, 0.80
+    rng = np.random.default_rng(20261130)
+
+    def wrap_noise(cells, amp):
+        coarse = rng.normal(0.0, amp, (cells, cells))
+        up = np.kron(coarse, np.ones((size // cells, size // cells)))
+        k = np.ones(size // cells * 2) / (size // cells * 2)   # box blur wrapped around the tile edges
+        for axis in (0, 1):
+            up = np.apply_along_axis(lambda v: np.real(np.fft.ifft(np.fft.fft(v) * np.fft.fft(k, size))), axis, up)
+        return up
+
+    tone = np.full((size, size), mean) + wrap_noise(8, 0.10) + wrap_noise(32, 0.05)
+    tone += rng.normal(0.0, 0.018, (size, size))
+    pits = rng.random((size, size)) > 0.9985
+    tone[pits] -= 0.20
+    seam = 3
+    tone[:seam, :] -= 0.16
+    tone[:, :seam] -= 0.16
+    tone[seam:seam + 2, :] += 0.04
+    tone[:, seam:seam + 2] += 0.04
+    yy, xx = np.mgrid[0:size, 0:size]
+    for cx, cy in ((size * 0.25, size * 0.25), (size * 0.75, size * 0.25), (size * 0.25, size * 0.75), (size * 0.75, size * 0.75)):
+        d = np.hypot(xx - cx, yy - cy)
+        tone[d < 7] -= 0.30
+        tone[(d >= 7) & (d < 10)] += 0.05
+    tone += mean - tone.mean()
+    tone = np.clip(tone, 0.0, 1.0)
+    tone += mean - tone.mean()
+    tone = np.clip(tone, 0.0, 1.0)
+    rgba = np.empty((size, size, 4), dtype=np.uint8)
+    rgba[:, :, :3] = np.round(tone * 255.0).astype(np.uint8)[:, :, None]
+    rgba[:, :, 3] = 255
+    out = os.path.join(EXPORT_DIR, "T_HallConcrete_BaseColor.png")
+    write_png(out, rgba)
+    print("HALL_CONCRETE_OK", out, "mean", round(float(tone.mean()), 3))
+
+
 def main():
     os.makedirs(EXPORT_DIR, exist_ok=True)
     if "--speckle-only" in args:
         make_floor_speckle()
+        return
+    if "--hall-concrete-only" in args:
+        make_hall_concrete()
         return
     remaining = list(MATERIALS)
     for blend in BLENDS:
@@ -260,6 +306,7 @@ def main():
                 remaining.remove(name)
     make_annunciator_atlas()
     make_floor_speckle()
+    make_hall_concrete()
     baked = len(MATERIALS) - len(remaining)
     print(f"TRIM_SHEETS_BAKED {baked}/{len(MATERIALS)} materials @ {BAKE_RES}px")
     if remaining:

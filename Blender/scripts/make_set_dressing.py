@@ -1,5 +1,6 @@
 # ReactorSim Blender - control-room set dressing: small shared props (cable tray, wall clock, procedure binder shelf, shift-log desk,
-# fire extinguisher, filing cabinet, sign plates) built from boxes and tubes with only the eight master materials.
+# fire extinguisher, filing cabinet, sign plates) and the reactor-hall deck railing and wall signs, built from boxes and tubes with only
+# the eight master materials.
 # Regenerable: blender -b --python-exit-code 1 --python Blender/scripts/make_set_dressing.py   (writes Blender/SetDressing.blend)
 # Props are authored at the origin: +Z up, the back against the wall at y = 0, the front toward -Y. design/control-room/dressing.json
 # places them (position, height, yaw); ControlRoomSceneBuilder instances them with colliders off and shares the room's materials.
@@ -170,6 +171,21 @@ def sign_plate(mats, name, body, width, size):
     p.finish()
 
 
+def rail_segment(mats):
+    """A 2.2 m deck-edge railing section for the reactor hall: two end posts with base plates, a top rail, a mid rail and a toe board.
+    Runs along X, origin at the centre on the deck, front toward -Y. The top rail is authored in M_ConsoleBeige so the hall builder can
+    repaint it safety yellow (the hall's own crane paint) without a ninth material."""
+    p = Prop("RailSegment", mats)
+    half = 1.1
+    for x in (-half + 0.03, half - 0.03):
+        p.box(STEEL, (x, 0, 0.53), (0.05, 0.05, 1.06))
+        p.box(STEEL, (x, 0, 0.01), (0.14, 0.14, 0.02))
+    p.tube(BEIGE, (-half, 0, 1.05), (half, 0, 1.05), 0.026, 8, True)
+    p.tube(STEEL, (-half, 0, 0.55), (half, 0, 0.55), 0.016, 6, True)
+    p.box(STEEL, (0, 0, 0.07), (2 * half - 0.1, 0.012, 0.10))
+    p.finish()
+
+
 def build():
     reset_scene()
     mats = build_materials()
@@ -183,6 +199,12 @@ def build():
     sign_plate(mats, "SignPlateFire", "FIRE EXTINGUISHER", 0.86, 0.062)
     sign_plate(mats, "SignPlateProcedures", "PROCEDURES", 0.62, 0.070)
     sign_plate(mats, "SignPlateLog", "SHIFT LOG", 0.56, 0.075)
+    sign_plate(mats, "HallSignReactor", "REACTOR HALL", 0.78, 0.075)
+    sign_plate(mats, "HallSignHardHat", "HARD HAT AREA", 0.80, 0.068)
+    sign_plate(mats, "HallSignCrane", "CRANE ZONE", 0.62, 0.075)
+    sign_plate(mats, "HallSignPool", "POOL EDGE", 0.56, 0.075)
+    sign_plate(mats, "HallSignCaution", "CAUTION", 0.46, 0.085)
+    rail_segment(mats)
     finish("SetDressing")
 
 

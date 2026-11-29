@@ -10,7 +10,14 @@ public sealed class MeshBuilder
     private readonly List<Vector3> n = new List<Vector3>();
     private readonly List<int> t = new List<int>();
 
+    private readonly Dictionary<int, Vector2> wallUv = new Dictionary<int, Vector2>();
+
     public int TriangleCount { get { return t.Count / 3; } }
+
+    /// <summary>Metres per texture tile; 0 (the default) writes no UVs. When set, flat bands, fans and boxes get planar UVs and wall strips run along the wall.</summary>
+    public float UvTile;
+    /// <summary>With UvTile: wall strips take their horizontal coordinate from the angle round the origin (a curved hall wall) instead of x.</summary>
+    public bool PolarUv;
 
     /// <summary>Surface of revolution about the y axis through the (r, y) profile, smooth-shaded. inward flips the normals.</summary>
     public void AddLathe(float[] r, float[] y, int seg, bool inward = false)
@@ -126,6 +133,12 @@ public sealed class MeshBuilder
             v.Add(new Vector3(b.x, y0, b.y)); n.Add(nrm);
             v.Add(new Vector3(a.x, y1, a.y)); n.Add(nrm);
             v.Add(new Vector3(b.x, y1, b.y)); n.Add(nrm);
+            if (UvTile > 0f)
+            {
+                float ua = WallU(a), ub = WallU(b);
+                wallUv[bi] = new Vector2(ua, y0 / UvTile); wallUv[bi + 1] = new Vector2(ub, y0 / UvTile);
+                wallUv[bi + 2] = new Vector2(ua, y1 / UvTile); wallUv[bi + 3] = new Vector2(ub, y1 / UvTile);
+            }
             AddTri(bi, bi + 2, bi + 1);
             AddTri(bi + 1, bi + 2, bi + 3);
         }
@@ -187,6 +200,29 @@ public sealed class MeshBuilder
 
     private void AddTri(int a, int b, int c) { t.Add(a); t.Add(b); t.Add(c); }
 
+    // Horizontal wall coordinate in tiles: arc length round the origin (cut on the control-room side, so the sweep never wraps) or plain x.
+    private float WallU(Vector2 p)
+    {
+        if (!PolarUv) return p.x / UvTile;
+        float ang = Mathf.Atan2(p.y, p.x);
+        if (ang < -0.5f * Mathf.PI) ang += 2f * Mathf.PI;
+        return ang * p.magnitude / UvTile;
+    }
+
+    // Planar UVs by dominant normal axis for everything that is not a wall strip.
+    private Vector2[] BuildUvs()
+    {
+        var uv = new Vector2[v.Count];
+        for (int i = 0; i < uv.Length; i++)
+        {
+            if (wallUv.TryGetValue(i, out Vector2 w)) { uv[i] = w; continue; }
+            Vector3 p = v[i], nn = n[i];
+            float ax = Mathf.Abs(nn.x), ay = Mathf.Abs(nn.y), az = Mathf.Abs(nn.z);
+            uv[i] = ay >= ax && ay >= az ? new Vector2(p.x, p.z) / UvTile : (ax >= az ? new Vector2(p.z, p.y) / UvTile : new Vector2(p.x, p.y) / UvTile);
+        }
+        return uv;
+    }
+
     public Mesh ToMesh(string name)
     {
         for (int i = 0; i + 2 < t.Count; i += 3)
@@ -201,6 +237,7 @@ public sealed class MeshBuilder
         m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
         m.SetVertices(v);
         m.SetNormals(n);
+        if (UvTile > 0f) m.SetUVs(0, BuildUvs());
         m.SetTriangles(t, 0);
         m.RecalculateBounds();
         return m;

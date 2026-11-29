@@ -1,3 +1,5 @@
+using System.Linq;
+using ReactorSim.View3D;
 using Xunit;
 
 namespace ReactorSim.Core.Tests
@@ -82,6 +84,97 @@ namespace ReactorSim.Core.Tests
             // the water reads as a different colour family from steel, not only darker: blue-dominant against near-neutral
             Assert.True(HallPalette.ShallowWater[2] - HallPalette.ShallowWater[0] > 0.3f);
             Assert.True(System.Math.Abs(HallPalette.Stainless[2] - HallPalette.Stainless[0]) < 0.1f);
+        }
+
+        // U3 (world rework): the control room is now warm and bright (RoomLighting), so the window only reads as "another space" if the hall
+        // stays darker and cooler than the room. The hall estimate adds the scene's ambient fill (hall surfaces take it too; only the lamps
+        // are layer-masked), the room wall estimate is its albedo under that same ambient plus its self-lit fill, a lower bound on how
+        // bright the room really is.
+        private static double AmbientLinear { get { return HallExposure.ToLinear(RoomLighting.Luma(RoomLighting.AmbientEquator)) * RoomLighting.AmbientIntensity; } }
+
+        [Fact]
+        public void HallReadsAsADarkerSeparateSpaceThanTheLitRoom()
+        {
+            var s = Samples();
+            double hall = new[] { s[1], s[3], s[4] }.Average(x => Linear(x) + HallExposure.Luminance(x.albedo[0], x.albedo[1], x.albedo[2]) * AmbientLinear);
+            double wall = HallExposure.Luminance(RoomLighting.WallAlbedo.R, RoomLighting.WallAlbedo.G, RoomLighting.WallAlbedo.B);
+            double room = wall * (AmbientLinear + RoomLighting.WallFill);
+            Assert.True(hall <= room * HallPalette.MaxHallToRoomBrightness, $"hall {hall:0.000} against room wall {room:0.000}");
+            Assert.True(HallPalette.MaxHallToRoomBrightness <= 0.6, "the constant itself must stay a real gap");
+        }
+
+        [Fact]
+        public void HallLeansCoolWhereTheRoomLeansWarm()
+        {
+            Assert.True(RoomLighting.KeyColor.R >= RoomLighting.KeyColor.B && RoomLighting.WallTint.R >= RoomLighting.WallTint.B, "the room is warm");
+            Assert.True(HallPalette.HighBayColour[2] - HallPalette.HighBayColour[0] >= 0.3f, "hall lamps are visibly cool");
+            Assert.True(HallPalette.Concrete[2] >= HallPalette.Concrete[0] + 0.03f, "hall concrete leans cool");
+            Assert.True(HallPalette.Deck[2] >= HallPalette.Deck[0] + 0.03f, "hall deck leans cool");
+        }
+
+        [Fact]
+        public void PoolIsDeepTealWithItsOwnEmissiveGlow()
+        {
+            float[] shallow = HallPalette.ShallowWater, deep = HallPalette.DeepWater, glow = HallPalette.PoolGlow;
+            Assert.True(shallow[1] >= shallow[2] - 0.08f && shallow[1] > shallow[0] + 0.3f, "shallow water is teal: green close to blue, both far above red");
+            Assert.True(deep[1] >= 0.18f && deep[2] > deep[0] + 0.25f, "deep water keeps a teal body, not a flat navy");
+            Assert.True(HallPalette.AlbedoLuminance(deep) < HallPalette.AlbedoLuminance(shallow));
+            Assert.True(glow[1] >= glow[2] && glow[1] >= 4f * glow[0] && glow[1] >= 0.12f, "the glow is teal and carried by emission");
+            Assert.True(glow[1] <= 0.35f, "the glow stays under a blown highlight");
+        }
+
+        [Fact]
+        public void HallLightsFitTheBudgetOnTheHallLayer()
+        {
+            Assert.Equal(HallPalette.HighBayCount, HallPalette.HighBayPositions().Length);
+            Assert.True(HallPalette.HighBayCount + HallDimensions.RackLights + HallPalette.CoreLights <= HallDimensions.MaxRealtimeLights,
+                "high bays + rack light + core light must fit the pixel-light cap, so the pool glow cannot ask for another lamp");
+            Assert.True(HallPalette.CoreLights == 1);
+        }
+
+        [Fact]
+        public void ConcreteTextureTintStaysInRangeAndHitsThePalette()
+        {
+            foreach (float[] a in new[] { HallPalette.Concrete, HallPalette.Deck })
+                for (int i = 0; i < 3; i++)
+                {
+                    float tint = HallPalette.TextureTint(a[i]);
+                    Assert.InRange(tint, 0.1f, 1.0f);
+                    Assert.Equal(a[i], tint * HallPalette.ConcreteTextureMean, 4);
+                }
+        }
+
+        [Fact]
+        public void DressingRailsStayOnTheDeckAndOffTheWindowSide()
+        {
+            var rails = HallDressing.RailSegments();
+            double deckLimit = -HallDimensions.PoolAxisFromWall + HallDressing.WindowSideMargin;
+            Assert.InRange(rails.Count, 20, 60);
+            foreach (var r in rails)
+            {
+                double radius = System.Math.Sqrt(r.X * r.X + r.Z * r.Z);
+                Assert.InRange(radius, HallDimensions.PoolRadius + 0.3, HallDimensions.HallRadius - 1.0);
+                Assert.True(r.Z >= deckLimit, "rail segment at z " + r.Z + " sits off the deck on the window side");
+            }
+            Assert.True(rails.Max(r => r.Z) > HallDimensions.PoolRadius * 0.9, "the rail reaches the far side too");
+        }
+
+        [Fact]
+        public void DressingStaysInsideItsBudgets()
+        {
+            Assert.True(HallDressing.EstimatedTriangles() <= HallDressing.MaxTriangles, $"{HallDressing.EstimatedTriangles()} dressing tris");
+            Assert.True(HallDressing.MaxTriangles <= 8000, "hall dressing must stay inside the set-dressing allocation");
+            double deckLimit = -HallDimensions.PoolAxisFromWall + HallDressing.WindowSideMargin;
+            foreach (var sgn in HallDressing.WallSigns())
+            {
+                double z = HallDimensions.HallRadius * System.Math.Sin(sgn.Angle);
+                Assert.True(z >= deckLimit, sgn.Prop + " would hang on the control-room wall plane");
+                Assert.InRange(sgn.Height, 2.0, HallDimensions.HallCeilingAboveDeck - 1.0);
+            }
+            Assert.True(HallDressing.WallSigns().Count >= 3);
+            double a0, a1;
+            HallDressing.EdgeSpan(HallDimensions.PoolRadius + HallDressing.StripeOuterOffset, out a0, out a1);
+            Assert.True(a1 - a0 > System.Math.PI * 1.2 && a1 - a0 < 2.0 * System.Math.PI, "the hazard stripe runs round most of the pool but not through the window wall");
         }
 
         [Fact]
