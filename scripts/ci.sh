@@ -4,7 +4,7 @@
 #   -> [UNITY_EXE set] Unity batchmode scene build + scene drift guard + trim-sheet binding check.
 # Any failure exits nonzero. Runs on Linux (dotnet 8+) and Git Bash on Windows.
 #   bash scripts/ci.sh
-#   UNITY_EXE="/c/Program Files/Unity/Hub/Editor/6000.6.7f1/Editor/Unity.exe" bash scripts/ci.sh
+#   UNITY_EXE="/Applications/Unity/Hub/Editor/6000.6.11f1/Unity.app/Contents/MacOS/Unity" bash scripts/ci.sh
 #   (UNITY_EXE also runs RoundTripCheck.Run: play mode, no graphics; RoundTripCheck.RunNegative is run by hand.)
 #   ROOM_RENDER=1 UNITY_EXE=... bash scripts/ci.sh   # + play-mode room render (needs a GPU session; writes out/render/unity-*.png)
 set -euo pipefail

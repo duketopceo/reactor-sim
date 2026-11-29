@@ -47,7 +47,7 @@ tests, the scripted scenario suite, and the determinism / numerics `--verify` ch
 the Unity batchmode checks. See [docs/TESTING.md](docs/TESTING.md).
 
 To use the Unity front-end, run `bash scripts/sync-core-to-unity.sh` (builds the Core and copies it into
-`ReactorSim.Unity/Assets/Plugins/`), then open `ReactorSim.Unity` with Unity 6 (6000.6.7f1). The `Bootstrap` scene
+`ReactorSim.Unity/Assets/Plugins/`), then open `ReactorSim.Unity` with Unity 6 (6000.6.11f1). The `Bootstrap` scene
 holds the control room. Playing a Windows build: [docs/PLAYTEST.md](docs/PLAYTEST.md).
 
 ## Layout
