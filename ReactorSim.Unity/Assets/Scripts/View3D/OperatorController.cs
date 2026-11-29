@@ -55,7 +55,43 @@ public class OperatorController : MonoBehaviour
     private GameObject hintBox;
     private TMPro.TMP_Text hintLabel;
 
+    // The world's floors are Ignore Raycast proxies, like the walls; the capsule's own collider is skipped because the cast starts inside it.
+    private const int FloorCastMask = ~((1 << CrewAvatarPoseModel.LocalBodyHiddenLayer) | (1 << CrewAvatarPoseModel.LocalBodyLimbsLayer));
+    private const float FloorCastDrop = 1.2f;
+
     public bool Seated { get { return seated; } }
+    /// <summary>Eye position in the world (for checks that test the camera against colliders).</summary>
+    public Vector3 EyeWorldPosition { get { return EyePosition(); } }
+    /// <summary>The body's feet position in the world.</summary>
+    public Vector3 FeetPosition { get { return bodyT.position; } }
+    /// <summary>Current camera yaw in degrees (Unity frame).</summary>
+    public float Yaw { get { return yaw; } }
+    /// <summary>True when the operator can walk (not seated).</summary>
+    public bool CanWalk { get { return !seated; } }
+    /// <summary>Floor height under the body (world y), as followed by the floor cast.</summary>
+    public float FloorY { get { return floorY; } }
+    /// <summary>Set by the lift while a transfer runs: look, walking, sitting and quick travel are ignored.</summary>
+    public bool InputLocked { get; set; }
+
+    // Scripted walking for the walk check: drives the real controller (ramp, CharacterController, floor following) without a keyboard.
+    private bool scripted;
+    private float scriptedForward, scriptedYaw;
+
+    /// <summary>Walk forward (0..1 of full speed) along a Unity yaw, instead of reading the keyboard. Look input is ignored while scripted.</summary>
+    public void SetScriptedWalk(float unityYawDeg, float forward01)
+    {
+        scripted = true;
+        scriptedYaw = unityYawDeg;
+        scriptedForward = Mathf.Clamp01(forward01);
+        if (seated) seated = false;
+        yaw = unityYawDeg;
+    }
+
+    public void ClearScriptedWalk()
+    {
+        scripted = false;
+        scriptedForward = 0f;
+    }
 
     private void Awake()
     {
@@ -64,6 +100,7 @@ public class OperatorController : MonoBehaviour
         walkSpeed = (float)UserSettings.Tuning.WalkSpeed;
         // KTD9: the head and torso of the local body never reach this camera; arms and legs on the limbs layer do.
         cam.cullingMask = CrewAvatarPoseModel.OperatorCullingMask(cam.cullingMask);
+        cam.nearClipPlane = OperatorMath.NearClip;   // the committed scenes serialize 0.3 m, which cuts walls open at contact
         FindAnchors();
         CreateBody();
         Spawn();
@@ -215,6 +252,31 @@ public class OperatorController : MonoBehaviour
         SceneProbe.Log("sandbox start");
     }
 
+    /// <summary>
+    /// Stands at a floor position on a given floor height and faces a RouteGraph heading (degrees from +y toward +x). The built scene is
+    /// the room frame turned 180 degrees about the vertical axis, so the Unity yaw is the heading plus 180. Used for lift arrivals
+    /// and doorway entries; the eye follows the new floor height without a jump.
+    /// </summary>
+    public void PlaceAt(Vector3 floorPos, float routeHeadingDeg)
+    {
+        seated = false;
+        floorY = floorPos.y;
+        Teleport(floorPos);
+        velX = velZ = 0f;
+        ResetLook((routeHeadingDeg + 180f) % 360f);
+        ApplyTransform();
+    }
+
+    // Tracks the floor under the body so stairs, lips and the lift floor change move the eye with the body (OperatorMath.FollowFloor).
+    private void FollowFloorUnderBody()
+    {
+        if (seated || body == null) return;
+        Vector3 origin = bodyT.position + Vector3.up * (OperatorMath.StepOffset + 0.05f);
+        RaycastHit hit;
+        bool found = UnityEngine.Physics.Raycast(origin, Vector3.down, out hit, FloorCastDrop + OperatorMath.StepOffset, FloorCastMask, QueryTriggerInteraction.Ignore);
+        floorY = OperatorMath.FollowFloor(floorY, found, found ? hit.point.y : floorY);
+    }
+
     private void Update()
     {
         if (settingsVersion != UserSettings.Version)
@@ -225,6 +287,12 @@ public class OperatorController : MonoBehaviour
             fovTarget = defaultFov;
         }
         CursorPin.Tick();
+        if (InputLocked)
+        {
+            velX = velZ = 0f;
+            if (looking) { CursorPin.Unlock(); looking = false; }
+            return;
+        }
         UpdateLook();
         UpdateZoom();
         UpdateChairHint();
@@ -232,6 +300,7 @@ public class OperatorController : MonoBehaviour
         if (seated) UpdateSwivel();
         UpdateQuickTravel();
         UpdateWalk();
+        FollowFloorUnderBody();
         UpdateHint();
 
         if (Input.GetKeyDown(KeyCode.C) || Input.GetMouseButtonDown(2))
@@ -246,6 +315,7 @@ public class OperatorController : MonoBehaviour
 
     private void UpdateLook()
     {
+        if (scripted) { yaw = scriptedYaw; return; }
         // A right-click that cancelled a drag must not start a look; the suppression lasts until the button is released.
         if (!Input.GetMouseButton(1)) DiegeticInteractable.ReleaseLookSuppress();
         bool wantLook = Input.GetMouseButton(1) && !DiegeticInteractable.DragActive
@@ -367,9 +437,9 @@ public class OperatorController : MonoBehaviour
             velX = velZ = 0f;
             return;
         }
-        float h = Input.GetAxisRaw("Horizontal");
-        float v = Input.GetAxisRaw("Vertical");
-        bool sprint = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+        float h = scripted ? 0f : Input.GetAxisRaw("Horizontal");
+        float v = scripted ? scriptedForward : Input.GetAxisRaw("Vertical");
+        bool sprint = !scripted && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
         float wanted = OperatorMath.TargetSpeed(top, (float)tuning.SprintMultiplier, sprint);
         Quaternion flat = Quaternion.Euler(0f, yaw, 0f);
         Vector3 move = flat * Vector3.forward * v + flat * Vector3.right * h;
@@ -497,8 +567,9 @@ public class OperatorController : MonoBehaviour
 
     private void ApplyTransform()
     {
-        Vector3 offset = shake != null ? shake.Offset : Vector3.zero;
-        float roll = shake != null ? shake.Roll : 0f;
+        float intensity = UserSettings.ShakeIntensity;
+        Vector3 offset = shake != null ? shake.Offset * OperatorMath.ScaleShake(1f, intensity) : Vector3.zero;
+        float roll = shake != null ? OperatorMath.ScaleShake(shake.Roll, intensity) : 0f;
         transform.position = EyePosition() + offset;
         transform.rotation = Quaternion.Euler(pitch, yaw, roll);
     }

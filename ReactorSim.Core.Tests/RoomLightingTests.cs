@@ -112,12 +112,33 @@ namespace ReactorSim.Core.Tests
         // The room's light budget before U2 (Bootstrap.unity at the world-rework baseline): 18 scene Light components
         // (12 console task lights and the hall's lights) plus 6 ceiling lights inside the ControlRoom prefab instance.
         private const int PreReworkSceneLights = 18, PreReworkPrefabLights = 6;
+        // World rework U5: the east wing adds its own lights (RouteGraph caps: corridor 2, lift 2, deck 1, turbine hall 2). They light only
+        // the Wing layer (culling mask 1 << 10), so the room and the hall do not see them. This test guards the ROOM's budget, so it counts
+        // every scene light except those wing-only lights; the wing's own count is held separately below. (Reason recorded for the change
+        // of what is counted: the original count was written before the wing existed and could only ever mean the room and the hall.)
+        private const long WingOnlyCullingBits = 1L << 10;
+
+        private static List<Match> SceneLights(out List<Match> wingOnly)
+        {
+            string scene = File.ReadAllText(TestRepo.Find("ReactorSim.Unity", "Assets", "Scenes", "Bootstrap.unity"));
+            var all = Regex.Matches(scene, @"^--- !u!108 &\d+\r?\nLight:.*?(?=^--- !u!|\z)", RegexOptions.Multiline | RegexOptions.Singleline);
+            var room = new List<Match>();
+            wingOnly = new List<Match>();
+            foreach (Match l in all)
+            {
+                var bits = Regex.Match(l.Value, @"m_CullingMask:\r?\n\s+serializedVersion: 2\r?\n\s+m_Bits: (\d+)");
+                Assert.True(bits.Success, "light without a culling mask");
+                (long.Parse(bits.Groups[1].Value) == WingOnlyCullingBits ? wingOnly : room).Add(l);
+            }
+            return room;
+        }
 
         [Fact]
         public void NoRoomLightCastsShadows_AndTheLightCountDoesNotRise()
         {
             string scene = File.ReadAllText(TestRepo.Find("ReactorSim.Unity", "Assets", "Scenes", "Bootstrap.unity"));
-            var lights = Regex.Matches(scene, @"^--- !u!108 &\d+\r?\nLight:.*?(?=^--- !u!|\z)", RegexOptions.Multiline | RegexOptions.Singleline);
+            List<Match> wing;
+            var lights = SceneLights(out wing);
             Assert.True(lights.Count <= PreReworkSceneLights, "scene lights " + lights.Count + " > " + PreReworkSceneLights);
             Assert.True(lights.Count > 0);
             foreach (Match l in lights)
@@ -125,6 +146,29 @@ namespace ReactorSim.Core.Tests
             var overrides = Regex.Matches(scene, @"propertyPath: m_Shadows\.m_Type\r?\n\s+value: (\d+)");
             Assert.True(overrides.Count <= PreReworkPrefabLights, "prefab lights " + overrides.Count + " > " + PreReworkPrefabLights);
             foreach (Match o in overrides) Assert.Equal("0", o.Groups[1].Value);
+        }
+
+        [Fact]
+        public void WingLightsLightOnlyTheWing_AndStayWithinTheirRouteGraphCaps()
+        {
+            List<Match> wing;
+            SceneLights(out wing);
+            int capLights = 0;
+            foreach (var s in RouteGraph.Spaces) if (!s.Existing) capLights += s.Caps.Lights;
+            Assert.True(wing.Count <= capLights, "wing lights " + wing.Count + " > " + capLights);
+            foreach (Match l in wing) Assert.Matches(@"m_Shadows:\r?\n\s+m_Type: 0\b", l.Value);
+        }
+
+        [Fact]
+        public void NoRoomLightReachesTheWingLayer()
+        {
+            List<Match> wing;
+            foreach (Match l in SceneLights(out wing))
+            {
+                long bits = long.Parse(Regex.Match(l.Value, @"m_Bits: (\d+)").Groups[1].Value);
+                // Hall lights are hall-only; room lights are everything but hall and wing. Neither may include layer 10.
+                Assert.True((bits & WingOnlyCullingBits) == 0, "a room or hall light includes the wing layer (mask " + bits + ")");
+            }
         }
 
         [Fact]

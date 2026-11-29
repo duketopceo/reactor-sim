@@ -54,6 +54,8 @@
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\RenderViewCatalog.cs" Link="Unity\RenderViewCatalog.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\PerfReport.cs" Link="Unity\PerfReport.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\LiftTransitionModel.cs" Link="Unity\LiftTransitionModel.cs" />
+    <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\LiftCallModel.cs" Link="Unity\LiftCallModel.cs" />
+    <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\WalkRoutePlan.cs" Link="Unity\WalkRoutePlan.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\TurbineHallModel.cs" Link="Unity\TurbineHallModel.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\HallExposure.cs" Link="Unity\HallExposure.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\ReliefAnchors.cs" Link="Unity\ReliefAnchors.cs" />

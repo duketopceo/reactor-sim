@@ -73,7 +73,8 @@ public static class ControlRoomSceneBuilder
 
         // KTD12: replace, never reuse. (Old PlantEquipment instances go too; the room has no plant geometry.)
         foreach (var root in scene.GetRootGameObjects())
-            if (root.name == "ControlRoom" || root.name == "PlantEquipment" || root.name == HallBuilder.RootName || root.name == HallBuilder.GateName || root.name == CrewRootName)
+            if (root.name == "ControlRoom" || root.name == "PlantEquipment" || root.name == HallBuilder.RootName || root.name == HallBuilder.GateName || root.name == CrewRootName
+                || System.Array.IndexOf(WingBuilder.RootNames, root.name) >= 0)
                 Object.DestroyImmediate(root);
         RemoveMissingScripts(scene);
         ApplyRoomAmbient();
@@ -205,6 +206,10 @@ public static class ControlRoomSceneBuilder
 
         // U6: window in the south wall beside the door, and the reactor hall beyond it (primitives, no Blender asset).
         BuildReactorWindow(crRoot.transform);
+
+        // World rework U5: the east doorway into the wing, and the wing itself (needs the hall's Hall_Deck for the deck walkway collider).
+        BuildEastDoorway(crRoot.transform);
+        WingBuilder.Build(scene, crRoot);
 
         // The overview is a separate read-only surface, rebuilt with the room.
         var wallMapPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/PlantOverview.fbx");
@@ -390,6 +395,10 @@ public static class ControlRoomSceneBuilder
     // Unnamed user layer for the reactor hall (culling only; no TagManager change). Hall lights light only this layer,
     // room lights skip it.
     public const int HallLayer = 9;
+    // The wing layer (TagManager "Wing"): wing lights light only it, and the room lights skip it as they skip the hall.
+    public const int WingLayer = WingBuilder.WingLayer;
+    /// <summary>Culling mask of every control-room light: everything except the hall and the wing.</summary>
+    public const int RoomLightMask = ~((1 << HallLayer) | (1 << WingLayer));
 
 
     private static void BuildReactorWindow(Transform crRoot)
@@ -481,6 +490,65 @@ public static class ControlRoomSceneBuilder
         HallBuilder.Build(wx + VesselShiftX, y0, zOuter, -inward, gateBounds, MakeMaterial);
         Debug.Log($"[Phase2SceneBuilder] reactor window built: opening x {xl:0.00}..{xr:0.00} (door x {doorX:0.00}), sill {WindowSill:0.00} m, "
                   + $"{WindowWidth:0.00} x {WindowHeight:0.00} m, wall z {zInner:0.00}/{zOuter:0.00}; hall built.");
+    }
+
+    // ---- World rework U5: the east doorway (RouteGraph door.control_east) ----
+    // Wall_East (visual) and COL_Wall_East (collision) go dark and are replaced by pieces: south and north of the opening at full height,
+    // and a header over it. The visual pieces keep the room's tinted wall material; the collision is split into two BoxColliders on the
+    // Ignore Raycast layer, like every COL_ proxy. The corridor, its threshold and the door frame come from WingBuilder.
+    private static void BuildEastDoorway(Transform crRoot)
+    {
+        Transform wallT = FindDeep(crRoot, "Wall_East");
+        var wallR = wallT != null ? wallT.GetComponent<Renderer>() : null;
+        if (wallR == null)
+        {
+            Debug.LogWarning("[Phase2SceneBuilder] Wall_East not found, no east doorway cut.");
+            return;
+        }
+        var door = RouteGraph.FindDoorway("door.control_east");
+        Bounds wb = wallR.bounds;
+        float zLo = wb.min.z, zHi = wb.max.z, yBot = wb.min.y, yTop = wb.max.y;
+        // The opening in Unity: route y maps to -y, so the aperture is z -(door.Y + w/2) .. -(door.Y - w/2).
+        float oLo = RouteFrame.UnityZ(door.Y + door.Width * 0.5f), oHi = RouteFrame.UnityZ(door.Y - door.Width * 0.5f);
+        float yHead = yBot + door.Height;
+        wallR.enabled = false;
+        wallT.gameObject.SetActive(false);
+        Transform colWall = FindDeep(crRoot, "COL_Wall_East");
+        if (colWall != null) colWall.gameObject.SetActive(false);
+        else Debug.LogWarning("[Phase2SceneBuilder] COL_Wall_East not found, the old wall collider may still block the doorway.");
+
+        Material wallMat = wallR.sharedMaterial;
+        var group = new GameObject("EastDoorway");
+        group.transform.SetParent(crRoot, true);
+        float xMid = wb.center.x, thick = Mathf.Max(0.05f, wb.size.x);
+        EastPiece(group.transform, "EastDoor_WallSouth", xMid, thick, zLo, oLo, yBot, yTop, wallMat);
+        EastPiece(group.transform, "EastDoor_WallNorth", xMid, thick, oHi, zHi, yBot, yTop, wallMat);
+        EastPiece(group.transform, "EastDoor_Header", xMid, thick, oLo, oHi, yHead, yTop, wallMat);
+        EastCollider(group.transform, "COL_Wall_East_South", xMid, thick, zLo, oLo, yBot, yTop);
+        EastCollider(group.transform, "COL_Wall_East_North", xMid, thick, oHi, zHi, yBot, yTop);
+        Debug.Log($"[Phase2SceneBuilder] east doorway cut: aperture z {oLo:0.00}..{oHi:0.00}, head {yHead - yBot:0.00} m.");
+    }
+
+    private static void EastPiece(Transform parent, string name, float x, float thick, float z0, float z1, float y0, float y1, Material mat)
+    {
+        if (z1 - z0 < 0.001f || y1 - y0 < 0.001f) return;
+        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        go.name = name;
+        go.transform.SetParent(parent, true);
+        go.transform.position = new Vector3(x, 0.5f * (y0 + y1), 0.5f * (z0 + z1));
+        go.transform.localScale = new Vector3(thick, y1 - y0, z1 - z0);
+        go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+        Object.DestroyImmediate(go.GetComponent<Collider>());
+    }
+
+    private static void EastCollider(Transform parent, string name, float x, float thick, float z0, float z1, float y0, float y1)
+    {
+        if (z1 - z0 < 0.001f) return;
+        var go = new GameObject(name);
+        go.transform.SetParent(parent, true);
+        go.transform.position = new Vector3(x, 0.5f * (y0 + y1), 0.5f * (z0 + z1));
+        go.AddComponent<BoxCollider>().size = new Vector3(thick, y1 - y0, z1 - z0);
+        go.layer = IgnoreRaycastLayer;
     }
 
     // A box spanning x0..x1, y0..y1, centred on z with the given thickness. Solid pieces keep a collider on the Ignore Raycast
@@ -639,7 +707,7 @@ public static class ControlRoomSceneBuilder
                 l.intensity = RoomLighting.TaskIntensity;
                 l.range = RoomLighting.TaskRange;
                 l.shadows = LightShadows.None;
-                l.cullingMask = ~(1 << HallLayer);
+                l.cullingMask = RoomLightMask;
                 tasks++;
                 continue;
             }
@@ -782,7 +850,7 @@ public static class ControlRoomSceneBuilder
         light.color = ThemeColors.ToColor(RoomLighting.KeyColor);
         if (light.type == LightType.Point || light.type == LightType.Spot) light.range = RoomLightRange;
         light.shadows = LightShadows.None;
-        light.cullingMask = ~(1 << HallLayer);
+        light.cullingMask = RoomLightMask;
     }
 
     private static void RemoveMissingScripts(UnityEngine.SceneManagement.Scene scene)

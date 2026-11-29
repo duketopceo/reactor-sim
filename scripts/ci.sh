@@ -5,7 +5,7 @@
 # Any failure exits nonzero. Runs on Linux (dotnet 8+) and Git Bash on Windows.
 #   bash scripts/ci.sh
 #   UNITY_EXE="/Applications/Unity/Hub/Editor/6000.6.11f1/Unity.app/Contents/MacOS/Unity" bash scripts/ci.sh
-#   (UNITY_EXE also runs RoundTripCheck.Run: play mode, no graphics; RoundTripCheck.RunNegative is run by hand.)
+#   (UNITY_EXE also runs RoundTripCheck.Run and WalkRouteCheck.Run: play mode, no graphics; RoundTripCheck.RunNegative is run by hand.)
 #   ROOM_RENDER=1 UNITY_EXE=... bash scripts/ci.sh   # + play-mode room render of every catalog view (needs a GPU session; writes out/render/unity-*.png)
 #   PERF=1 UNITY_EXE=... bash scripts/ci.sh          # + render-cost probe per view (RenderPerf.Run; needs a GPU session; writes out/perf/perf-<view>.json)
 set -euo pipefail
@@ -103,12 +103,16 @@ if [ -n "${UNITY_EXE:-}" ]; then
   unity InstrumentCheck.Run
   say "Unity: reactor hall (module scale, layers, budgets, rebuild)"
   unity HallCheck.Run
+  say "Unity: east wing (caps, layers, lights, rebuild)"
+  unity WingCheck.Run
   say "Unity: authored reactor endpoints, motion and metadata"
   unity ReactorAssetCheck.Run
   say "Unity: layout (reach, view angle, occlusion)"
   unity LayoutCheck.Run
   say "Unity: round trip (every bound control, play mode)"
   unity_play RoundTripCheck.Run
+  say "Unity: walk route (every RouteGraph edge both ways through the real operator, play mode)"
+  unity_play WalkRouteCheck.Run
   if [ "${ROOM_RENDER:-}" = "1" ]; then
     say "Unity: room render (play mode, with graphics)"
     unity_gfx RoomRender.Run

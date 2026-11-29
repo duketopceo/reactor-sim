@@ -44,6 +44,11 @@ namespace ReactorSim
             list.Add(Anchored("window-seat", "Window_Glass", cx, cy, eye));
             list.Add(Anchored("window-stand", "Window_Glass", cx, cy, eye));
             list.Add(Routed("hall-deck", "route.deck_rim", "ReactorHall"));
+            // World rework U5: the wing views. The lift views stand in the car (lower landing facing the lobby door; upper landing facing the tunnel to the deck).
+            list.Add(Routed("corridor", "route.corridor_mid", "Wing_Corridor"));
+            list.Add(Routed("lift-lobby", "route.lift_lobby", "Wing_Lift"));
+            list.Add(Routed("lift", "route.lift_lower", "Wing_Lift"));
+            list.Add(Routed("deck", "route.lift_upper", "Wing_Deck"));
             // World rework U4: two tinted crew avatars at two STAND_ points facing the camera; the pose is derived from the scene's stand anchors.
             list.Add(new ViewDef { Name = "crew", AnchorName = "STAND_Center", RoomId = RouteGraph.ControlRoomId, RootName = "CrewAvatars", X = cx, Y = cy, H = eye, HeadingDeg = 0f });
             Views = list;

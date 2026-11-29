@@ -26,10 +26,10 @@
     {"prop": "SignPlateFire", "pos": [0.02, 0.70], "h": 1.80, "yaw_deg": 90},
     {"prop": "FireExtinguisher", "pos": [0.02, 0.70], "h": 0.90, "yaw_deg": 90},
 
-    {"prop": "ShiftLogDesk", "pos": [11.98, 2.60], "h": 0.0, "yaw_deg": 270},
-    {"prop": "SignPlateLog", "pos": [11.98, 2.60], "h": 1.95, "yaw_deg": 270},
-    {"prop": "WallClock", "pos": [11.98, 1.30], "h": 2.40, "yaw_deg": 270},
-    {"prop": "FilingCabinet", "pos": [11.98, 3.70], "h": 0.0, "yaw_deg": 270},
+    {"prop": "ShiftLogDesk", "pos": [11.98, 3.55], "h": 0.0, "yaw_deg": 270},
+    {"prop": "SignPlateLog", "pos": [11.98, 3.55], "h": 1.95, "yaw_deg": 270},
+    {"prop": "WallClock", "pos": [11.98, 0.40], "h": 2.40, "yaw_deg": 270},
+    {"prop": "FilingCabinet", "pos": [11.98, 0.45], "h": 0.0, "yaw_deg": 270},
     {"prop": "FireExtinguisher", "pos": [11.98, 0.80], "h": 0.90, "yaw_deg": 270},
 
     {"prop": "SignPlate", "pos": [6.0, 0.02], "h": 2.40, "yaw_deg": 180},

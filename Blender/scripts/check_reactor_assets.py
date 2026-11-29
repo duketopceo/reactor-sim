@@ -11,7 +11,8 @@ import sys
 import bpy
 
 
-NAMES = ("ReactorCore", "VesselInternals", "RotatingEquipment", "SetDressing", "Crew")
+NAMES = ("ReactorCore", "VesselInternals", "RotatingEquipment", "SetDressing", "Crew", "WingCorridor", "WingTurbineHall", "WingDeck")
+WING_NAMES = ("WingCorridor", "WingTurbineHall", "WingDeck")
 MASTERS = ("M_PanelSlate", "M_ConsoleBeige", "M_BrushedSteel", "M_DarkRubber",
            "M_CrtScreen", "M_GaugeFace", "M_AnnunciatorEmissive", "M_ContainmentGlass")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -79,6 +80,16 @@ def inspect():
                          "RS_CRW_LegL_PIV", "RS_CRW_LegR_PIV", "RS_CRW_KneeL_PIV", "RS_CRW_KneeR_PIV"):
                 assert bpy.data.objects.get(part), "Missing crew pivot " + part
             assert tris <= 2000, "Crew model exceeds 2000 triangles: %d" % tris
+        if name in WING_NAMES:
+            wing = [row for row in rows if row["asset"] == name]
+            assert all(row["family"] == "WNG" for row in wing), "Wing objects must be named RS_WNG_*"
+            assert all(row["rs_bind"] == "" for row in wing), "Wing geometry carries no plant binding"
+            for row in wing:
+                if not row["rs_id"].endswith("_PIV"):
+                    assert row["material"] in MASTERS, "Wing meshes must use exactly one master material: " + row["rs_id"]
+                    assert "|" not in row["material"], "Wing mesh has more than one material: " + row["rs_id"]
+                    assert row["rs_id"].endswith("_LOD0"), "Wing meshes are single-LOD: " + row["rs_id"]
+            assert len([row for row in wing if row["object_path"].count("/") == 0]) >= 2, "A wing FBX needs two root nodes so every manifest path resolves inside it: " + name
         if name == "ReactorCore":
             assert rodlets >= 100, "Hero lattice lacks its rodlets"
             for letter in "ABCD":

@@ -83,6 +83,41 @@ namespace ReactorSim.Core.Tests
             Assert.Equal(90f, v.UnityYawDeg);
         }
 
+        [Theory]
+        [InlineData("corridor", "route.corridor_mid", "Wing_Corridor", "room.corridor")]
+        [InlineData("lift-lobby", "route.lift_lobby", "Wing_Lift", "room.lift_lobby")]
+        [InlineData("lift", "route.lift_lower", "Wing_Lift", "room.lift")]
+        [InlineData("deck", "route.lift_upper", "Wing_Deck", "room.lift")]
+        public void WingViewsDeriveFromRoutePointsOnTheirWingRoot(string view, string point, string root, string room)
+        {
+            var v = RenderViewCatalog.Find(view);
+            Assert.NotNull(v);
+            var p = RouteGraph.RoutePoints.First(r => r.Id == point);
+            Assert.Equal(point, v.RoutePointId);
+            Assert.Equal(root, v.RootName);
+            Assert.Equal(room, v.RoomId);
+            Assert.Equal(p.FloorH + p.EyeHeight, v.H, 4);
+            Assert.Equal(p.HeadingDeg, v.HeadingDeg, 4);
+            Assert.True(RouteGraph.FindSpace(RouteGraph.FindRoom(room).SpaceId).RootName == root || room == "room.lift");
+        }
+
+        [Fact]
+        public void EveryWingRootNamedByAViewIsASpaceRoot()
+        {
+            var roots = RouteGraph.Spaces.Select(s => s.RootName).ToList();
+            foreach (var v in RenderViewCatalog.Views.Where(v => v.RootName.StartsWith("Wing_")))
+                Assert.Contains(v.RootName, roots);
+        }
+
+        [Fact]
+        public void ResolveFailsAViewWhoseWingRootIsMissing()
+        {
+            var missing = RenderViewCatalog.Resolve(root => root != "Wing_Lift");
+            Assert.Equal(new[] { "lift-lobby", "lift" }, missing.ToArray());
+            Assert.Equal(new[] { "corridor" }, RenderViewCatalog.Resolve(root => root != "Wing_Corridor").ToArray());
+            Assert.Equal(new[] { "deck" }, RenderViewCatalog.Resolve(root => root != "Wing_Deck").ToArray());
+        }
+
         [Fact]
         public void ResolveReturnsMissingViewNames()
         {

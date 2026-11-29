@@ -31,7 +31,10 @@ public class HallVisibility : MonoBehaviour
         if (hallRoot == null) return;
         Camera cam = viewCamera != null ? viewCamera : Camera.main;
         bool visible = true;
-        if (cam != null && !ReactorInspectionView.Active)
+        // On the operating deck, in the tunnel or at the lift's upper landing the hall is around the camera: never gate it there.
+        float deckY = hallRoot.transform.position.y + HallDimensions.WaterDepth + HallDimensions.DeckAboveWater;
+        bool inHall = cam != null && HallVisibilityMath.EyeInHallLevel(cam.transform.position.y, deckY);
+        if (cam != null && !ReactorInspectionView.Active && !inHall)
         {
             Matrix4x4 vp = cam.projectionMatrix * cam.worldToCameraMatrix;
             for (int r = 0; r < 4; r++)

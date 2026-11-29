@@ -6,6 +6,19 @@ namespace ReactorSim
 {
     public static class HallVisibilityMath
     {
+        /// <summary>How far under the deck plane (m) the eye still counts as being at hall level: the tunnel and the car's upper landing.</summary>
+        public const double HallLevelMarginM = 1.0;
+
+        /// <summary>
+        /// True when the eye (world y) is at the deck plane (world y) or above it, less the margin. The hall is then around the camera
+        /// (the deck walkway, the tunnel, the upper landing), so the window frustum gate must keep it on. Non-finite input is false.
+        /// </summary>
+        public static bool EyeInHallLevel(double eyeY, double deckY)
+        {
+            if (double.IsNaN(eyeY) || double.IsInfinity(eyeY) || double.IsNaN(deckY) || double.IsInfinity(deckY)) return false;
+            return eyeY >= deckY - HallLevelMarginM;
+        }
+
         /// <summary>
         /// Six inward-facing, normalised planes (a, b, c, d per plane, 24 numbers: left, right, bottom, top, near, far) from a
         /// row-major 4x4 view-projection matrix that maps to GL-style clip space (-w..w on every axis). A point is inside a

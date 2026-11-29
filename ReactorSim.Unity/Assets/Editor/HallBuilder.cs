@@ -81,7 +81,11 @@ public static class HallBuilder
         if (waterSurface.HasProperty("_EmissionColor")) waterSurface.SetColor("_EmissionColor", Glow(0.3f));
 
         // ---- shell: hall wall, deck, ceiling, floor, pool wall ----
-        var ang = Angles(D, Rh);
+        // The lift opening (RouteGraph.HallLiftOpening, a non-window wall): the wall strips between its two edges stop at the deck,
+        // keep the sill below, and resume as a lintel above the opening. The edges are real sample angles, so the cut is exact.
+        float openA, openB;
+        OpeningAngles(T, out openA, out openB);
+        var ang = Angles(D, Rh, openA, openB);
         var hallEdge = new List<Vector2>();
         var poolEdge = new List<Vector2>();
         foreach (float a in ang)
@@ -105,7 +109,12 @@ public static class HallBuilder
             else
             {
                 submergedWall.AddWallStrip(seg, 0f, water, true);
-                arcWall.AddWallStrip(seg, water, ceilY, true);
+                if (midAngle > Mathf.Min(openA, openB) && midAngle < Mathf.Max(openA, openB))
+                {
+                    arcWall.AddWallStrip(seg, water, deckY, true);
+                    arcWall.AddWallStrip(seg, deckY + RouteGraph.HallLiftOpening.Height, ceilY, true);
+                }
+                else arcWall.AddWallStrip(seg, water, ceilY, true);
             }
         }
         arcWall.Attach(T, "Hall_Wall", concrete);
@@ -433,15 +442,66 @@ public static class HallBuilder
 
     // Sample angles for one closed sweep from the first point where the hall circle leaves the control-room wall plane, round
     // the circle, to the same point again. The second kink (where the circle meets the plane again) is always a sample.
-    private static List<float> Angles(float D, float Rh)
+    private static List<float> Angles(float D, float Rh, float openA, float openB)
     {
         float k = Mathf.Asin(Mathf.Clamp01(D / Rh));
         var list = new List<float>();
         const int n = 120;
         for (int i = 0; i <= n; i++) list.Add(-k + 2f * Mathf.PI * i / n);
         list.Add(Mathf.PI + k);
+        list.Add(openA);
+        list.Add(openB);
         list.Sort();
         return list;
+    }
+
+    /// <summary>
+    /// The hall axis in the room frame, read from where the hall is really built: a route-frame point (x, y) is Unity (-x, -y), so the
+    /// hall root at Unity (cx, cz) has its axis at route (-cx, -cz). The built axis is x 2.0 (the window centre 3.0 less the vessel shift:
+    /// HallBuilder.Build adds the shift in the mirrored Unity x), not RouteGraph.HallCentreX; WingBuilder and the opening cut use this.
+    /// </summary>
+    public static void RouteAxis(Transform hall, out float x, out float y)
+    {
+        x = -hall.position.x;
+        y = -hall.position.z;
+    }
+
+    /// <summary>Route-frame x where the hall wall circle crosses the line y (the east side, the +x half of the circle).</summary>
+    public static float WallXAtRouteY(Transform hall, float y)
+    {
+        float cx, cy;
+        RouteAxis(hall, out cx, out cy);
+        float dy = y - cy;
+        return cx + Mathf.Sqrt(Mathf.Max(0f, HallDimensions.HallRadius * HallDimensions.HallRadius - dy * dy));
+    }
+
+    /// <summary>True when the route-frame point is on the deck walkway as built: between the pool edge and the hall wall, a body width from each, and clear of the control-room wall plane.</summary>
+    public static bool OnDeckFootprint(Transform hall, float x, float y)
+    {
+        Vector3 local = hall.InverseTransformPoint(new Vector3(-x, 0f, -y));
+        float r = Mathf.Sqrt(local.x * local.x + local.z * local.z);
+        return r >= HallDimensions.PoolRadius + 0.4f && r <= HallDimensions.HallRadius - 0.4f && local.z >= -HallDimensions.PoolAxisFromWall + 0.5f;
+    }
+
+    // Hall-space angles (x = r cos a, z = r sin a, in the sweep from -k) of the two edges of the lift opening: the points where the
+    // hall circle crosses the room-frame lines y = opening.Y -+ Width / 2. A route-frame point (x, y) is Unity (-x, -y).
+    private static void OpeningAngles(Transform hall, out float a, out float b)
+    {
+        var op = RouteGraph.HallLiftOpening;
+        float k = Mathf.Asin(Mathf.Clamp01(HallDimensions.PoolAxisFromWall / HallDimensions.HallRadius));
+        float[] edges = new float[2];
+        for (int i = 0; i < 2; i++)
+        {
+            float y = op.Y + (i == 0 ? -0.5f : 0.5f) * op.Width;
+            float x = WallXAtRouteY(hall, y);
+            Vector3 local = hall.InverseTransformPoint(new Vector3(-x, 0f, -y));
+            float ang = Mathf.Atan2(local.z, local.x);
+            while (ang < -k) ang += 2f * Mathf.PI;
+            while (ang > 2f * Mathf.PI - k) ang -= 2f * Mathf.PI;
+            edges[i] = ang;
+        }
+        a = edges[0];
+        b = edges[1];
     }
 
     private static List<Vector2> ScaleAll(List<Vector2> pts, float s)
