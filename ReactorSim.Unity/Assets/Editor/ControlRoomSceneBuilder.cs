@@ -26,6 +26,27 @@ public static class ControlRoomSceneBuilder
     private const string ScenePath = "Assets/Scenes/Bootstrap.unity";
     private const string FbxDir = "Assets/Blender";
 
+    public const string CrewRootName = "CrewAvatars";
+
+    // World rework U4: the crew model (Blender Crew.fbx) as an inactive template under the crew spawner. The local operator body and
+    // every remote crew avatar are copies of it, so one mesh family serves both (KTD9). Nothing renders or collides until copied.
+    private static void BuildCrewTemplate(UnityEngine.SceneManagement.Scene scene)
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/Crew.fbx");
+        if (prefab == null)
+        {
+            Debug.LogWarning("[Phase2SceneBuilder] Crew.fbx not found; the scene has no crew model (run the Blender sync).");
+            return;
+        }
+        var root = new GameObject(CrewRootName);
+        UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(root, scene);
+        var template = new GameObject("CrewModel");
+        template.transform.SetParent(root.transform, false);
+        PrefabUtility.InstantiatePrefab(prefab, template.transform);
+        template.SetActive(false);
+        root.AddComponent<CrewAvatarSpawner>().template = template;
+    }
+
     [MenuItem("ReactorSim/Build Phase-2 Scene")]
     public static void BuildPhase2Scene()
     {
@@ -52,7 +73,7 @@ public static class ControlRoomSceneBuilder
 
         // KTD12: replace, never reuse. (Old PlantEquipment instances go too; the room has no plant geometry.)
         foreach (var root in scene.GetRootGameObjects())
-            if (root.name == "ControlRoom" || root.name == "PlantEquipment" || root.name == HallBuilder.RootName || root.name == HallBuilder.GateName)
+            if (root.name == "ControlRoom" || root.name == "PlantEquipment" || root.name == HallBuilder.RootName || root.name == HallBuilder.GateName || root.name == CrewRootName)
                 Object.DestroyImmediate(root);
         RemoveMissingScripts(scene);
         ApplyRoomAmbient();
@@ -229,6 +250,8 @@ public static class ControlRoomSceneBuilder
         MarkStaticBatching(crRoot);
 
         // RoomCam: reuse imported camera if present, else create one.
+        BuildCrewTemplate(scene);
+
         Camera cam = Camera.main;
         if (cam == null)
         {

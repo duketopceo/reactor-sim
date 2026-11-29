@@ -31,6 +31,9 @@ public class OperatorController : MonoBehaviour
     private CameraShake shake;
     private CharacterController body;
     private Transform bodyT;
+    private CrewAvatar bodyAvatar;       // the visible operator body (arms and legs; head and torso are on the hidden layer)
+    private Transform shadowT;
+    private float gaitSpeed;
     private Transform centre, spawn;
     private readonly Transform[] seats = new Transform[2];
     private readonly Transform[] chairs = new Transform[2];
@@ -59,6 +62,8 @@ public class OperatorController : MonoBehaviour
         cam = GetComponent<Camera>();
         shake = GetComponent<CameraShake>();
         walkSpeed = (float)UserSettings.Tuning.WalkSpeed;
+        // KTD9: the head and torso of the local body never reach this camera; arms and legs on the limbs layer do.
+        cam.cullingMask = CrewAvatarPoseModel.OperatorCullingMask(cam.cullingMask);
         FindAnchors();
         CreateBody();
         Spawn();
@@ -93,6 +98,62 @@ public class OperatorController : MonoBehaviour
         body.center = new Vector3(0f, 0.875f, 0f);
         body.stepOffset = OperatorMath.StepOffset;
         body.skinWidth = 0.03f;
+        CreateBodyVisual();
+    }
+
+    // The Phase 2 operator body (R4, KTD6, KTD9): the crew model driven by OperatorPoseModel, plus a blob shadow. It carries no
+    // collider, so the capsule above is the only thing that collides. A scene without the crew template runs body-less, as before.
+    private void CreateBodyVisual()
+    {
+        var spawner = CrewAvatarSpawner.Find();
+        bodyAvatar = spawner != null ? CrewAvatar.Create(spawner.template, "OperatorBodyModel", bodyT) : null;
+        if (bodyAvatar == null)
+        {
+            Debug.LogWarning("[OperatorController] no crew model in the scene; the operator has no visible body");
+            return;
+        }
+        bodyAvatar.SetTint(CrewAvatarPoseModel.TintFor(0));
+        bodyAvatar.AssignLocalBodyLayers();
+        shadowT = CreateBlobShadow(bodyT);
+    }
+
+    private static Transform CreateBlobShadow(Transform parent)
+    {
+        var go = new GameObject("BlobShadow");
+        go.layer = 2;
+        go.transform.SetParent(parent, false);
+        go.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+        var mesh = new Mesh { name = "BlobShadowQuad" };
+        mesh.vertices = new[] { new Vector3(-0.5f, -0.5f, 0f), new Vector3(0.5f, -0.5f, 0f), new Vector3(0.5f, 0.5f, 0f), new Vector3(-0.5f, 0.5f, 0f) };
+        mesh.uv = new[] { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f) };
+        mesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+        mesh.RecalculateBounds();
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var r = go.AddComponent<MeshRenderer>();
+        var shader = Shader.Find("Sprites/Default");
+        if (shader != null)
+        {
+            var mat = new Material(shader) { name = "M_BlobShadow", mainTexture = SoftDisc(32) };
+            mat.color = new Color(0f, 0f, 0f, 0.55f);
+            r.sharedMaterial = mat;
+        }
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        r.receiveShadows = false;
+        return go.transform;
+    }
+
+    private static Texture2D SoftDisc(int size)
+    {
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { name = "T_BlobShadow", wrapMode = TextureWrapMode.Clamp };
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = (x + 0.5f) / size * 2f - 1f, dy = (y + 0.5f) / size * 2f - 1f;
+                float a = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, a * a));
+            }
+        tex.Apply(false, true);
+        return tex;
     }
 
     private void Spawn()
@@ -414,6 +475,24 @@ public class OperatorController : MonoBehaviour
         cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, fovTarget, 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime));
         eye = Mathf.Lerp(eye, OperatorMath.EyeHeight(seated), 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime));
         ApplyTransform();
+        UpdateBodyVisual();
+    }
+
+    // The body follows the view yaw and the controller's pose and speed. The hips and head ride the pose model's heights, so the
+    // head sits at the camera's eye height (the camera itself stays driven by OperatorMath).
+    private void UpdateBodyVisual()
+    {
+        if (bodyAvatar == null) return;
+        gaitSpeed = Mathf.Lerp(gaitSpeed, Mathf.Sqrt(velX * velX + velZ * velZ), 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime));
+        OperatorPose pose = OperatorPoseModel.PoseFor(seated);
+        bodyAvatar.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+        bodyAvatar.Show(pose, gaitSpeed, Time.deltaTime);
+        if (shadowT != null)
+        {
+            float d = OperatorPoseModel.ShadowRadius(pose) * 2f;
+            shadowT.localScale = new Vector3(d, d, 1f);
+            shadowT.position = new Vector3(bodyT.position.x, floorY + 0.012f, bodyT.position.z);
+        }
     }
 
     private void ApplyTransform()

@@ -44,6 +44,8 @@ namespace ReactorSim
             list.Add(Anchored("window-seat", "Window_Glass", cx, cy, eye));
             list.Add(Anchored("window-stand", "Window_Glass", cx, cy, eye));
             list.Add(Routed("hall-deck", "route.deck_rim", "ReactorHall"));
+            // World rework U4: two tinted crew avatars at two STAND_ points facing the camera; the pose is derived from the scene's stand anchors.
+            list.Add(new ViewDef { Name = "crew", AnchorName = "STAND_Center", RoomId = RouteGraph.ControlRoomId, RootName = "CrewAvatars", X = cx, Y = cy, H = eye, HeadingDeg = 0f });
             Views = list;
         }
 

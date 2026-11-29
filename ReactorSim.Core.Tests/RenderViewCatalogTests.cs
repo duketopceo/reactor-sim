@@ -17,6 +17,15 @@ namespace ReactorSim.Core.Tests
         }
 
         [Fact]
+        public void CrewViewIsRegisteredOnTheCrewAvatarRoot()
+        {
+            var v = RenderViewCatalog.Find("crew");
+            Assert.NotNull(v);
+            Assert.Equal("CrewAvatars", v.RootName);
+            Assert.Equal("STAND_Center", v.AnchorName);
+        }
+
+        [Fact]
         public void EveryViewHasUniqueNameAndFinitePosition()
         {
             var seen = new HashSet<string>();

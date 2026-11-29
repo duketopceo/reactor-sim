@@ -169,6 +169,8 @@ public static class RoomRender
         public string name;
         public View view;
         public bool hideCeiling;
+        public int cullingMask;           // 0 = the operator camera's mask (no head or torso of the local body)
+        public Action prepare, cleanup;   // runs around the render of this view (the crew view places its avatars)
     }
 
     // The scene root a catalog view needs (ControlRoom, ReactorHall, later wing roots). Inactive roots count: HallVisibility
@@ -236,6 +238,7 @@ public static class RoomRender
         }
         if (!AddWindowViews(baseViews, result)) ok = false;
         if (!AddRouteViews(result)) ok = false;
+        if (!AddCrewView(result)) ok = false;
         return ok;
     }
 
@@ -254,11 +257,13 @@ public static class RoomRender
             var hidden = nv.hideCeiling ? HideCeiling() : null;
             try
             {
-                if (!RenderView(nv.view, path, nv.name)) ok = false;
+                if (nv.prepare != null) nv.prepare();
+                if (!RenderView(nv.view, path, nv.name, nv.cullingMask)) ok = false;
             }
             finally
             {
                 if (hidden != null) foreach (var r in hidden) r.enabled = true;
+                if (nv.cleanup != null) nv.cleanup();
             }
         }
         return ok;
@@ -279,6 +284,55 @@ public static class RoomRender
             Debug.Log($"[RoomRender] view {def.Name} pos={v.pos} forward={v.rot * Vector3.forward} fov={v.fov} route={def.RoutePointId}");
             result.Add(new NamedView { name = def.Name, view = v });
         }
+        return true;
+    }
+
+    // World rework U4: the crew view. Two avatars (tint slots 1 and 2) stand at STAND_primary and STAND_safety, turned toward a
+    // camera that looks at them from inside the stand arc, eye height 1.5 m. The avatars exist only while this view renders.
+    private static bool AddCrewView(List<NamedView> result)
+    {
+        var spawner = CrewAvatarSpawner.Find();
+        var centre = FindInScene("STAND_Center");
+        var a = FindInScene(OperatorMath.StandAnchorForKey(2));
+        var b = FindInScene(OperatorMath.StandAnchorForKey(3));
+        if (spawner == null || spawner.template == null || centre == null || a == null || b == null)
+        {
+            Debug.LogError("[RoomRender] FAIL crew view: needs the CrewAvatars template and the STAND_Center, STAND_primary and STAND_safety anchors (rebuild with ReactorSim > Build Phase-2 Scene)");
+            return false;
+        }
+        Vector3 mid = (a.position + b.position) * 0.5f;
+        Vector3 outward = mid - centre.position;
+        outward.y = 0f;
+        outward = outward.sqrMagnitude > 1e-4f ? outward.normalized : Vector3.forward;
+        Vector3 camPos = mid - outward * 3.2f;
+        camPos.y = a.position.y + 1.5f;
+        Vector3 target = mid + Vector3.up * 0.95f;
+        var v = new View { pos = camPos, rot = Quaternion.LookRotation((target - camPos).normalized, Vector3.up), fov = 60f };
+        var placed = new List<GameObject>();
+        Debug.Log($"[RoomRender] view crew pos={v.pos} forward={v.rot * Vector3.forward} fov={v.fov} stands={a.name},{b.name}");
+        result.Add(new NamedView
+        {
+            name = "crew",
+            view = v,
+            // Remote avatars sit on the default layer; the local body (both its layers) stays out of this picture.
+            cullingMask = ~((1 << CrewAvatarPoseModel.LocalBodyHiddenLayer) | (1 << CrewAvatarPoseModel.LocalBodyLimbsLayer)),
+            prepare = () =>
+            {
+                Transform[] stands = { a, b };
+                for (int i = 0; i < 2; i++)
+                {
+                    Vector3 toCam = camPos - stands[i].position;
+                    float yaw = Mathf.Atan2(toCam.x, toCam.z) * Mathf.Rad2Deg;
+                    var avatar = spawner.Place("RenderCrew_" + i, stands[i].position, yaw, i + 1);
+                    if (avatar != null) placed.Add(avatar.gameObject);
+                }
+            },
+            cleanup = () =>
+            {
+                foreach (var go in placed) if (go != null) { go.SetActive(false); UnityEngine.Object.Destroy(go); }
+                placed.Clear();
+            },
+        });
         return true;
     }
 
@@ -332,7 +386,7 @@ public static class RoomRender
         return hidden;
     }
 
-    private static bool RenderView(View v, string path, string label)
+    private static bool RenderView(View v, string path, string label, int cullingMask)
     {
         var go = new GameObject("RoomRender_Cam_" + label);
         // HallVisibility gates the hall on Camera.main (the operator's camera, which may face away from the window); this camera is
@@ -351,6 +405,8 @@ public static class RoomRender
             cam.backgroundColor = new Color(0.05f, 0.05f, 0.08f, 1f);
             cam.nearClipPlane = 0.05f;
             cam.farClipPlane = 500f;
+            // Same layers as the player's camera: the local body's head and torso are never drawn, its arms and legs are.
+            cam.cullingMask = cullingMask != 0 ? cullingMask : CrewAvatarPoseModel.OperatorCullingMask(~0);
             cam.orthographic = v.ortho;
             if (v.ortho) cam.orthographicSize = v.orthoSize; else cam.fieldOfView = v.fov;
             cam.aspect = (float)Width / Height;

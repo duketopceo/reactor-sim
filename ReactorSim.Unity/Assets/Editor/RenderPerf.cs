@@ -48,6 +48,7 @@ public static class RenderPerf
     private static bool allOk = true;
 
     private static List<RoomRender.NamedView> views;
+    private static Action activeCleanup;
     private static int viewIndex;
     private static GameObject camGo;
     private static RenderTexture rt;
@@ -213,6 +214,8 @@ public static class RenderPerf
             else hallGate.viewCamera = cam;
         }
         hiddenCeiling = nv.hideCeiling ? HideCeiling() : null;
+        if (nv.prepare != null) nv.prepare();   // the crew view places its avatars so their cost is measured
+        activeCleanup = nv.cleanup;
 
         recorders = new ProfilerRecorder[CounterNames.Length];
         counterSamples = new List<double>[CounterNames.Length];
@@ -233,6 +236,7 @@ public static class RenderPerf
         recorders = null;
         if (hiddenCeiling != null) foreach (var r in hiddenCeiling) if (r != null) r.enabled = true;
         hiddenCeiling = null;
+        if (activeCleanup != null) { activeCleanup(); activeCleanup = null; }
         if (hallGate != null)
         {
             hallGate.enabled = hallGateWasEnabled;

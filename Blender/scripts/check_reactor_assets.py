@@ -11,7 +11,7 @@ import sys
 import bpy
 
 
-NAMES = ("ReactorCore", "VesselInternals", "RotatingEquipment", "SetDressing")
+NAMES = ("ReactorCore", "VesselInternals", "RotatingEquipment", "SetDressing", "Crew")
 MASTERS = ("M_PanelSlate", "M_ConsoleBeige", "M_BrushedSteel", "M_DarkRubber",
            "M_CrtScreen", "M_GaugeFace", "M_AnnunciatorEmissive", "M_ContainmentGlass")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -69,6 +69,16 @@ def inspect():
                 if row["object_path"].count("/"):
                     assert row["material"] in MASTERS, "Dressing must use exactly one master material: " + row["rs_id"]
             assert tris <= 8000, "Set dressing exceeds its 8k resident triangle allocation"
+        if name == "Crew":
+            crew = [row for row in rows if row["asset"] == name]
+            assert all(row["family"] == "CRW" for row in crew), "Crew objects must be named RS_CRW_*"
+            used = {row["material"] for row in crew if row["material"]}
+            assert len(used) == 1 and used <= set(MASTERS), "Crew model must use exactly one master material"
+            assert all(row["rs_bind"] == "" for row in crew), "Crew carries no plant binding"
+            for part in ("RS_CRW_Root_PIV", "RS_CRW_Body_PIV", "RS_CRW_Head_PIV", "RS_CRW_ArmL_PIV", "RS_CRW_ArmR_PIV",
+                         "RS_CRW_LegL_PIV", "RS_CRW_LegR_PIV", "RS_CRW_KneeL_PIV", "RS_CRW_KneeR_PIV"):
+                assert bpy.data.objects.get(part), "Missing crew pivot " + part
+            assert tris <= 2000, "Crew model exceeds 2000 triangles: %d" % tris
         if name == "ReactorCore":
             assert rodlets >= 100, "Hero lattice lacks its rodlets"
             for letter in "ABCD":

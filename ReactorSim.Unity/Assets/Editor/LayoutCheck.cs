@@ -494,6 +494,7 @@ public static class LayoutCheck
         {
             var c = colliders[i];
             if (c == null || !c.enabled || !c.gameObject.activeInHierarchy) continue;
+            if (CrewAvatarPoseModel.OcclusionIgnores(c.gameObject.layer)) continue;   // the local body's head and torso never block a view
             RaycastHit h;
             if (c.Raycast(ray, out h, dist) && h.distance < best)
             {
