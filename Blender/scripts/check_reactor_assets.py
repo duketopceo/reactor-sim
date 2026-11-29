@@ -11,7 +11,8 @@ import sys
 import bpy
 
 
-NAMES = ("ReactorCore", "VesselInternals", "RotatingEquipment", "SetDressing", "Crew", "WingCorridor", "WingTurbineHall", "WingDeck")
+NAMES = ("ReactorCore", "VesselInternals", "RotatingEquipment", "SetDressing", "Crew", "WingCorridor", "WingTurbineHall", "WingDeck", "TurbineHall")
+TURBINE_KEYS = ("Turbine", "Generator", "Condenser", "FeedPumpGroup")
 WING_NAMES = ("WingCorridor", "WingTurbineHall", "WingDeck")
 MASTERS = ("M_PanelSlate", "M_ConsoleBeige", "M_BrushedSteel", "M_DarkRubber",
            "M_CrtScreen", "M_GaugeFace", "M_AnnunciatorEmissive", "M_ContainmentGlass")
@@ -90,6 +91,23 @@ def inspect():
                     assert "|" not in row["material"], "Wing mesh has more than one material: " + row["rs_id"]
                     assert row["rs_id"].endswith("_LOD0"), "Wing meshes are single-LOD: " + row["rs_id"]
             assert len([row for row in wing if row["object_path"].count("/") == 0]) >= 2, "A wing FBX needs two root nodes so every manifest path resolves inside it: " + name
+        if name == "TurbineHall":
+            hall = [row for row in rows if row["asset"] == name]
+            for row in hall:
+                assert row["family"] in ("THL", "TurbineHall", "ROD"), "Turbine-hall objects must be named RS_THL_*: " + row["rs_id"]
+                if not row["rs_id"].endswith("_PIV"):
+                    assert row["material"] in MASTERS, "Turbine-hall meshes must use exactly one master material: " + row["rs_id"]
+                    assert "|" not in row["material"], "Turbine-hall mesh has more than one material: " + row["rs_id"]
+                    assert row["rs_id"].endswith("_LOD0"), "Turbine-hall meshes are single-LOD: " + row["rs_id"]
+            bound = [row["rs_id"] for row in hall if row["rs_bind"]]
+            assert bound == ["ROTOR_TurbineHall_PIV"], "Only the rotor pivot binds to the plant: %r" % bound
+            for pivot in ("ROTOR_TurbineHall_PIV", "RS_ROD_RotorAxis_TurbineHall_PIV", *("RS_THL_%s_PIV" % key for key in TURBINE_KEYS),
+                          *("RS_THL_Plate%s_PIV" % key for key in TURBINE_KEYS), *("RS_THL_Plate%s_Text_PIV" % key for key in TURBINE_KEYS)):
+                assert bpy.data.objects.get(pivot), "Missing turbine-hall pivot " + pivot
+            axis = bpy.data.objects["RS_ROD_RotorAxis_TurbineHall_PIV"]
+            assert axis.parent is bpy.data.objects["ROTOR_TurbineHall_PIV"] and abs(axis.location.length - 1) < 1e-6, "Rotor axis marker must be a unit offset from the rotor pivot"
+            assert tris <= 30000, "Turbine-hall equipment exceeds its triangle allocation: %d" % tris
+            assert len([row for row in hall if row["object_path"].count("/") == 0]) >= 2, "The turbine-hall FBX needs two root nodes so every manifest path resolves inside it"
         if name == "ReactorCore":
             assert rodlets >= 100, "Hero lattice lacks its rodlets"
             for letter in "ABCD":

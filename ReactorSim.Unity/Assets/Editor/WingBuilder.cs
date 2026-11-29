@@ -6,7 +6,8 @@ using ReactorSim.View3D;
 
 // World rework U5: builds the east wing from the RouteGraph contract and the three Blender FBX files (WingCorridor, WingTurbineHall,
 // WingDeck). Four scene roots, one per RouteGraph space: Wing_Corridor, Wing_Lift (lobby and the two cabins), Wing_Deck (the tunnel to
-// the pool-rim walkway) and Wing_TurbineHall (the shell only; equipment is a later unit). Everything sits on the Wing layer, which the
+// the pool-rim walkway) and Wing_TurbineHall (the shell and, from TurbineHall.fbx, the turbine, generator, condenser and feed-pump group with
+// their status plates; TurbineHallBinder drives the rotor and the plates). Everything sits on the Wing layer, which the
 // room lights and the hall lights both skip; the wing's own lights light only this layer, so the control room's look and light count
 // are unchanged. The two exceptions are the control-room doorway frame and its name plate, which stand in the control room's east wall
 // and keep the default layer so the room lights read them.
@@ -42,7 +43,8 @@ public static class WingBuilder
         var corridorFbx = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/WingCorridor.fbx");
         var turbineFbx = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/WingTurbineHall.fbx");
         var deckFbx = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/WingDeck.fbx");
-        if (corridorFbx == null || turbineFbx == null || deckFbx == null)
+        var equipmentFbx = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/TurbineHall.fbx");
+        if (corridorFbx == null || turbineFbx == null || deckFbx == null || equipmentFbx == null)
         {
             Debug.LogError("[WingBuilder] a wing FBX is missing under " + FbxDir + " (run the Blender export and sync); no wing built.");
             return;
@@ -61,6 +63,13 @@ public static class WingBuilder
             { "RS_WNG_PlateControlDoor_PIV", CorridorRoot }, { "RS_WNG_PlateLiftLobby_PIV", CorridorRoot }, { "RS_WNG_PlateTurbineEntrance_PIV", CorridorRoot } }, roots);
         Adopt(turbineFbx, new Dictionary<string, string> { { "RS_WNG_LiftLobby_PIV", LiftRoot }, { "RS_WNG_LiftCar_PIV", LiftRoot },
             { "RS_WNG_TurbineShell_PIV", TurbineRoot } }, roots);
+        var equipmentPivots = new Dictionary<string, string>();
+        foreach (string id in TurbineHallModel.EquipmentIds)
+        {
+            equipmentPivots[TurbineHallModel.EquipmentPivot(id)] = TurbineRoot;
+            equipmentPivots[TurbineHallModel.PlatePivot(id)] = TurbineRoot;
+        }
+        Adopt(equipmentFbx, equipmentPivots, roots);
         Adopt(deckFbx, new Dictionary<string, string> { { "RS_WNG_DeckTunnel_PIV", DeckRoot }, { "RS_WNG_DeckRails_PIV", DeckRoot } }, roots);
 
         PlacePlates(roots[CorridorRoot].transform);
@@ -88,6 +97,12 @@ public static class WingBuilder
             }
             ControlRoomSceneBuilder.MarkStaticBatching(root);
         }
+        // Everything is static for batching except the moving rotor (it turns every frame).
+        var rotor = ControlRoomSceneBuilder.FindDeep(roots[TurbineRoot].transform, TurbineHallModel.RotorPivot);
+        if (rotor != null)
+            foreach (var t in rotor.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, 0);
+        else Debug.LogError("[WingBuilder] " + TurbineHallModel.RotorPivot + " not found; the turbine rotor will not turn.");
+        roots[TurbineRoot].AddComponent<TurbineHallBinder>();
 
         var lift = roots[LiftRoot].AddComponent<LiftInteraction>();
         var carLight = ControlRoomSceneBuilder.FindDeep(roots[LiftRoot].transform, "Light_LiftCar");
@@ -359,6 +374,13 @@ public static class WingBuilder
         Col(t, "Turbine_WallEast", turbine.MaxX, turbine.MaxX + WallT, turbine.MinY, turbine.MaxY, 0f, turbine.MaxH);
         Col(t, "Turbine_WallWestS", turbine.MinX - WallT, turbine.MinX, turbine.MinY - WallT, dt.Y - dt.Width * 0.5f, 0f, turbine.MaxH);
         Col(t, "Turbine_WallWestN", turbine.MinX - WallT, turbine.MinX, dt.Y + dt.Width * 0.5f, turbine.MaxY + WallT, 0f, turbine.MaxH);
+
+        // Equipment: one box per footprint (RouteGraph frame, from TurbineHallModel) so the operator cannot walk through it.
+        foreach (string id in TurbineHallModel.EquipmentIds)
+        {
+            var f = TurbineHallModel.Footprint(id);
+            Col(t, "Equip_" + id.Substring(id.IndexOf('.') + 1), f.MinX, f.MaxX, f.MinY, f.MaxY, f.MinH, f.MaxH);
+        }
 
         BuildDeckColliders(roots[DeckRoot]);
     }

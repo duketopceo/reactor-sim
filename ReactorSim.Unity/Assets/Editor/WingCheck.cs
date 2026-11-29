@@ -20,6 +20,7 @@ public static class WingCheck
             var first = Measure();
             failures += CheckCaps(first);
             failures += CheckRules();
+            failures += CheckTurbineHall();
             failures += CheckNegativeControl();
 
             ControlRoomSceneBuilder.Build(false);
@@ -94,7 +95,7 @@ public static class WingCheck
     private static int CheckRules()
     {
         int f = Report(RootCount() == WingBuilder.RootNames.Length, "one root per wing space: " + string.Join(", ", WingBuilder.RootNames));
-        int offLayer = 0, badLight = 0, shadowLight = 0, badCollider = 0, shadowRenderers = 0, unbatched = 0;
+        int offLayer = 0, badLight = 0, shadowLight = 0, badCollider = 0, shadowRenderers = 0, unbatched = 0, rotorStatic = 0;
         foreach (string name in WingBuilder.RootNames)
         {
             var root = GameObject.Find(name);
@@ -114,13 +115,17 @@ public static class WingCheck
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
                 if (r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off || r.receiveShadows) shadowRenderers++;
-                if (r is MeshRenderer && r.enabled && !GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.BatchingStatic)) unbatched++;
+                // The turbine rotor is the one moving part: it must stay non-static, and nothing else may.
+                bool underRotor = IsUnderRotor(r.transform);
+                if (r is MeshRenderer && r.enabled && !underRotor && !GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.BatchingStatic)) unbatched++;
+                if (underRotor && GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.BatchingStatic)) rotorStatic++;
             }
         }
         f += Report(offLayer == 0, $"every wing object is on the Wing layer, bar the doorway frame and plate (off-layer: {offLayer})");
         f += Report(badCollider == 0, $"every wing collider is on Ignore Raycast (others: {badCollider})");
         f += Report(badLight == 0 && shadowLight == 0, $"wing lights light only the Wing layer and cast no shadows (bad mask {badLight}, shadows {shadowLight})");
         f += Report(shadowRenderers == 0, $"no wing renderer casts or receives shadows ({shadowRenderers})");
+        f += Report(rotorStatic == 0, $"the turbine rotor meshes are not static ({rotorStatic} static)");
         f += Report(unbatched == 0, $"every wing renderer is flagged for static batching ({unbatched} not)");
 
         int roomLightsOnWing = 0, hallLightsOnWing = 0, sceneLights = 0;
@@ -150,6 +155,113 @@ public static class WingCheck
         var lift = GameObject.Find(WingBuilder.LiftRoot);
         f += Report(lift != null && lift.GetComponent<LiftInteraction>() != null && lift.GetComponent<LiftInteraction>().carLight != null, "Wing_Lift carries a LiftInteraction with the car light");
         return f;
+    }
+
+    private static bool IsUnderRotor(Transform t)
+    {
+        for (; t != null; t = t.parent) if (t.name == TurbineHallModel.RotorPivot) return true;
+        return false;
+    }
+
+    private static int CheckTurbineHall()
+    {
+        var root = GameObject.Find(WingBuilder.TurbineRoot);
+        if (root == null) return Report(false, WingBuilder.TurbineRoot + " exists for the equipment check");
+        int f = Report(root.GetComponent<TurbineHallBinder>() != null, "Wing_TurbineHall carries the TurbineHallBinder");
+        var all = new System.Collections.Generic.HashSet<string>();
+        foreach (var t in root.GetComponentsInChildren<Transform>(true)) all.Add(t.name);
+        int missing = 0;
+        var names = new System.Collections.Generic.List<string> { TurbineHallModel.RotorPivot, TurbineHallModel.RotorAxisMarker };
+        foreach (string id in TurbineHallModel.EquipmentIds)
+        {
+            names.Add(TurbineHallModel.EquipmentPivot(id));
+            names.Add(TurbineHallModel.PlatePivot(id));
+            names.Add(TurbineHallModel.PlateTextMarker(id));
+            if (GameObject.Find("COL_Equip_" + id.Substring(id.IndexOf('.') + 1)) == null) { missing++; Debug.LogError("[WingCheck] no collider for " + id); }
+        }
+        foreach (string n in names) if (!all.Contains(n)) { missing++; Debug.LogError("[WingCheck] missing " + n); }
+        f += Report(missing == 0, $"every turbine-hall pivot, plate, marker and equipment collider exists ({missing} missing)");
+        return f + CheckBinder(root);
+    }
+
+    // Runs the binder against copies of the built root: it turns the rotor by the snapshot only, shows N/M for an unavailable
+    // snapshot, orients each plate's text toward the viewer, and fails loudly when a rotor, axis marker, plate or marker is missing.
+    private static int CheckBinder(GameObject built)
+    {
+        int f = 0;
+        var copy = Object.Instantiate(built);
+        copy.name = "TurbineHallBinderProbe";
+        try
+        {
+            var binder = copy.GetComponent<TurbineHallBinder>();
+            binder.Bind();
+            f += Report(binder.PlateCount == TurbineHallModel.EquipmentIds.Length, "the binder makes one live plate per equipment ID (" + binder.PlateCount + ")");
+            var rotor = binder.Rotor;
+            var snap = new PlantSnapshot { TurbineRpm = ReactorSim.Physics.TurbineRatedRpm };
+            Quaternion rest = rotor.localRotation;
+            binder.Apply(snap, 0.1f);
+            f += Report(Quaternion.Angle(rest, rotor.localRotation) > 5f, "rated speed turns the rotor");
+            Quaternion turned = rotor.localRotation;
+            snap.TurbineRpm = 0;
+            binder.Apply(snap, 0.1f);
+            f += Report(Quaternion.Angle(turned, rotor.localRotation) < 0.01f, "zero speed stops the rotor");
+            snap.TurbineRpm = double.NaN;
+            binder.Apply(snap, 0.1f);
+            f += Report(Quaternion.Angle(turned, rotor.localRotation) < 0.01f, "a non-finite speed stops the rotor");
+            binder.Apply(null, 0.1f);
+            f += Report(binder.PlateText(TurbineHallModel.Turbine) == "N/M", "a missing snapshot shows N/M on a plate");
+            binder.Apply(new PlantSnapshot { TurbineRpm = 1500 }, 0.1f);
+            f += Report(binder.PlateText(TurbineHallModel.Turbine) == TurbineHallModel.Plate(TurbineHallModel.Turbine, new PlantSnapshot { TurbineRpm = 1500 }),
+                "the turbine plate shows the model text");
+
+            int facing = 0;
+            foreach (string id in TurbineHallModel.EquipmentIds)
+            {
+                var plate = FindIn(copy.transform, TurbineHallModel.PlatePivot(id));
+                var face = FindIn(copy.transform, TurbineHallModel.PlateTextMarker(id));
+                var text = FindIn(plate, "LiveReadout_" + id);
+                if (text == null) continue;
+                Vector3 normal = (face.position - plate.position).normalized;
+                // Readable from the side the normal points to: the text's forward (away from the reader) is against the normal, and stays upright.
+                if (Vector3.Dot(text.forward, normal) < -0.99f && Vector3.Dot(text.up, Vector3.up) > 0.99f) facing++;
+            }
+            f += Report(facing == TurbineHallModel.EquipmentIds.Length, $"every plate text faces its plate's front and stands upright ({facing}/{TurbineHallModel.EquipmentIds.Length})");
+        }
+        catch (System.Exception ex)
+        {
+            Debug.LogError("[WingCheck] binder probe exception: " + ex);
+            f += Report(false, "the binder binds the built turbine hall");
+        }
+        finally { Object.DestroyImmediate(copy); }
+
+        var missingNames = new System.Collections.Generic.List<string> { TurbineHallModel.RotorPivot, TurbineHallModel.RotorAxisMarker };
+        string first = TurbineHallModel.EquipmentIds[0], last = TurbineHallModel.EquipmentIds[TurbineHallModel.EquipmentIds.Length - 1];
+        missingNames.Add(TurbineHallModel.PlatePivot(first));
+        missingNames.Add(TurbineHallModel.PlateTextMarker(last));
+        missingNames.Add(TurbineHallModel.EquipmentPivot(last));
+        foreach (string name in missingNames)
+        {
+            var probe = Object.Instantiate(built);
+            probe.name = "TurbineHallBinderProbe";
+            bool threw = false;
+            try
+            {
+                var gone = FindIn(probe.transform, name);
+                if (gone != null) Object.DestroyImmediate(gone.gameObject);
+                probe.GetComponent<TurbineHallBinder>().Bind();
+            }
+            catch (System.InvalidOperationException ex) { threw = ex.Message.Contains(name); }
+            finally { Object.DestroyImmediate(probe); }
+            f += Report(threw, "the binder fails loudly, naming it, when " + name + " is missing");
+        }
+        return f;
+    }
+
+    private static Transform FindIn(Transform root, string name)
+    {
+        if (root == null) return null;
+        foreach (var t in root.GetComponentsInChildren<Transform>(true)) if (t.name == name) return t;
+        return null;
     }
 
     private static bool IsUnderAnyWing(Transform t)

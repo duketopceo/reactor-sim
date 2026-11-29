@@ -14,7 +14,7 @@ EXPORT_DIR = os.path.join(BLEND_DIR, "exports")
 os.makedirs(EXPORT_DIR, exist_ok=True)
 
 BLENDS = ["ControlRoom", "PanelKits", "PlantEquipment", "PlantOverview"]
-REACTOR_BLENDS = ["ReactorCore", "VesselInternals", "RotatingEquipment", "SetDressing", "Crew", "WingCorridor", "WingTurbineHall", "WingDeck"]
+REACTOR_BLENDS = ["ReactorCore", "VesselInternals", "RotatingEquipment", "SetDressing", "Crew", "WingCorridor", "WingTurbineHall", "WingDeck", "TurbineHall"]
 BLENDS += REACTOR_BLENDS
 
 # Optional CLI filter: -- ControlRoom PanelKits
