@@ -14,6 +14,7 @@ public class CrewAvatar : MonoBehaviour
         public Transform T;
         public Quaternion RestLocal;
         public Quaternion ParentRest;   // rest rotation of the parent relative to this avatar
+        public Quaternion ParentRestInverse;
         public Vector3 RestPositionInAvatar;
     }
 
@@ -28,6 +29,7 @@ public class CrewAvatar : MonoBehaviour
     private Vector3 lastPosition;
     private bool hasLast;
     private float smoothSpeed;
+    private int tintSlot = int.MinValue;   // the slot last applied through SetTintSlot; int.MinValue = none yet
 
     public bool Ready { get; private set; }
 
@@ -61,11 +63,13 @@ public class CrewAvatar : MonoBehaviour
     {
         Transform t = FindDeep(transform, partName);
         if (t == null || t.parent == null) return null;
+        Quaternion parentRest = Quaternion.Inverse(transform.rotation) * t.parent.rotation;
         return new Pivot
         {
             T = t,
             RestLocal = t.localRotation,
-            ParentRest = Quaternion.Inverse(transform.rotation) * t.parent.rotation,
+            ParentRest = parentRest,
+            ParentRestInverse = Quaternion.Inverse(parentRest),
             RestPositionInAvatar = transform.InverseTransformPoint(t.position),
         };
     }
@@ -126,6 +130,14 @@ public class CrewAvatar : MonoBehaviour
         Paint(tinted, new Color(tint.R, tint.G, tint.B, 1f));
     }
 
+    /// <summary>Colours the coverall for a crew slot, skipping the repaint when that slot is already applied.</summary>
+    public void SetTintSlot(int slot)
+    {
+        if (slot == tintSlot) return;
+        SetTint(CrewAvatarPoseModel.TintFor(slot));
+        tintSlot = slot;
+    }
+
     /// <summary>The local body: head, hat and torso on the hidden layer (not drawn by the operator camera), arms and legs on the limbs layer.</summary>
     public void AssignLocalBodyLayers()
     {
@@ -150,7 +162,7 @@ public class CrewAvatar : MonoBehaviour
     private void Swing(Pivot p, float forwardDeg)
     {
         Quaternion d = Quaternion.AngleAxis(-forwardDeg, Vector3.right);
-        p.T.localRotation = Quaternion.Inverse(p.ParentRest) * d * p.ParentRest * p.RestLocal;
+        p.T.localRotation = p.ParentRestInverse * d * p.ParentRest * p.RestLocal;
     }
 
     /// <summary>Moves a remote avatar to a snapshot pose (position, yaw, seated) and animates the walk from its own movement.</summary>

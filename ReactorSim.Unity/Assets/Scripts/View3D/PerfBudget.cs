@@ -59,10 +59,19 @@ namespace ReactorSim
         {
             var failures = new List<string>();
             if (report == null) { failures.Add(view + ": perf report missing"); return failures; }
+            string mismatch = ViewMismatch(view, report);
+            if (mismatch != null) { failures.Add(mismatch); return failures; }
             Gate(failures, view, "batches", report.Batches, limits.MaxBatches);
             if (!double.IsPositiveInfinity(limits.MaxSetPass)) Gate(failures, view, "setpass", report.SetPassCalls, limits.MaxSetPass);
             if (limits.MaxTriangles.HasValue) Gate(failures, view, "triangles", report.Triangles, limits.MaxTriangles.Value);
             return failures;
+        }
+
+        /// <summary>Null when the report's view field names the view its file was loaded for; otherwise a failure naming that view.</summary>
+        public static string ViewMismatch(string view, PerfReport report)
+        {
+            if (report == null || report.View == view) return null;
+            return view + ": perf report view field is \"" + report.View + "\", expected \"" + view + "\"";
         }
 
         private static void Gate(List<string> failures, string view, string metric, PerfValue value, double max)

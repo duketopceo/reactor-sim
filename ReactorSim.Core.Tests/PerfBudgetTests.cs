@@ -60,6 +60,16 @@ namespace ReactorSim.Core.Tests
         }
 
         [Fact]
+        public void ReportWhoseViewFieldDisagreesWithItsFileFailsNamingTheView()
+        {
+            var f = PerfBudget.Evaluate("seat", Report("stand", 1, 1, 1), Room);
+            Assert.Contains("seat", Assert.Single(f));
+            Assert.Contains("stand", f[0]);
+            Assert.Null(PerfBudget.ViewMismatch("seat", Report("seat", 1, 1, 1)));
+            Assert.NotNull(PerfBudget.ViewMismatch("seat", Report("stand", 1, 1, 1)));
+        }
+
+        [Fact]
         public void MissingReportFailsNamingTheView()
         {
             var f = PerfBudget.Evaluate("deck", null, Wing);

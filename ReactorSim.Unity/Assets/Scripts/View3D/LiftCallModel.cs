@@ -33,6 +33,15 @@ namespace ReactorSim
             return best;
         }
 
+        /// <summary>
+        /// True when the lift may be called: the operator's input is live (RoomInputGate disables OperatorController for the tablet,
+        /// clipboard and checklist) and the pause menu is closed. A transfer already running is not affected.
+        /// </summary>
+        public static bool Available(bool operatorInputEnabled, bool pauseMenuOpen)
+        {
+            return operatorInputEnabled && !pauseMenuOpen;
+        }
+
         /// <summary>The prompt shown at a landing, or null for an unknown landing.</summary>
         public static string Prompt(string landingId)
         {

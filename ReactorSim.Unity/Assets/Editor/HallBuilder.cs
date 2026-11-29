@@ -260,7 +260,7 @@ public static class HallBuilder
         if (prefab == null) { Debug.LogError("[HallBuilder] " + DressingFbx + " not found; no railing or signs placed."); return; }
         // The hall is not statically batched in play (it is switched on and off by HallVisibility), so every renderer would be a draw
         // call, times the pixel lights on it. The stripe, railing and plates are therefore baked into one mesh per material here.
-        Transform rail = FindDeep(prefab.transform, "RS_DRS_RailSegment_PIV");
+        Transform rail = ControlRoomSceneBuilder.FindDeep(prefab.transform, "RS_DRS_RailSegment_PIV");
         if (rail == null) Debug.LogError("[HallBuilder] RailSegment missing from " + DressingFbx);
         else
             foreach (HallDressing.Rail r in HallDressing.RailSegments())
@@ -269,7 +269,7 @@ public static class HallBuilder
         float wallR = HallDimensions.HallRadius - 0.06f;
         foreach (HallDressing.Sign sg in HallDressing.WallSigns())
         {
-            Transform src = FindDeep(prefab.transform, "RS_DRS_" + sg.Prop + "_PIV");
+            Transform src = ControlRoomSceneBuilder.FindDeep(prefab.transform, "RS_DRS_" + sg.Prop + "_PIV");
             if (src == null) { Debug.LogError("[HallBuilder] sign " + sg.Prop + " missing from " + DressingFbx); continue; }
             float a = (float)sg.Angle;
             AddProp(bins, src, new Vector3(Mathf.Cos(a) * wallR, deckY + (float)sg.Height, Mathf.Sin(a) * wallR),
@@ -309,17 +309,6 @@ public static class HallBuilder
                 list.Add(new CombineInstance { mesh = mf.sharedMesh, subMeshIndex = k, transform = root * rel });
             }
         }
-    }
-
-    private static Transform FindDeep(Transform root, string name)
-    {
-        if (root.name == name) return root;
-        foreach (Transform c in root)
-        {
-            Transform f = FindDeep(c, name);
-            if (f != null) return f;
-        }
-        return null;
     }
 
     /// <summary>
@@ -420,7 +409,7 @@ public static class HallBuilder
     private static Color Rgb(float[] c, float alpha = 1f) { return new Color(c[0], c[1], c[2], alpha); }
 
     // The palette colour, divided by the concrete map's mean when the map is on (so the lit result matches the palette the tests pin).
-    private static Color ConcreteTint(float[] albedo, bool mapped)
+    internal static Color ConcreteTint(float[] albedo, bool mapped)
     {
         if (!mapped) return Rgb(albedo);
         return new Color(HallPalette.TextureTint(albedo[0]), HallPalette.TextureTint(albedo[1]), HallPalette.TextureTint(albedo[2]), 1f);

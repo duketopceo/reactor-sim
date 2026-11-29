@@ -34,7 +34,7 @@ namespace ReactorSim.Core.Tests
             new Allow("View3D/ReliefParticles.cs", null, "white soft-sprite texels and the neutral additive tint of the relief particle material"),
             new Allow("View3D/ControlRoom3DBinder.cs", @"Lamp(Off|Amber|Red|Green)\b|\bfc\b|SetLampRaw|emission", "lamp tile colors and emission"),
             new Allow("UI/ProcedureClipboard.cs", @"Part\(""", "clipboard prop geometry (board, paper, clip)"),
-            new Allow("View3D/CrewAvatar.cs", null, "crew model surface colors (skin, boots, coverall tint): world geometry, not UI"),
+            new Allow("View3D/CrewAvatar.cs", @"\b(Skin|Boot)\s*=\s*new Color|Paint\(tinted, new Color\(tint\.", "crew model surface colors (skin, boots, coverall tint): world geometry, not UI"),
             new Allow("View3D/OperatorController.cs", @"SetPixel|mat\.color", "blob shadow: white soft-disc texels and its black tint, world geometry"),
             new Allow("UI/OperatorTablet.cs", @"var color = new Color", "world-space pointer arrow geometry"),
         };

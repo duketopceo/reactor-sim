@@ -78,8 +78,9 @@ if [ -n "${UNITY_EXE:-}" ]; then
   # (two builds of one hierarchy differ byte-wise), so compare scripts/scene-signature.sh output, not raw bytes.
   # Only the two scenes are compared. Assets/Scenes/Bootstrap/OcclusionCullingData.asset (the baked occlusion volume the scene references,
   # world rework U9) is deliberately NOT in the guard: two bakes of an identical scene differ byte-wise (measured), so the guard would fail
-  # on every run. The scene signature still pins its reference (the asset keeps its .meta guid across rebakes); a stale volume shows up as
-  # a failed PerfBudgetCheck, not as drift.
+  # on every run. The scene signature still pins its reference (the asset keeps its .meta guid across rebakes). The scene build above re-bakes
+  # occlusion on every run, so the perf gate measures a fresh bake. The committed asset is what a player build ships, and its staleness is
+  # NOT detected automatically: rebuild the scene and commit the asset after geometry or static-flag changes.
   scenes="ReactorSim.Unity/Assets/Scenes/Bootstrap.unity ReactorSim.Unity/Assets/Scenes/Menu.unity"
   scene_guard() {
     local rc=0 f committed built
@@ -123,12 +124,16 @@ if [ -n "${UNITY_EXE:-}" ]; then
     unity_gfx RoomRender.Run
     say "Unity: live reactor inspection"
     unity_gfx ReactorAssetPlayCheck.Run
+  else
+    say "Unity: room render NOT run (set ROOM_RENDER=1)"
   fi
   if [ "${PERF:-}" = "1" ]; then
     say "Unity: render perf probe (play mode, with graphics; out/perf/perf-<view>.json)"
     unity_gfx RenderPerf.Run
     say "Unity: perf budgets (design/perf-baseline.json + KTD10 wing targets)"
     unity PerfBudgetCheck.Run
+  else
+    say "Unity: perf probe and budgets NOT run (set PERF=1)"
   fi
 else
   say "Unity checks skipped (set UNITY_EXE to run them)"

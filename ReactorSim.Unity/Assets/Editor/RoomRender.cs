@@ -247,7 +247,7 @@ public static class RoomRender
         var views = new List<NamedView>();
         bool ok = BuildViews(views);
 
-        string repoRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+        string repoRoot = DesignData.RepoRoot;
         string outDir = Path.Combine(repoRoot, "out", "render");
         Directory.CreateDirectory(outDir);
 

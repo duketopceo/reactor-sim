@@ -22,7 +22,7 @@ public static class WingBuilder
     public static readonly string[] RootNames = { CorridorRoot, LiftRoot, DeckRoot, TurbineRoot };
 
     private const string FbxDir = "Assets/Blender";
-    private const int IgnoreRaycastLayer = 2;
+    private const int IgnoreRaycastLayer = ControlRoomSceneBuilder.IgnoreRaycastLayer;
 
     // Plate pivots authored in WingCorridor.blend (make_wing_corridor.py), by RouteGraph plate ID.
     private static readonly Dictionary<string, string> PlatePivots = new Dictionary<string, string>
@@ -163,9 +163,9 @@ public static class WingBuilder
         look.ceiling = Make("M_WingCeiling", ThemeColors.ToColor(RoomLighting.CeilingAlbedo), 0f, 0.1f, RoomLighting.CeilingFill);
 
         bool mapped = concreteMap != null;
-        look.floorConcrete = Make("M_WingTurbineFloor", ConcreteTint(HallPalette.Deck, mapped), 0f, 0.12f);
-        look.turbineWall = Make("M_WingTurbineWall", ConcreteTint(HallPalette.Concrete, mapped), 0f, 0.1f);
-        look.turbineCeiling = Make("M_WingTurbineCeiling", ConcreteTint(new[] { 0.34f, 0.37f, 0.41f }, mapped), 0f, 0.1f);
+        look.floorConcrete = Make("M_WingTurbineFloor", HallBuilder.ConcreteTint(HallPalette.Deck, mapped), 0f, 0.12f);
+        look.turbineWall = Make("M_WingTurbineWall", HallBuilder.ConcreteTint(HallPalette.Concrete, mapped), 0f, 0.1f);
+        look.turbineCeiling = Make("M_WingTurbineCeiling", HallBuilder.ConcreteTint(new[] { 0.34f, 0.37f, 0.41f }, mapped), 0f, 0.1f);
         if (mapped)
         {
             foreach (var m in new[] { look.floorConcrete, look.turbineWall, look.turbineCeiling })
@@ -180,12 +180,6 @@ public static class WingBuilder
         SetEmission(look.light, ThemeColors.ToColor(RoomLighting.FixtureEmissionTint) * RoomLighting.FixtureEmissionScale * 1.1f);
         look.stripe = Make("M_WingHazardStripe", new Color(HallPalette.CranePaint[0], HallPalette.CranePaint[1], HallPalette.CranePaint[2]), 0f, 0.3f);
         return look;
-    }
-
-    private static Color ConcreteTint(float[] albedo, bool mapped)
-    {
-        if (!mapped) return new Color(albedo[0], albedo[1], albedo[2], 1f);
-        return new Color(HallPalette.TextureTint(albedo[0]), HallPalette.TextureTint(albedo[1]), HallPalette.TextureTint(albedo[2]), 1f);
     }
 
     private static Material Make(string name, Color colour, float metallic, float smoothness, float fill = 0f)

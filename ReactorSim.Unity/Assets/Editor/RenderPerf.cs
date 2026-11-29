@@ -148,9 +148,10 @@ public static class RenderPerf
     {
         views = new List<RoomRender.NamedView>();
         if (!RoomRender.BuildViews(views)) return false;
-        string repoRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+        string repoRoot = DesignData.RepoRoot;
         outDir = Path.Combine(repoRoot, "out", "perf");
         Directory.CreateDirectory(outDir);
+        foreach (string stale in Directory.GetFiles(outDir, "perf-*.json")) File.Delete(stale);
         viewIndex = 0;
         allOk = true;
         return true;

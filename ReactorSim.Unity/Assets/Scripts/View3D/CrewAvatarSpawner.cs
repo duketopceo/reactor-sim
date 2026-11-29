@@ -11,6 +11,8 @@ public class CrewAvatarSpawner : MonoBehaviour
     public string localPeerId = "";
 
     private readonly Dictionary<string, CrewAvatar> avatars = new Dictionary<string, CrewAvatar>();
+    private readonly HashSet<string> keep = new HashSet<string>();
+    private readonly List<string> gone = new List<string>();
 
     public int AvatarCount { get { return avatars.Count; } }
 
@@ -53,7 +55,7 @@ public class CrewAvatarSpawner : MonoBehaviour
     public void Apply(IList<CrewAvatarPoseModel.CrewRow> rows)
     {
         List<CrewAvatarPoseModel.Placement> plan = CrewAvatarPoseModel.Plan(rows, localPeerId);
-        var keep = new HashSet<string>();
+        keep.Clear();
         float dt = Time.deltaTime;
         foreach (var p in plan)
         {
@@ -65,10 +67,10 @@ public class CrewAvatarSpawner : MonoBehaviour
                 if (avatar == null) continue;
                 avatars[p.PeerId] = avatar;
             }
-            avatar.SetTint(CrewAvatarPoseModel.TintFor(p.Slot));
+            avatar.SetTintSlot(p.Slot);
             avatar.Drive(new Vector3(p.UnityX, p.UnityY, p.UnityZ), p.UnityYawDeg, p.Seated, dt);
         }
-        var gone = new List<string>();
+        gone.Clear();
         foreach (var kv in avatars) if (!keep.Contains(kv.Key)) gone.Add(kv.Key);
         foreach (string id in gone)
         {

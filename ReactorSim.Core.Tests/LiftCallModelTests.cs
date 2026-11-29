@@ -59,5 +59,14 @@ namespace ReactorSim.Core.Tests
             Assert.Null(LiftCallModel.Prompt("landing.nowhere"));
             Assert.Null(LiftCallModel.Prompt(null));
         }
+
+        [Fact]
+        public void LiftIsUnavailableWhileAnOverlayHoldsTheInputGate()
+        {
+            Assert.True(LiftCallModel.Available(true, false));
+            Assert.False(LiftCallModel.Available(false, false));
+            Assert.False(LiftCallModel.Available(true, true));
+            Assert.False(LiftCallModel.Available(false, true));
+        }
     }
 }

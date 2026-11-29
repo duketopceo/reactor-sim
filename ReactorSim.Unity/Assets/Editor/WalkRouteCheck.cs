@@ -32,6 +32,10 @@ public static class WalkRouteCheck
     private const string StartKey = "ReactorSim_WalkRoute_Start";
     private const string CodeKey = "ReactorSim_WalkRoute_Code";
     private const string ModeKey = "ReactorSim_WalkRoute_Mode";     // "positive" | "negative"
+    private const string ModePositive = "positive";
+    private const string ModeNegative = "negative";
+    // Negative control: a wall across the corridor that the walk route passes through, so the walker must stall.
+    private static readonly Vector3 BlockerPosition = new Vector3(-20.2f, 1.5f, -2.0f);
 
     private static bool playSeen, routineStarted;
     private static double startRealtime;
@@ -55,10 +59,10 @@ public static class WalkRouteCheck
         EditorApplication.update += Poll;
     }
 
-    public static void Run() { Begin("positive"); }
+    public static void Run() { Begin(ModePositive); }
 
     /// <summary>Negative control, run by hand: a wall across the corridor before play. The check must FAIL with a stall (exit 0 = it did).</summary>
-    public static void RunNegative() { Begin("negative"); }
+    public static void RunNegative() { Begin(ModeNegative); }
 
     private static void Begin(string mode)
     {
@@ -67,12 +71,12 @@ public static class WalkRouteCheck
             if (!System.IO.File.Exists(ScenePath)) { Fail("scene not found: " + ScenePath); return; }
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             SessionState.SetString(ModeKey, mode);
-            if (mode == "negative")
+            if (mode == ModeNegative)
             {
                 var wall = new GameObject("WalkBlocker");
-                wall.transform.position = new Vector3(-20.2f, 1.5f, -2.0f);
+                wall.transform.position = BlockerPosition;
                 wall.AddComponent<BoxCollider>().size = new Vector3(0.5f, 3f, 3f);
-                wall.layer = 2;
+                wall.layer = ControlRoomSceneBuilder.IgnoreRaycastLayer;
             }
             SessionState.SetInt(CodeKey, 0);
             SessionState.SetFloat(StartKey, (float)EditorApplication.timeSinceStartup);
@@ -238,7 +242,7 @@ public static class WalkRouteCheck
         Debug.Log("[WalkRouteCheck] " + (failures == 0 ? "PASS" : "FAILED") + ": " + legsRun + " legs driven, " + visited.Count + "/" + RouteGraph.RoutePoints.Count
             + " route points reached, " + failures + " failures, lift transfers " + lift.Arrivals);
         Time.captureFramerate = 0;
-        if (SessionState.GetString(ModeKey, "positive") == "negative")
+        if (SessionState.GetString(ModeKey, ModePositive) == ModeNegative)
         {
             Debug.Log("[WalkRouteCheck] negative control: " + (failures > 0 ? "the check failed on the blocked corridor, as it should" : "the check did NOT notice the blocked corridor"));
             SessionState.SetInt(CodeKey, failures > 0 ? 0 : 1);

@@ -20,7 +20,7 @@ public static class PerfBudgetCheck
         int failures = 0;
         try
         {
-            string repoRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+            string repoRoot = DesignData.RepoRoot;
             failures = Check(Path.Combine(repoRoot, "design", "perf-baseline.json"), Path.Combine(repoRoot, "out", "perf"));
         }
         catch (Exception ex)
@@ -45,6 +45,8 @@ public static class PerfBudgetCheck
             if (err != null) { Debug.LogError("[PerfBudgetCheck] FAIL " + err); failures++; continue; }
             if (limits == null)
             {
+                string reportOnlyMismatch = PerfBudget.ViewMismatch(def.Name, report);
+                if (reportOnlyMismatch != null) { Debug.LogError("[PerfBudgetCheck] FAIL " + reportOnlyMismatch); failures++; continue; }
                 Debug.Log("[PerfBudgetCheck] report-only " + def.Name + Describe(report));
                 continue;
             }

@@ -112,7 +112,7 @@ namespace ReactorSim
             if (RackLedgeHeight < ContainmentBase + 4.0f) bad.Add("the rack ledge is too deep to read from the gallery");
             if (RackLedgeHeight + RackCellHeight + RackHazeLength >= WaterDepth) bad.Add("the rack haze would poke above the water");
             if (RackLights < 1 || RackLights > 2) bad.Add("the racks need one or two real lights");
-            if (MaxRealtimeLights > 4) bad.Add("more than 4 real lights on the hall layer exceeds the default pixel-light count");
+            if (MaxRealtimeLights > 4) bad.Add("more than 4 realtime lights (pixel plus vertex) on the hall layer");
             if (HallCeilingAboveDeck < CraneRailAboveDeck + 3.5f) bad.Add("the hall ceiling is lower than the top of the crane trolley");
             if (WindowSill >= StandEyeHeight) bad.Add("the window sill is above the standing eye");
             if (WindowSill >= SeatEyeHeight) bad.Add("the window sill is above the seated eye");

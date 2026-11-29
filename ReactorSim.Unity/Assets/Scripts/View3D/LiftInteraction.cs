@@ -75,6 +75,7 @@ public class LiftInteraction : MonoBehaviour
             SetPrompt(null);
             return;
         }
+        if (!LiftCallModel.Available(op.enabled, PauseMenu.IsOpen)) { SetPrompt(null); return; }
         var landing = LandingInReach();
         SetPrompt(landing != null ? LiftCallModel.Prompt(landing.Id) : null);
         if (landing != null && Input.GetKeyDown(KeyCode.E)) Begin(landing.Id);

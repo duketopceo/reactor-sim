@@ -26,6 +26,7 @@ public static class WingCheck
             failures += CheckOcclusionFlags();
             failures += CheckPixelLightBudget();
             failures += CheckNoTransparentOccluders();
+            failures += CheckSeeThroughNeverOccluder();
 
             ControlRoomSceneBuilder.Build(false);
             var second = Measure();
@@ -258,6 +259,44 @@ public static class WingCheck
         return f;
     }
 
+    // Independent guard: judged from names and raw material state only, never via ControlRoomSceneBuilder.IsOpaque, so a regression in that
+    // predicate cannot hide a see-through occluder. Every named category must be found at least once, so a rename cannot make this vacuous.
+    private static readonly string[] SeeThroughNamePrefixes =
+    {
+        "Window_Glass", "Pool_Surface", "Pool_VolumeShallow", "Pool_VolumeDeep", "Pool_DepthVeils", "RackGlow_Haze_", "Smr_Skin",
+    };
+
+    private static int CheckSeeThroughNeverOccluder()
+    {
+        var foundByPrefix = new int[SeeThroughNamePrefixes.Length];
+        int inspected = 0, bad = 0;
+        foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            bool named = false;
+            for (int i = 0; i < SeeThroughNamePrefixes.Length; i++)
+                if (r.name.StartsWith(SeeThroughNamePrefixes[i])) { foundByPrefix[i]++; named = true; }
+            bool seeThrough = named;
+            foreach (var m in r.sharedMaterials)
+            {
+                if (m == null) continue;
+                if (m.renderQueue >= 2450 || (m.HasProperty("_Mode") && m.GetFloat("_Mode") != 0f)) seeThrough = true;
+            }
+            if (!seeThrough) continue;
+            inspected++;
+            if (GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.OccluderStatic))
+            {
+                bad++;
+                Debug.LogError("[WingCheck] see-through surface is occluder-static: " + r.name);
+            }
+        }
+        int f = 0;
+        for (int i = 0; i < SeeThroughNamePrefixes.Length; i++)
+            f += Report(foundByPrefix[i] > 0, $"see-through surface '{SeeThroughNamePrefixes[i]}*' exists in the scene ({foundByPrefix[i]} found)");
+        f += Report(inspected > 0, $"see-through guard inspected {inspected} surfaces");
+        f += Report(bad == 0, $"no see-through surface is occluder-static, by name and raw material state ({bad} of {inspected} found)");
+        return f;
+    }
+
     private static int CountOccluders(Transform root)
     {
         if (root == null) return 0;
@@ -328,9 +367,9 @@ public static class WingCheck
             int facing = 0;
             foreach (string id in TurbineHallModel.EquipmentIds)
             {
-                var plate = FindIn(copy.transform, TurbineHallModel.PlatePivot(id));
-                var face = FindIn(copy.transform, TurbineHallModel.PlateTextMarker(id));
-                var text = FindIn(plate, "LiveReadout_" + id);
+                var plate = ControlRoomSceneBuilder.FindDeep(copy.transform, TurbineHallModel.PlatePivot(id));
+                var face = ControlRoomSceneBuilder.FindDeep(copy.transform, TurbineHallModel.PlateTextMarker(id));
+                var text = plate != null ? ControlRoomSceneBuilder.FindDeep(plate, "LiveReadout_" + id) : null;
                 if (text == null) continue;
                 Vector3 normal = (face.position - plate.position).normalized;
                 // Readable from the side the normal points to: the text's forward (away from the reader) is against the normal, and stays upright.
@@ -357,7 +396,7 @@ public static class WingCheck
             bool threw = false;
             try
             {
-                var gone = FindIn(probe.transform, name);
+                var gone = ControlRoomSceneBuilder.FindDeep(probe.transform, name);
                 if (gone != null) Object.DestroyImmediate(gone.gameObject);
                 probe.GetComponent<TurbineHallBinder>().Bind();
             }
@@ -366,13 +405,6 @@ public static class WingCheck
             f += Report(threw, "the binder fails loudly, naming it, when " + name + " is missing");
         }
         return f;
-    }
-
-    private static Transform FindIn(Transform root, string name)
-    {
-        if (root == null) return null;
-        foreach (var t in root.GetComponentsInChildren<Transform>(true)) if (t.name == name) return t;
-        return null;
     }
 
     private static bool IsUnderAnyWing(Transform t)

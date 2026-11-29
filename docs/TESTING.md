@@ -167,7 +167,7 @@ are used; when only some exist, the run fails naming the missing one.
 # the wing doorways are permanent openings, so no OcclusionPortals), which removes the control room and hall from the wing views, and
 # (2) the Ultra quality level allows 3 pixel lights (WingCheck asserts no level exceeds 3). The top view renders with occlusion off because
 # it hides the ceiling renderers. WingCheck also asserts no moving renderer (rotor, rods, flywheels, crew) carries any static flag.
-# The baked Assets/Scenes/Bootstrap/OcclusionCullingData.asset is not byte-stable across bakes, so scripts/ci.sh keeps it out of the scene drift guard.
+# The baked Assets/Scenes/Bootstrap/OcclusionCullingData.asset is not byte-stable across bakes, so scripts/ci.sh keeps it out of the scene drift guard. The CI scene build re-bakes occlusion on every run, so the perf gate always measures a fresh bake; the committed asset is what a player build ships, and its staleness is not detected automatically (rebuild the scene and commit the asset after geometry or static-flag changes).
 
 # Relief and bypass visuals (jets and the sparger plumes seen through the window) in four states (idle, PORV only, SG relief only, tripped turbine with bypass), stand and seat -> <REACTOR_ASSET_RENDER_DIR or out/reactor-assets>/relief/<state>-<view><REACTOR_ASSET_RENDER_SUFFIX>.png
 "<Unity.exe>" -batchmode -projectPath ReactorSim.Unity -executeMethod ReactorAssetRender.RunRelief -logFile out/unity-relief.log

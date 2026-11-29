@@ -119,7 +119,6 @@ namespace ReactorSim
     {
         public const float RailOffset = 0.80f;                // rail line radius beyond the pool edge
         public const float RailNominalLength = 2.2f;          // one RailSegment prop, along the tangent
-        public const float RailHeightAboveDeck = 0.0f;        // props stand on the deck
         public const float StripeInnerOffset = 0.15f;         // hazard stripe starts this far beyond the pool edge ...
         public const float StripeOuterOffset = 0.60f;         // ... and ends here
         public const float WindowSideMargin = 1.0f;           // dressing keeps this far inside the control-room wall plane

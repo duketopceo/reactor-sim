@@ -21,6 +21,7 @@ public sealed class TurbineHallBinder : MonoBehaviour
     private Vector3 rotorAxis;
     private readonly Dictionary<string, TextMeshPro> texts = new Dictionary<string, TextMeshPro>();
     private readonly Dictionary<string, string> shown = new Dictionary<string, string>();
+    private readonly Dictionary<string, PlantWallMapModel.Status> shownStatus = new Dictionary<string, PlantWallMapModel.Status>();
 
     public Transform Rotor { get { return rotor; } }
     public int PlateCount { get { return texts.Count; } }
@@ -42,6 +43,7 @@ public sealed class TurbineHallBinder : MonoBehaviour
         foreach (var t in texts.Values) if (t != null) Destroy(t.gameObject);
         texts.Clear();
         shown.Clear();
+        shownStatus.Clear();
         var byName = new Dictionary<string, Transform>();
         foreach (Transform t in GetComponentsInChildren<Transform>(true)) if (!byName.ContainsKey(t.name)) byName[t.name] = t;
 
@@ -116,7 +118,13 @@ public sealed class TurbineHallBinder : MonoBehaviour
                 kv.Value.text = line;
                 shown[kv.Key] = line;
             }
-            kv.Value.color = StatusColour(TurbineHallModel.PlateStatus(kv.Key, s));
+            PlantWallMapModel.Status status = TurbineHallModel.PlateStatus(kv.Key, s);
+            PlantWallMapModel.Status previousStatus;
+            if (!shownStatus.TryGetValue(kv.Key, out previousStatus) || previousStatus != status)
+            {
+                kv.Value.color = StatusColour(status);
+                shownStatus[kv.Key] = status;
+            }
         }
     }
 
