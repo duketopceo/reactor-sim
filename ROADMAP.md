@@ -90,6 +90,10 @@ Plans may be designed in parallel, but a co-op or whole-plant claim is gated on 
 - Add field equipment controls and instruments, safety interlocks and coordinated desk/field workflows. Expand water, steam, electrical and auxiliary systems as needed for the first complete repair chain.
 - Introduce fire, leaks/flooding and electrical faults one at a time with clearly modeled causes, alarms, propagation boundaries, response tools and recovery.
 
+**Progress (first slice shipped):** feed pump A fault, desk alarm and buttons, field lockout, repair and test at the turbine-hall pump station, and restart from the desk. A guided Mission 4 teaches the loop on a full-power start, and the Sandbox start seeds the same fault from a fixed schedule. A play-mode check (`PumpRepairCheck`, wired into `scripts/ci.sh`) drives the loop end to end. Plan: [pump fault repair loop](docs/plans/2026-11-29-1822-feat-pump-fault-repair-loop-plan.md).
+
+**Remaining:** faults on the other pumps, valves and electrical components; fire and flooding; work orders and spare parts; host-side proximity validation of field intents; wiring the Phase 3 session transport into Unity; the sound cue.
+
 **Gate:** a scripted pump fault produces matching desk, field, sound and alarm cues; one or two operators isolate it, repair it, test it and restore service, with state preserved through reload.
 
 ## Phase 6 — Complete the plant campus
@@ -119,6 +123,7 @@ Plans may be designed in parallel, but a co-op or whole-plant claim is gated on 
 
 - Run sustained solo and multiplayer playtests, including reconnect, save migration, accessibility, localization, low-end performance and crash recovery. Fix the highest-impact defects before adding more content.
 - Complete soundscape and visual polish, content licensing, install/update packaging, onboarding and support diagnostics. Audit public-facing claims against tested behavior.
+- Web build note: a browser (WebGL) build is feasible for single player. Co-op needs a WebSocket or relay transport, because `CoopSessionManager` uses `TcpListener`/`TcpClient` and threads, and `HttpApiServer` cannot run in a browser.
 - Consider additional reactor configurations, facilities, crew sizes, advanced chemistry/fuel handling and modding only after their data model, performance and test coverage are designed.
 
 **Gate:** a reproducible release candidate passes automated checks and scenario suites, the complete playtest matrix, networking and save compatibility checks, and documented audio/visual acceptance.

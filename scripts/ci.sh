@@ -5,7 +5,7 @@
 # Any failure exits nonzero. Runs on Linux (dotnet 8+) and Git Bash on Windows.
 #   bash scripts/ci.sh
 #   UNITY_EXE="/Applications/Unity/Hub/Editor/6000.6.11f1/Unity.app/Contents/MacOS/Unity" bash scripts/ci.sh
-#   (UNITY_EXE also runs RoundTripCheck.Run and WalkRouteCheck.Run: play mode, no graphics; RoundTripCheck.RunNegative is run by hand.)
+#   (UNITY_EXE also runs RoundTripCheck.Run, WalkRouteCheck.Run and PumpRepairCheck.Run: play mode, no graphics; the RunNegative controls are run by hand.)
 #   ROOM_RENDER=1 UNITY_EXE=... bash scripts/ci.sh   # + play-mode room render of every catalog view (needs a GPU session; writes out/render/unity-*.png)
 #   PERF=1 UNITY_EXE=... bash scripts/ci.sh          # + render-cost probe per view (RenderPerf.Run; needs a GPU session; writes out/perf/perf-<view>.json)
 #                                                    #   then PerfBudgetCheck.Run: batches/SetPass/triangles against design/perf-baseline.json and the wing targets
@@ -119,6 +119,8 @@ if [ -n "${UNITY_EXE:-}" ]; then
   unity_play RoundTripCheck.Run
   say "Unity: walk route (every RouteGraph edge both ways through the real operator, play mode)"
   unity_play WalkRouteCheck.Run
+  say "Unity: pump repair loop (play mode)"
+  unity_play PumpRepairCheck.Run
   if [ "${ROOM_RENDER:-}" = "1" ]; then
     say "Unity: room render (play mode, with graphics)"
     unity_gfx RoomRender.Run
