@@ -650,5 +650,35 @@ namespace ReactorSim.Tests
             Ticks(sim, 2000);
             Assert.False(sim.Plant.Pumps.IsFaulted(0));
         }
+
+        [Fact]
+        public void NullPumpState_UsesDefaultLineup_AndDoesNotReadNextArray()
+        {
+            var snap = PlantSnapshot.FromJson("{\"pumpState\": null, \"pumpVibrationMmS\":[1,0,1]}");
+            var p = new Plant();
+            p.RestoreState(snap);
+            Assert.Equal(FeedPumpState.Running, p.Pumps.StateOf(0));
+            Assert.Equal(FeedPumpState.Standby, p.Pumps.StateOf(1));
+            Assert.Equal(FeedPumpState.Running, p.Pumps.StateOf(2));
+            Assert.Equal(3, snap.PumpState.Length);
+            Assert.Equal((double)(int)FeedPumpState.Standby, snap.PumpState[1]);
+        }
+
+        [Fact]
+        public void InvalidEntriesInPumpState_FailClosed_NotRunning()
+        {
+            var p = new Plant();
+            p.RestoreState(PlantSnapshot.FromJson("{\"pumpState\":[null,9,0]}"));
+            Assert.Equal(FeedPumpState.Stopped, p.Pumps.StateOf(0));
+            Assert.True(p.Pumps.IsFaulted(0));
+            Assert.False(p.Pumps.IsRunning(0));
+            Assert.Equal(FeedPumpState.Standby, p.Pumps.StateOf(1));
+            Assert.Equal(FeedPumpState.Running, p.Pumps.StateOf(2));
+
+            var q = new Plant();
+            q.RestoreState(PlantSnapshot.FromJson("{\"pumpState\":[\"x\",9,0]}"));
+            Assert.Equal(FeedPumpState.Stopped, q.Pumps.StateOf(0));
+            Assert.True(q.Pumps.IsFaulted(0));
+        }
     }
 }

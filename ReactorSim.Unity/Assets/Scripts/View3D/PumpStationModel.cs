@@ -31,7 +31,7 @@ namespace ReactorSim
         /// <summary>Beacon flash period (seconds); the first half is lit.</summary>
         public const float BeaconPeriodSeconds = 0.6f;
 
-        public static PumpStationView Evaluate(PlantSnapshot s, float planX, float planY, bool available, string localName, double clockScale)
+        public static PumpStationView Evaluate(PlantSnapshot s, float planX, float planY, bool available, string localName)
         {
             var v = new PumpStationView();
             v.InRange = PumpStationLayout.InRange(planX, planY);
@@ -58,7 +58,7 @@ namespace ReactorSim
                 case FeedPumpState.Inspected:
                     return Offer(v, PumpAction.Lockout, KeyLabel + ": lock out pump A");
                 case FeedPumpState.LockedOut:
-                    return RepairView(v, s, localName, clockScale);
+                    return RepairView(v, s, localName);
                 case FeedPumpState.Repaired:
                     return Offer(v, PumpAction.Test, KeyLabel + ": run test on pump A");
                 case FeedPumpState.Testing:
@@ -74,12 +74,11 @@ namespace ReactorSim
             }
         }
 
-        private static PumpStationView RepairView(PumpStationView v, PlantSnapshot s, string localName, double clockScale)
+        private static PumpStationView RepairView(PumpStationView v, PlantSnapshot s, string localName)
         {
             string holder = s.PumpRepairHolder ?? "";
-            double grace = PumpMaintenance.GraceSimSecondsAt(clockScale);
             bool otherHolds = holder.Length > 0 && !string.Equals(holder, localName ?? "", StringComparison.Ordinal)
-                              && !(s.PumpRepairIdleSeconds >= grace);
+                              && !(s.PumpRepairIdleSeconds >= PumpMaintenance.RepairGraceRealSeconds);
             string pct = Percent(s.PumpRepairProgress);
             if (otherHolds)
             {

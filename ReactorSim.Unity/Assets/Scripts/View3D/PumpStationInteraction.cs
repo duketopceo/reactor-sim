@@ -22,6 +22,9 @@ public class PumpStationInteraction : MonoBehaviour
     private PumpStationView current;
     private int submitted;
 
+    /// <summary>When true Update still refreshes the view and prompt but reads no keys; the play-mode check drives ProcessInput instead.</summary>
+    public bool ScriptedInput { get; set; }
+
     /// <summary>The view computed this frame (for the play-mode check).</summary>
     public PumpStationView Current { get { return current; } }
     /// <summary>Field intents submitted since the scene started.</summary>
@@ -58,20 +61,32 @@ public class PumpStationInteraction : MonoBehaviour
         bool available = !op.Seated && LiftCallModel.Available(op.enabled, PauseMenu.IsOpen);
         Vector3 feet = op.FeetPosition;
         string me = LocalOperatorName();
-        current = PumpStationModel.Evaluate(bridge.GetSnapshot(), RouteFrame.UnityX(feet.x), RouteFrame.UnityZ(feet.z), available, me, bridge.Sim.Clock.EffectiveScale);
+        current = PumpStationModel.Evaluate(bridge.GetSnapshot(), RouteFrame.UnityX(feet.x), RouteFrame.UnityZ(feet.z), available, me);
 
         string text = current.Prompt;
         if (text != null && current.Action == PumpAction.Repair && bridge.Paused) text += " (sim paused)";
         SetPrompt(text);
 
+        if (ScriptedInput) return;
+        ProcessInput(Input.GetKeyDown(KeyCode.E), Input.GetKey(KeyCode.E), Time.unscaledTime);
+    }
+
+    /// <summary>
+    /// Turns this frame's E key state into field intents against the view Update last computed: a press runs the offered action, a held
+    /// key during repair sends a progress heartbeat at most every PumpStationModel.RepairHeartbeatSeconds of real (unscaled) time.
+    /// Update calls this with the real keyboard; the play-mode check calls it with scripted input (ScriptedInput = true).
+    /// </summary>
+    public void ProcessInput(bool pressed, bool held, float realTime)
+    {
+        if (bridge == null) return;
+        string me = LocalOperatorName();
         if (current.Action == PumpAction.Repair)
         {
-            if (Input.GetKey(KeyCode.E))
+            if (held)
             {
-                float now = Time.unscaledTime;
-                if (PumpStationModel.ShouldSubmitRepair(now - lastRepairSubmit))
+                if (PumpStationModel.ShouldSubmitRepair(realTime - lastRepairSubmit))
                 {
-                    lastRepairSubmit = now;
+                    lastRepairSubmit = realTime;
                     Submit(PlantIntent.RepairPump(PumpStationLayout.EquipmentId, me));
                 }
             }
@@ -79,7 +94,7 @@ public class PumpStationInteraction : MonoBehaviour
             return;
         }
         lastRepairSubmit = float.NegativeInfinity;
-        if (current.Action == PumpAction.None || !Input.GetKeyDown(KeyCode.E)) return;
+        if (current.Action == PumpAction.None || !pressed) return;
         switch (current.Action)
         {
             case PumpAction.Inspect: Submit(PlantIntent.InspectPump(PumpStationLayout.EquipmentId, me)); break;

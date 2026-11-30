@@ -385,6 +385,45 @@ namespace ReactorSim.Tests
         }
 
         [Fact]
+        public void ScaleChangeMidIdle_DoesNotShiftExpiry()
+        {
+            var sim = Interactive();
+            FaultAndStopA(sim);
+            Do(sim, PlantIntent.LockoutPump(A, "alice"));
+            Do(sim, PlantIntent.RepairPump(A, "alice"));
+            double realIdle = 0.0;
+            int guard = 0;
+            while (sim.Plant.Maintenance.RepairHolder.Length > 0 && guard++ < 2000)
+            {
+                if (realIdle >= 1.0) Do(sim, PlantIntent.SetTimeScale(10.0, "t"));
+                double scale = sim.Clock.EffectiveScale;
+                sim.Tick();
+                if (sim.Plant.Maintenance.RepairHolder.Length > 0) realIdle += sim.TickDt / scale;
+            }
+            Assert.Equal(0, sim.Plant.Maintenance.RepairHolder.Length);
+            Assert.InRange(realIdle, PumpMaintenance.RepairGraceRealSeconds - 0.5, PumpMaintenance.RepairGraceRealSeconds + 0.5);
+        }
+
+        [Fact]
+        public void SameOperatorReturningAfterGrace_RestartsFromOneQuantum()
+        {
+            var sim = Interactive();
+            FaultAndStopA(sim);
+            Do(sim, PlantIntent.LockoutPump(A, "alice"));
+            for (int i = 0; i < 3; i++) Assert.True(Do(sim, PlantIntent.RepairPump(A, "alice")));
+            sim.Plant.Maintenance.Restore(SnapshotWithIdle(sim, PumpMaintenance.RepairGraceRealSeconds + 0.1), FeedPumpState.LockedOut);
+            Assert.True(Do(sim, PlantIntent.RepairPump(A, "alice")));
+            Assert.Equal(PumpMaintenance.RepairQuantum, sim.Plant.Maintenance.RepairProgress, 9);
+        }
+
+        private static PlantSnapshot SnapshotWithIdle(Simulation sim, double idle)
+        {
+            var s = sim.Plant.CaptureState();
+            s.PumpRepairIdleSeconds = idle;
+            return s;
+        }
+
+        [Fact]
         public void HoldSubmittedEveryTick_NeverExpires_EvenWithFiveSecondTicks()
         {
             var sim = FullPower();
@@ -640,6 +679,21 @@ namespace ReactorSim.Tests
             FaultAndStopA(sim);
             Do(sim, PlantIntent.LockoutPump(A, null));
             Assert.Equal("local", sim.Plant.Maintenance.LockoutHolder);
+        }
+
+        [Fact]
+        public void HolderNamesWithControlCharacters_RoundTripThroughSnapshotJson()
+        {
+            string tricky = "a\tb\bc\fd\ne\rf\u0001g\u001fh\"i\\j";
+            string escaped = PlantIntent.EscapeJson(tricky);
+            foreach (char c in escaped) Assert.True(c >= ' ');
+            Assert.Contains("\\t", escaped);
+            Assert.Contains("\\u0001", escaped);
+
+            var s = new PlantSnapshot { PumpLockoutHolder = tricky, PumpRepairHolder = tricky };
+            var back = PlantSnapshot.FromJson(s.ToJson());
+            Assert.Equal(tricky, back.PumpLockoutHolder);
+            Assert.Equal(tricky, back.PumpRepairHolder);
         }
     }
 }

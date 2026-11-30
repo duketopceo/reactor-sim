@@ -335,6 +335,9 @@ namespace ReactorSim
             }
         }
 
+        // Steam generator level (nominal 0.60) below which a pump A fault is reported as a feed shortfall, not just lost redundancy.
+        private const double PumpFeedShortLevelFrac = 0.55;
+
         // Mission 4: Feed Pump Repair. Unfailable: a scram does not end it. Fault injection is not here (KTD9): this
         // definition is also built on restore and preset loads; Plant starts the mission and injects the fault.
         private MissionDefinition BuildPumpMission()
@@ -349,8 +352,8 @@ namespace ReactorSim
             m.Steps.Add(new MissionStep
             {
                 Title = "1. Acknowledge the alarm (FW PUMP A VIB, feedwater panel)",
-                Instruction = "Look at the feedwater panel on the desk: FW PUMP A VIB is lit and feed supply is falling. Press the alarm acknowledge button. The plant will scram if feed is not restored.",
-                IsComplete = p => p.AlarmAckSeq > p.PumpMissionAckSeqStart || PumpAStage(p) >= 1,
+                Instruction = "Wait for FW PUMP A VIB to light on the feedwater panel on the desk, then press the alarm acknowledge button while it is lit. The plant will scram if feed is not restored.",
+                IsComplete = p => p.PumpAAlarmAcked || PumpAStage(p) >= 1,
                 AutopilotIntent = p => PlantIntent.AcknowledgeAlarms("autopilot")
             });
             m.Steps.Add(new MissionStep
@@ -608,8 +611,11 @@ namespace ReactorSim
                     Severity = pumpTripped ? AlarmSeverity.Critical : AlarmSeverity.Warning,
                     Title = pumpTripped ? "FEED PUMP A TRIPPED ON HIGH VIBRATION" : "FEED PUMP A HIGH VIBRATION",
                     Cause = string.Format(CultureInfo.InvariantCulture,
-                        "Feed pump A has a bearing fault; capacity has fallen to {0:P0} of rated and feedwater supply no longer covers demand.",
-                        p.Pumps.Condition(pumpA)),
+                        "Feed pump A has a bearing fault; capacity has fallen to {0:P0} of rated and {1}",
+                        p.Pumps.Condition(pumpA),
+                        p.Thermal.SecondaryLevelFrac < PumpFeedShortLevelFrac
+                            ? "feedwater supply no longer covers demand (steam generator level is falling)."
+                            : "feed redundancy is reduced."),
                     CurrentVsLimit = string.Format(CultureInfo.InvariantCulture, "{0:F1} mm/s / {1:F1} mm/s alarm ({2:F1} mm/s trip)",
                         vib, FeedPumps.HighVibrationAlarmMmS, FeedPumps.HighVibrationTripMmS),
                     Trend = p.Pumps.IsRunning(pumpA) ? "Rising" : "Pump stopped",

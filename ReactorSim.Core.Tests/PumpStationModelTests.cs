@@ -17,9 +17,9 @@ namespace ReactorSim.Core.Tests
             return s;
         }
 
-        private static PumpStationView View(PlantSnapshot s, string me = "operator", bool available = true, float x = X, float y = Y, double scale = 1.0)
+        private static PumpStationView View(PlantSnapshot s, string me = "operator", bool available = true, float x = X, float y = Y)
         {
-            return PumpStationModel.Evaluate(s, x, y, available, me, scale);
+            return PumpStationModel.Evaluate(s, x, y, available, me);
         }
 
         [Fact]
@@ -101,8 +101,8 @@ namespace ReactorSim.Core.Tests
             s.PumpRepairHolder = "partner";
             s.PumpRepairIdleSeconds = PumpMaintenance.RepairGraceRealSeconds + 0.1;
             Assert.Equal(PumpAction.Repair, View(s).Action);
-            s.PumpRepairIdleSeconds = PumpMaintenance.RepairGraceRealSeconds * 4.0 - 0.1;
-            Assert.Equal(PumpAction.None, View(s, scale: 4.0).Action);
+            s.PumpRepairIdleSeconds = PumpMaintenance.RepairGraceRealSeconds - 0.1;
+            Assert.Equal(PumpAction.None, View(s).Action);
         }
 
         [Fact]

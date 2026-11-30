@@ -353,5 +353,101 @@ namespace ReactorSim.Tests
             RunSeconds(running, 300.0);
             Assert.True(running.Plant.FaultSchedule.ArmedSeconds > 100.0);
         }
+
+        // ---- review fixes: acknowledgement while lit, baseline at selection, alarm text ----
+
+        [Fact]
+        public void Acknowledge_BeforeAlarmLights_DoesNotCountForStepOne_ButWhileLitDoes()
+        {
+            var sim = Started();
+            Assert.True(Do(sim, PlantIntent.AcknowledgeAlarms("t")));
+            Assert.False(sim.Plant.Pumps.IsHighVibration(0));
+            Assert.False(Mission(sim).Steps[0].Completed);
+            RunUntilVibrationAlarm(sim);
+            sim.Tick();
+            Assert.False(Mission(sim).Steps[0].Completed);
+            Assert.True(Do(sim, PlantIntent.AcknowledgeAlarms("t")));
+            Assert.True(Mission(sim).Steps[0].Completed);
+        }
+
+        [Fact]
+        public void AlarmAcknowledgedFlag_SurvivesSnapshotRestore_AndDefaultsFalseForOldSnapshots()
+        {
+            var sim = Started();
+            RunUntilVibrationAlarm(sim);
+            Assert.True(Do(sim, PlantIntent.AcknowledgeAlarms("t")));
+            Assert.True(sim.Plant.PumpAAlarmAcked);
+            var snap = PlantSnapshot.FromJson(sim.CaptureSnapshot().ToJson());
+            Assert.True(snap.PumpAAlarmAcked);
+            var other = new Plant();
+            other.RestoreState(snap);
+            Assert.True(other.PumpAAlarmAcked);
+            Assert.False(PlantSnapshot.FromJson("{\"alarmAckSeq\":3}").PumpAAlarmAcked);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(2)]
+        public void SelectingMission_AfterRepairAlreadyDone_StillCompletesStepNine(int stopAt)
+        {
+            var sim = FullPowerPlain();
+            Assert.True(Do(sim, PlantIntent.InjectPumpFault(A, 1.0, "free-play")));
+            Assert.True(Do(sim, PlantIntent.StartPumpAtDesk(B, "t")));
+            Assert.True(Do(sim, PlantIntent.StopPumpAtDesk(A, "t")));
+            Assert.True(Do(sim, PlantIntent.LockoutPump(A, "t")));
+            RepairByHolding(sim);
+            if (stopAt >= 1)
+            {
+                Assert.True(Do(sim, PlantIntent.TestPump(A, "t")));
+                for (int i = 0; i < 400 && StateA(sim) != FeedPumpState.TestPassed; i++) sim.Tick();
+                Assert.Equal(FeedPumpState.TestPassed, StateA(sim));
+            }
+            if (stopAt >= 2)
+            {
+                Assert.True(Do(sim, PlantIntent.RemovePumpLockout(A, "t")));
+                Assert.Equal(FeedPumpState.Available, StateA(sim));
+            }
+            Assert.Equal(1, sim.Plant.Pumps.RepairCount);
+            Assert.True(Do(sim, PlantIntent.SetMission(AssistantEngine.PumpMissionIndex, "player")));
+            Assert.Equal(0, sim.Plant.PumpMissionRepairCountStart);
+
+            if (stopAt < 1)
+            {
+                Assert.True(Do(sim, PlantIntent.TestPump(A, "t")));
+                for (int i = 0; i < 400 && StateA(sim) != FeedPumpState.TestPassed; i++) sim.Tick();
+            }
+            if (stopAt < 2) Assert.True(Do(sim, PlantIntent.RemovePumpLockout(A, "t")));
+            Assert.True(Do(sim, PlantIntent.StartPumpAtDesk(A, "t")));
+            sim.Tick();
+            Assert.True(Mission(sim).Steps[8].Completed);
+            Assert.True(Mission(sim).Completed);
+        }
+
+        [Fact]
+        public void SelectingMission_NormalPath_BaselineIsCurrentRepairCount()
+        {
+            var sim = FullPowerPlain();
+            Assert.True(Do(sim, PlantIntent.SetMission(AssistantEngine.PumpMissionIndex, "player")));
+            Assert.Equal(0, sim.Plant.PumpMissionRepairCountStart);
+            Assert.False(Mission(sim).Completed);
+        }
+
+        [Fact]
+        public void PumpAVibrationAlarm_OnlyClaimsFeedShortfallWhenSgLevelIsFalling()
+        {
+            var sim = Started();
+            RunUntilVibrationAlarm(sim);
+            sim.Tick();
+            sim.Plant.Thermal.SecondaryLevelFrac = 0.6;
+            sim.Plant.Assistant.Evaluate(sim.Plant, sim.GameMinutes);
+            var calm = sim.Plant.Assistant.ActiveAlarms.First(a => a.Code == "FEED_PUMP_A_VIBRATION");
+            Assert.DoesNotContain("no longer covers demand", calm.Cause);
+            Assert.Contains("bearing fault", calm.Cause);
+            sim.Plant.Thermal.SecondaryLevelFrac = 0.4;
+            sim.Plant.Assistant.Evaluate(sim.Plant, sim.GameMinutes);
+            var short_ = sim.Plant.Assistant.ActiveAlarms.First(a => a.Code == "FEED_PUMP_A_VIBRATION");
+            Assert.Contains("no longer covers demand", short_.Cause);
+        }
     }
 }

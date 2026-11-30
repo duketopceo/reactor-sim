@@ -437,7 +437,26 @@ namespace ReactorSim
         public static string EscapeJson(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
-            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n");
+            var sb = new StringBuilder(s.Length + 8);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                switch (c)
+                {
+                    case '\\': sb.Append("\\\\"); break;
+                    case '"': sb.Append("\\\""); break;
+                    case '\b': sb.Append("\\b"); break;
+                    case '\f': sb.Append("\\f"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
         }
 
         internal static string ExtractJsonString(string json, string key)
@@ -458,6 +477,18 @@ namespace ReactorSim
                     if (next == 'n') sb.Append('\n');
                     else if (next == 'r') sb.Append('\r');
                     else if (next == 't') sb.Append('\t');
+                    else if (next == 'b') sb.Append('\b');
+                    else if (next == 'f') sb.Append('\f');
+                    else if (next == 'u' && i + 5 < json.Length)
+                    {
+                        int code;
+                        if (int.TryParse(json.Substring(i + 2, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out code))
+                        {
+                            sb.Append((char)code);
+                            i += 4;
+                        }
+                        else sb.Append(next);
+                    }
                     else sb.Append(next);
                     i++;
                 }
@@ -527,6 +558,33 @@ namespace ReactorSim
                 double v;
                 double.TryParse(parts[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v);
                 arr[i] = v;
+            }
+            return arr;
+        }
+
+        // Strict array reader for the pump keys: reads only the value immediately after the key. A missing key, a null
+        // value or anything that is not an array gives null (caller keeps its defaults); an entry that is null or not a
+        // number decodes as NaN, never as 0, so FeedPumps.Restore can fail closed on it.
+        internal static double[] ExtractJsonDoubleArrayStrict(string json, string key)
+        {
+            string pattern = "\"" + key + "\"";
+            int idx = json.IndexOf(pattern, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return null;
+            int colon = json.IndexOf(':', idx + pattern.Length);
+            if (colon < 0) return null;
+            int b1 = colon + 1;
+            while (b1 < json.Length && char.IsWhiteSpace(json[b1])) b1++;
+            if (b1 >= json.Length || json[b1] != '[') return null;
+            int b2 = json.IndexOf(']', b1 + 1);
+            if (b2 < 0) return null;
+            string inner = json.Substring(b1 + 1, b2 - b1 - 1);
+            if (inner.Trim().Length == 0) return new double[0];
+            string[] parts = inner.Split(',');
+            var arr = new double[parts.Length];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                double v;
+                arr[i] = double.TryParse(parts[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : double.NaN;
             }
             return arr;
         }

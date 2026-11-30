@@ -12,17 +12,19 @@ using ReactorSim.Instruments;
 // Pump fault repair loop U7: drives the whole feed pump A repair loop in play mode, end to end, through the real scene.
 //   guided start (SandboxStart.ApplyPumpMission) -> FW_PUMP_A_VIB lamp lights -> acknowledge -> pump B START and pump A STOP through the
 //   binder's own PressButton (the real desk buttons) -> the real OperatorController walks control room - east door - corridor - turbine hall
-//   (WalkRoutePlan legs) to route.feed_pump_a -> PumpStationModel offers each field action in turn and the check submits that action's intent
-//   through PlantBridge.SubmitIntent as issuer "operator" (what PumpStationInteraction does on an E press) -> pump A START at the desk is
+//   (WalkRoutePlan legs) to route.feed_pump_a -> PumpStationModel offers each field action in turn and the check presses E through
+//   PumpStationInteraction.ProcessInput, which submits it as issuer "operator" -> pump A START at the desk is
 //   REFUSED while locked out (AE2) -> repair heartbeats to half, snapshot capture + restore keeps progress and holder -> repaired -> test ->
 //   test passed -> remove lockout -> pump A START -> Running; delivered feed recovers, both lamps clear, every Mission 4 step is complete.
-// The E key itself cannot be pressed from here (Input is not scriptable), so the action intents are submitted the way PumpStationInteraction
-// submits them, and its per-frame view is cross-checked against the model's.
+// The E key itself cannot be pressed from here (Input is not scriptable), so the station runs with ScriptedInput and the check feeds press, hold
+// and release into PumpStationInteraction.ProcessInput, the same method Update feeds from the keyboard: every field intent in the log came out of
+// the station's own action and heartbeat code, and its per-frame view is cross-checked against the model's.
 //   "<Unity.exe>" -batchmode -nographics -projectPath ReactorSim.Unity -executeMethod PumpRepairCheck.Run -logFile out/unity-PumpRepairCheck.Run.log
 //   PumpRepairCheck.RunNegative   hand-run control. The Core interlock cannot be removed from here without editing Core, so the control proves
 //                                 the check's interlock verdict is not vacuous: after the real locked-out START press it re-judges the
 //                                 intent log with that entry flipped to "accepted" (what a missing interlock would log) and expects the
-//                                 verdict to FAIL. The check passes (exit 0) only when that forged log is caught and the real one was not.
+//                                 verdict to FAIL. The check passes (exit 0) only when that forged log is caught, the real one was not, and
+//                                 the run recorded no other failure.
 // Do NOT pass -quit: the work finishes asynchronously in play mode and the method exits the editor itself (0/1), the same pattern as
 // RoundTripCheck and WalkRouteCheck. No graphics device is needed. Like RoundTripCheck, PlantBridge is disabled and the sim is ticked by hand.
 [InitializeOnLoad]
@@ -35,10 +37,11 @@ public static class PumpRepairCheck
     private const float StallWindowSeconds = 1.0f;
     private const float LegTimeoutPerMetre = 2.5f;
     private const int MaxAlarmTicks = 4000;       // sim seconds allowed for the fault to reach the vibration alarm
-    private const int MaxRepairBeats = 40;        // 8 are needed at the 0.125 quantum
     private const int MaxTestTicks = 30;          // the test lasts PumpMaintenance.TestDurationSeconds (10 s)
     private const int RecoveryTicks = 180;        // sim seconds the plant runs after the restart before the feed is judged
-    private const string Operator = "operator";   // PumpStationInteraction.HostOperatorName
+    private const float InputFrameSeconds = (float)PumpStationModel.RepairHeartbeatSeconds;   // scripted real time per driven frame: one heartbeat per frame, one repair quantum per sim tick
+    private const int MaxRepairFrames = 400;
+    private const string Operator = PumpStationInteraction.HostOperatorName;   // PumpStationInteraction.HostOperatorName
     private const string PumpA = PumpStationLayout.EquipmentId;
     private static readonly string PumpB = FeedPumps.EquipmentIds[1];
 
@@ -62,6 +65,7 @@ public static class PumpRepairCheck
     private static bool trackFeed;
     private static double minCapA;           // lowest pump A capacity while it ran, from the fault until the restart
     private static double minFeed;           // lowest delivered feed seen from the fault until the restart
+    private static float inputClock;         // scripted real (unscaled) seconds handed to PumpStationInteraction.ProcessInput
     private static string interlockFailure;   // set by JudgeStartRefused when the log shows the locked-out START accepted
 
     static PumpRepairCheck()
@@ -324,8 +328,7 @@ public static class PumpRepairCheck
     {
         Vector3 feet = op.FeetPosition;
         bool available = !op.Seated && LiftCallModel.Available(op.enabled, PauseMenu.IsOpen);
-        return PumpStationModel.Evaluate(bridge.GetSnapshot(), RouteFrame.UnityX(feet.x), RouteFrame.UnityZ(feet.z), available, station.LocalOperatorName(),
-            Sim.Clock.EffectiveScale);
+        return PumpStationModel.Evaluate(bridge.GetSnapshot(), RouteFrame.UnityX(feet.x), RouteFrame.UnityZ(feet.z), available, station.LocalOperatorName());
     }
 
     private static PlantIntent IntentFor(PumpAction action)
@@ -341,8 +344,33 @@ public static class PumpRepairCheck
         }
     }
 
-    // The station offers `expected` right now (model view), then the check submits that action's intent as PumpStationInteraction would,
-    // ticks once and requires the log entry to be applied. The component's own per-frame view must agree with the model's.
+    // Feeds one frame of scripted E key state to the station (the method Update feeds from the keyboard), then ticks the sim once.
+    private static IEnumerator DriveFrame(bool pressed, bool held)
+    {
+        inputClock += InputFrameSeconds;
+        station.ProcessInput(pressed, held, inputClock);
+        yield return Step();
+    }
+
+    private static int CountEntries(IntentKind kind, long from, out int rejected, out int wrong)
+    {
+        List<IntentLogEntry> log;
+        lock (bridge.SimLock) { log = bridge.Sim.GetIntentLogSnapshot(); }
+        int n = 0;
+        rejected = 0;
+        wrong = 0;
+        for (int i = Math.Max(0, (int)from); i < log.Count; i++)
+        {
+            if (log[i].Intent.Kind != kind) continue;
+            n++;
+            if (log[i].Rejected) rejected++;
+            if (log[i].Intent.Target != PumpA || log[i].Intent.Issuer != Operator) wrong++;
+        }
+        return n;
+    }
+
+    // The station offers `expected` right now (model view and the component's own live view), then E is pressed and released through
+    // PumpStationInteraction.ProcessInput. The one intent that results is read back from the log: applied, issuer "operator", target pump A.
     private static IEnumerator StationAct(PumpAction expected, string promptPart)
     {
         yield return Wait(2);
@@ -351,16 +379,46 @@ public static class PumpRepairCheck
         if (!Require(v.Action == expected, "station: expected action " + expected + " but the model offers " + v.Action + " (prompt \"" + v.Prompt + "\")")) yield break;
         if (!Require(v.Prompt != null && v.Prompt.Contains(promptPart), "station: prompt \"" + v.Prompt + "\" does not contain \"" + promptPart + "\"")) yield break;
         var live = station.Current;
-        Require(live.Action == v.Action && live.Prompt == v.Prompt,
-            "station: the PumpStationInteraction view (" + live.Action + " \"" + live.Prompt + "\") differs from the model view (" + v.Action + " \"" + v.Prompt + "\")");
-        var intent = IntentFor(expected);
+        if (!Require(live.Action == v.Action && live.Prompt == v.Prompt,
+            "station: the PumpStationInteraction view (" + live.Action + " \"" + live.Prompt + "\") differs from the model view (" + v.Action + " \"" + v.Prompt + "\")")) yield break;
+        var kind = IntentFor(expected).Kind;
         long from = LogCount();
-        bridge.SubmitIntent(intent);
-        yield return Step();
-        var entry = LastEntry(intent.Kind, PumpA, from);
-        if (!Require(entry != null, "station: " + expected + " logged no intent")) yield break;
+        int submittedBefore = station.Submitted;
+        yield return DriveFrame(true, true);
+        yield return DriveFrame(false, false);
+        if (!Require(station.Submitted == submittedBefore + 1, "station: " + expected + " pressed E but the station submitted " + (station.Submitted - submittedBefore) + " intents, expected 1")) yield break;
+        int rejected, wrong;
+        int n = CountEntries(kind, from, out rejected, out wrong);
+        if (!Require(n == 1, "station: " + expected + " logged " + n + " " + kind + " intents, expected 1")) yield break;
+        var entry = LastEntry(kind, PumpA, from);
+        if (!Require(entry != null, "station: " + expected + " logged no intent for " + PumpA)) yield break;
         if (!Require(!entry.Rejected, "station: " + expected + " was rejected: " + entry.Error)) yield break;
-        Require(entry.Intent.Issuer == Operator, "station: " + expected + " carried issuer " + entry.Intent.Issuer);
+        Require(wrong == 0 && entry.Intent.Issuer == Operator, "station: " + expected + " carried issuer " + entry.Intent.Issuer + " target " + entry.Intent.Target);
+    }
+
+    // Holds E through the station, press on the first frame, until `done` or the frame budget ends, then releases. heldBeats is the number of
+    // repair intents the station submitted; every one must be in the log as an applied "operator" intent for pump A.
+    private static int heldBeats;
+    private static IEnumerator HoldRepair(Func<bool> done, string what)
+    {
+        yield return Wait(2);
+        var v = View();
+        if (!Require(v.Action == PumpAction.Repair, "station: " + what + ": expected action Repair but the model offers " + v.Action)) yield break;
+        long from = LogCount();
+        int before = station.Submitted;
+        int frames = 0;
+        while (frames < MaxRepairFrames && !done())
+        {
+            yield return DriveFrame(frames == 0, true);
+            frames++;
+            if (failures != 0) yield break;
+        }
+        yield return DriveFrame(false, false);
+        heldBeats = station.Submitted - before;
+        int rejected, wrong;
+        int n = CountEntries(IntentKind.PumpRepairProgress, from, out rejected, out wrong);
+        if (!Require(heldBeats > 0 && n == heldBeats, "station: " + what + ": the station submitted " + heldBeats + " repair intents but the log holds " + n)) yield break;
+        Require(rejected == 0 && wrong == 0, "station: " + what + ": " + rejected + " repair intents were rejected and " + wrong + " did not carry issuer " + Operator + " and target " + PumpA);
     }
 
     // ---- walking (same body as WalkRouteCheck: real controller, stall detection) ----
@@ -451,6 +509,8 @@ public static class PumpRepairCheck
             yield break;
         }
         root = rootGo.transform;
+        station.ScriptedInput = true;   // Update keeps the view and prompt fresh but leaves the keys to this check
+        inputClock = 0f;
         bridge.enabled = false;        // nothing ticks the sim behind the check
         Time.captureFramerate = 60;    // a fixed game clock, as in WalkRouteCheck: the walk needs a sane step
 
@@ -532,42 +592,49 @@ public static class PumpRepairCheck
             var forged = new IntentLogEntry { Intent = entry != null ? entry.Intent : PlantIntent.StartPumpAtDesk(PumpA, "diegetic"), Rejected = false };
             string forgedVerdict = JudgeStartRefused(forged);
             Debug.Log("[PumpRepairCheck] negative: forged accepted START judged: " + (forgedVerdict ?? "NOT caught"));
-            SessionState.SetInt(CodeKey, forgedVerdict != null && verdict == null ? 0 : 1);
-            Debug.Log("[PumpRepairCheck] negative control: " + (forgedVerdict != null && verdict == null
+            bool controlOk = failures == 0 && verdict == null && forgedVerdict != null;
+            SessionState.SetInt(CodeKey, controlOk ? 0 : 1);
+            Debug.Log("[PumpRepairCheck] negative control: " + (controlOk
                 ? "the check caught a START accepted while locked out, as it should"
-                : "the check did NOT catch a START accepted while locked out"));
+                : "the negative control FAILED: failures " + failures + ", real verdict " + (verdict ?? "clean") + ", forged verdict " + (forgedVerdict ?? "NOT caught")));
             yield break;
         }
         if (!Require(StateA() == FeedPumpState.LockedOut && !Sim.Plant.Pumps.IsRunning(FeedPumps.FaultablePumpIndex), "pump A is " + StateA() + " after the refused START, expected LockedOut and stopped")) { Conclude(false); yield break; }
         Ok("pump A START refused while locked out: " + (entry != null ? entry.Error : ""));
 
-        // 7. repair with heartbeats; snapshot capture + restore at about half
-        int beats = 0, restoredAt = -1;
+        // 7. repair with heartbeats (E held through the station); snapshot capture + restore into a fresh simulation at about half
+        int beats = 0;
         double progressBefore = 0.0;
         string holderBefore = null;
-        while (beats < MaxRepairBeats && StateA() == FeedPumpState.LockedOut)
-        {
-            yield return StationAct(PumpAction.Repair, "repair pump A");
-            if (failures != 0) { Conclude(false); yield break; }
-            beats++;
-            var s = Capture();
-            if (restoredAt < 0 && s.PumpRepairProgress >= 0.5 - 1e-9 && StateA() == FeedPumpState.LockedOut)
-            {
-                progressBefore = s.PumpRepairProgress;
-                holderBefore = s.PumpRepairHolder;
-                string json = s.ToJson();
-                lock (bridge.SimLock) { Sim.RestoreSnapshot(PlantSnapshot.FromJson(json)); }
-                yield return Wait(2);
-                var r = Capture();
-                if (!Require(Math.Abs(r.PumpRepairProgress - progressBefore) < 1e-9, "restore changed the repair progress " + progressBefore + " -> " + r.PumpRepairProgress)) { Conclude(false); yield break; }
-                if (!Require(r.PumpRepairHolder == holderBefore && holderBefore == Operator, "restore changed the repair holder \"" + holderBefore + "\" -> \"" + r.PumpRepairHolder + "\"")) { Conclude(false); yield break; }
-                if (!Require(StateA() == FeedPumpState.LockedOut, "pump A is " + StateA() + " after the restore, expected LockedOut")) { Conclude(false); yield break; }
-                restoredAt = beats;
-                Ok("snapshot restored at " + (progressBefore * 100.0).ToString("0") + "% repair after " + beats + " heartbeats; progress and holder preserved");
-            }
-        }
+        yield return HoldRepair(() => Capture().PumpRepairProgress >= 0.5 - 1e-9 || StateA() != FeedPumpState.LockedOut, "repair to half");
+        if (failures != 0) { Conclude(false); yield break; }
+        beats += heldBeats;
+        var half = Capture();
+        if (!Require(StateA() == FeedPumpState.LockedOut && half.PumpRepairProgress >= 0.5 - 1e-9, "the repair did not reach the half-way point while locked out (progress " + half.PumpRepairProgress + ", pump A " + StateA() + ")")) { Conclude(false); yield break; }
+        progressBefore = half.PumpRepairProgress;
+        holderBefore = half.PumpRepairHolder;
+        string lockoutHolderBefore = half.PumpLockoutHolder;
+        if (!Require(holderBefore == Operator && lockoutHolderBefore == Operator, "before the restore the repair holder is \"" + holderBefore + "\" and the lockout holder \"" + lockoutHolderBefore + "\", expected \"" + Operator + "\"")) { Conclude(false); yield break; }
+        var decoded = PlantSnapshot.FromJson(half.ToJson());
+        if (!Require(decoded != null, "the captured snapshot did not decode from its own JSON")) { Conclude(false); yield break; }
+        // The recipient is a fresh simulation that holds none of the repair state, so the restore has to bring all of it in.
+        var fresh = new Simulation();
+        var blank = fresh.CaptureSnapshot();
+        if (!Require(blank.PumpRepairProgress < progressBefore - 1e-9 && blank.PumpRepairHolder != holderBefore && fresh.Plant.Pumps.StateOf(FeedPumps.FaultablePumpIndex) != FeedPumpState.LockedOut,
+            "test setup: the fresh simulation already holds repair progress " + blank.PumpRepairProgress + ", holder \"" + blank.PumpRepairHolder + "\" or the lockout")) { Conclude(false); yield break; }
+        fresh.RestoreSnapshot(decoded);
+        var restored = fresh.CaptureSnapshot();
+        if (!Require(Math.Abs(restored.PumpRepairProgress - progressBefore) < 1e-9, "restore changed the repair progress " + progressBefore + " -> " + restored.PumpRepairProgress)) { Conclude(false); yield break; }
+        if (!Require(restored.PumpRepairHolder == holderBefore, "restore changed the repair holder \"" + holderBefore + "\" -> \"" + restored.PumpRepairHolder + "\"")) { Conclude(false); yield break; }
+        if (!Require(restored.PumpLockoutHolder == lockoutHolderBefore, "restore changed the lockout holder \"" + lockoutHolderBefore + "\" -> \"" + restored.PumpLockoutHolder + "\"")) { Conclude(false); yield break; }
+        if (!Require(fresh.Plant.Pumps.StateOf(FeedPumps.FaultablePumpIndex) == FeedPumpState.LockedOut, "pump A is " + fresh.Plant.Pumps.StateOf(FeedPumps.FaultablePumpIndex) + " after the restore, expected LockedOut")) { Conclude(false); yield break; }
+        Ok("snapshot restored into a fresh simulation at " + (progressBefore * 100.0).ToString("0") + "% repair after " + beats + " heartbeats; progress, repair holder and lockout reinstated");
+
+        yield return HoldRepair(() => StateA() != FeedPumpState.LockedOut, "repair to done");
+        if (failures != 0) { Conclude(false); yield break; }
+        beats += heldBeats;
+        int restoredAt = beats;
         if (!Require(StateA() == FeedPumpState.Repaired, "pump A is " + StateA() + " after " + beats + " repair heartbeats, expected Repaired")) { Conclude(false); yield break; }
-        if (!Require(restoredAt > 0, "the repair never reached the half-way point to capture a snapshot")) { Conclude(false); yield break; }
         Ok("repaired after " + beats + " heartbeats");
 
         // 8. test, then remove the lockout
@@ -601,6 +668,7 @@ public static class PumpRepairCheck
         // The standby pump and the feed controller hold the delivered feed up through a mild fault, so the faulted pump's own capacity is
         // what proves the repair; delivered feed must end near where it started.
         Require(minCapA < FeedPumps.RatedCapacityFrac - 0.05, "pump A capacity never degraded: minimum " + minCapA.ToString("0.000") + " of rated " + FeedPumps.RatedCapacityFrac);
+        Require(Math.Abs(capAfter - FeedPumps.RatedCapacityFrac) < 1e-3, "pump A capacity after the restart is " + capAfter.ToString("0.000000") + ", expected the rated " + FeedPumps.RatedCapacityFrac);
         Require(capAfter > minCapA + 0.05, "pump A capacity did not recover: faulted minimum " + minCapA.ToString("0.000") + ", after the restart " + capAfter.ToString("0.000"));
         Require(finalFeed >= startFeed - 0.05, "delivered feed did not recover: start " + startFeed.ToString("0.000") + ", " + RecoveryTicks + " s after the restart " + finalFeed.ToString("0.000"));
         Require(!LampLit("FW_PUMP_A_VIB"), "FW_PUMP_A_VIB is still lit after the restart");

@@ -12,7 +12,8 @@ namespace ReactorSim
         // so with the 1 s interactive tick a held key completes the repair in about 8 s (1 / 0.125 quanta).
         public const double RepairQuantum = 0.125;
 
-        // Real seconds a holder may stay silent before the hold frees; scaled by the clock scale into sim seconds.
+        // Real seconds a holder may stay silent before the hold frees. Idle time accrues in real seconds (sim dt / clock
+        // scale), so changing the clock scale never shifts the threshold.
         public const double RepairGraceRealSeconds = 2.0;
 
         // Sim seconds the local test runs under lockout before it passes (KTD6).
@@ -21,6 +22,7 @@ namespace ReactorSim
         public string LockoutHolder { get; private set; } = "";
         public string RepairHolder { get; private set; } = "";
         public double RepairProgress { get; private set; }
+        // Real seconds since the holder last submitted a repair intent.
         public double RepairIdleSeconds { get; private set; }
         public double TestElapsedSeconds { get; private set; }
 
@@ -32,17 +34,6 @@ namespace ReactorSim
         public double TestProgress
         {
             get { return Physics.Clamp(TestElapsedSeconds / TestDurationSeconds, 0.0, 1.0); }
-        }
-
-        public double GraceSimSeconds
-        {
-            get { return GraceSimSecondsAt(ClockScale); }
-        }
-
-        // Real-time grace expressed in sim seconds at a given clock scale.
-        public static double GraceSimSecondsAt(double clockScale)
-        {
-            return RepairGraceRealSeconds * Math.Max(clockScale, 1e-6);
         }
 
         // States in which the pump is tagged out.
@@ -109,10 +100,12 @@ namespace ReactorSim
             if (plant.Pumps.StateOf(i) != FeedPumpState.LockedOut) return false;
             string who = issuer ?? "";
 
-            if (RepairHolder.Length > 0 && !string.Equals(RepairHolder, who, StringComparison.Ordinal))
+            if (RepairHolder.Length > 0)
             {
-                if (RepairIdleSeconds < GraceSimSeconds) return false;
-                ClearRepairHold(); // the previous holder let go; the new one starts from zero
+                if (RepairIdleSeconds >= RepairGraceRealSeconds)
+                    ClearRepairHold(); // the previous holder let go (even if the same operator returns); start from zero
+                else if (!string.Equals(RepairHolder, who, StringComparison.Ordinal))
+                    return false;
             }
 
             RepairHolder = who;
@@ -179,13 +172,13 @@ namespace ReactorSim
                 {
                     ReleaseHolder();
                 }
-                else if (RepairIdleSeconds >= GraceSimSeconds)
+                else if (RepairIdleSeconds >= RepairGraceRealSeconds)
                 {
                     ClearRepairHold(); // idle past the grace: progress resets and the hold frees
                 }
-                else
+                else if (ClockScale > 0.0)
                 {
-                    RepairIdleSeconds += dt;
+                    RepairIdleSeconds += dt / ClockScale;
                 }
             }
 

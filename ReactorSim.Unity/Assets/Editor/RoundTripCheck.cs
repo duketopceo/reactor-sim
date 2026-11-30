@@ -526,7 +526,7 @@ public static class RoundTripCheck
         }
         else
         {
-            buttonBefore = RoundTripPlan.ButtonState(spec, sim, before);
+            buttonBefore = RoundTripPlan.ButtonState(spec, sim, before, c.RowId);
             buttonWant = RoundTripPlan.ExpectedButton(spec, sim, buttonBefore);
             // The SCRAM cover: the first press lifts it, the second trips (ControlRoom3DBinder.PressButton).
             // Guarded switches (K11) are gated by clicks in DiegeticInteractable, which the binder path skips.
@@ -548,7 +548,7 @@ public static class RoundTripCheck
         // ---- (a) intent log
         List<IntentLogEntry> log;
         lock (bridge.SimLock) { log = sim.GetIntentLogSnapshot(); }
-        RoundTripPlan.CheckLog(log, seqFrom, spec, targetVal, expectedHits, v);
+        RoundTripPlan.CheckLog(log, seqFrom, spec, targetVal, expectedHits, v, c.RowId);
 
         // ---- (b) bound snapshot value
         if (spec.Style == ControlStyle.Dial)
@@ -558,7 +558,7 @@ public static class RoundTripCheck
         }
         else
         {
-            double buttonAfter = RoundTripPlan.ButtonState(spec, sim, after);
+            double buttonAfter = RoundTripPlan.ButtonState(spec, sim, after, c.RowId);
             RoundTripPlan.CheckButton(spec, buttonBefore, buttonAfter, buttonWant, v);
             v.Detail += "state " + Fmt(buttonBefore) + "->" + Fmt(buttonAfter) + " (want " + Fmt(buttonWant) + ")";
         }
@@ -785,7 +785,7 @@ public static class RoundTripPlan
                 c.Fixture = "pump-a-stopped";   // A starts the preset running; stop it so START has something to do
                 break;
             case "feed_pump_b_stop":
-                c.Fixture = "pump-b-running";   // B starts the preset on standby; start it so STOP has something to do
+                c.Fixture = "pump-b-running";   // B starts the preset on standby; start it so STOP has something to do. A keeps running, so a STOP bound to A leaves B running and fails
                 break;
         }
         return c;
@@ -866,7 +866,26 @@ public static class RoundTripPlan
 
     // ---- buttons -------------------------------------------------------------------------------------------------
 
-    public static double ButtonState(ControlSpec spec, Simulation sim, PlantSnapshot s)
+    /// <summary>The equipment a pump desk row must act on, from the row id alone (feed_pump_a_start -> equip.feed_pump_a); null for any other row.
+    /// Deliberately independent of ControlSpec, so a row bound to the wrong pump cannot also corrupt the expectation.</summary>
+    public static string ExpectedPumpEquipmentId(string rowId)
+    {
+        if (rowId == null) return null;
+        string[] rows = { "feed_pump_a_start", "feed_pump_a_stop", "feed_pump_b_start", "feed_pump_b_stop" };
+        foreach (var r in rows)
+            if (rowId == r) return "equip.feed_pump_" + rowId.Substring("feed_pump_".Length, 1);
+        return null;
+    }
+
+    // Whether the pump the row id names (not the one its spec targets) is running in the snapshot.
+    private static bool NamedPumpRunning(string equipmentId, PlantSnapshot s)
+    {
+        int i = FeedPumps.IndexOf(equipmentId);
+        if (s == null || s.PumpState == null || i < 0 || i >= s.PumpState.Length || double.IsNaN(s.PumpState[i])) return false;
+        return FeedPumps.IsRunningState((FeedPumpState)(int)Math.Round(s.PumpState[i]));
+    }
+
+    public static double ButtonState(ControlSpec spec, Simulation sim, PlantSnapshot s, string rowId = "")
     {
         switch (spec.Kind)
         {
@@ -880,7 +899,12 @@ public static class RoundTripPlan
             case IntentKind.TurbineAutoLoad: return s.BopAutoLoad ? 1.0 : 0.0;
             case IntentKind.GeneratorBreaker: return s.GeneratorSynced ? 1.0 : 0.0;
             case IntentKind.PumpStartDesk:
-            case IntentKind.PumpStopDesk: return ControlValues.PumpRunning(spec, s) ? 1.0 : 0.0;
+            case IntentKind.PumpStopDesk:
+            {
+                string id = ExpectedPumpEquipmentId(rowId);
+                if (id == null) return double.NaN;   // a pump button row this check does not know cannot be judged
+                return NamedPumpRunning(id, s) ? 1.0 : 0.0;
+            }
             case IntentKind.ResetBopTrips: return s.TurbineTripped ? 1.0 : 0.0;
             case IntentKind.AcknowledgeAlarms: return s.AlarmAckSeq;
             default: return double.NaN;
@@ -924,8 +948,11 @@ public static class RoundTripPlan
 
     // ---- intent log ----------------------------------------------------------------------------------------------
 
-    public static void CheckLog(List<IntentLogEntry> log, long seqFrom, ControlSpec spec, double targetValue, int expectedHits, Verdict v)
+    public static void CheckLog(List<IntentLogEntry> log, long seqFrom, ControlSpec spec, double targetValue, int expectedHits, Verdict v, string rowId = "")
     {
+        string wantTarget = spec.Kind == IntentKind.PumpStartDesk || spec.Kind == IntentKind.PumpStopDesk ? ExpectedPumpEquipmentId(rowId) : null;
+        if ((spec.Kind == IntentKind.PumpStartDesk || spec.Kind == IntentKind.PumpStopDesk) && wantTarget == null)
+            v.Fail("test setup: pump row '" + rowId + "' is not one of the four known pump buttons");
         var hits = new List<IntentLogEntry>();
         foreach (var e in log)
             if (e.Seq >= seqFrom && e.Intent != null && e.Intent.Kind == spec.Kind) hits.Add(e);
@@ -935,6 +962,7 @@ public static class RoundTripPlan
         {
             if (e.Rejected) v.Fail(spec.Kind + " was rejected: " + e.Error);
             if (e.Intent.Issuer != Issuer) v.Fail(spec.Kind + " was issued by '" + e.Intent.Issuer + "', expected '" + Issuer + "'");
+            if (wantTarget != null && e.Intent.Target != wantTarget) v.Fail(rowId + " logged " + spec.Kind + " for '" + e.Intent.Target + "', expected '" + wantTarget + "'");
         }
         if (spec.Style == ControlStyle.Dial && !double.IsNaN(targetValue))
         {

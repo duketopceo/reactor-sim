@@ -49,6 +49,23 @@ namespace ReactorSim
 
             Need(Send(sim, PlantIntent.InjectPumpFault(A, 1.0, Operator)), "fault injection refused on a healthy running pump A");
             Need(StateA(sim) == FeedPumpState.Faulted, "pump A must be Faulted after injection");
+
+            // Unassisted interval: with B still on standby the fault alone must limit the feed.
+            int ia = FeedPumps.FaultablePumpIndex;
+            double capA = 1.0, feedFaulted = feedBefore, sgFaulted = sim.Plant.Thermal.SecondaryLevelFrac;
+            for (int minute = 0; minute < 80 && !sim.Plant.Scrammed; minute++)
+            {
+                sim.RunGameMinutes(0.25, null);
+                capA = sim.Plant.Pumps.CapacityFrac(ia);
+                feedFaulted = sim.Plant.Thermal.FeedwaterDeliveredFrac;
+                sgFaulted = sim.Plant.Thermal.SecondaryLevelFrac;
+                if (minute % 4 == 3) Console.WriteLine("  [pump-fault] t+" + (0.25 * (minute + 1)).ToString("F1", CultureInfo.InvariantCulture) + "min cap=" + F(capA) + " feed=" + F(feedFaulted) + " sg=" + F(sgFaulted) + " vib=" + F(sim.Plant.Pumps.VibrationMmS(ia)));
+                if (feedFaulted < feedBefore - 0.02 || sgFaulted < 0.6 - 0.005) break;
+            }
+            Console.WriteLine("  [pump-fault] unassisted: pumpA capacity=" + F(capA) + " feed=" + F(feedFaulted) + " sgLevel=" + F(sgFaulted));
+            Need(capA < 1.0 - 1e-6, "pump A capacity must fall below rated under the fault, got " + F(capA));
+            Need(feedFaulted < feedBefore - 0.02 || sgFaulted < 0.6 - 0.005, "the fault must limit feed (feed " + F(feedFaulted) + " vs " + F(feedBefore) + ", SG " + F(sgFaulted) + ")");
+            Need(!sim.Plant.Scrammed, "the plant must survive the unassisted interval");
             Need(Send(sim, PlantIntent.StartPumpAtDesk(B, Operator)), "starting standby pump B was refused");
             Need(Send(sim, PlantIntent.StopPumpAtDesk(A, Operator)), "stopping faulted pump A was refused");
             Need(StateA(sim) == FeedPumpState.Stopped, "pump A must be Stopped");

@@ -123,6 +123,8 @@ namespace ReactorSim
         /// <summary>Alarm acknowledge count and pump repair count when the pump mission was started; its steps compare against them.</summary>
         public int PumpMissionAckSeqStart { get; private set; }
         public int PumpMissionRepairCountStart { get; private set; }
+        /// <summary>True when an alarm acknowledge was applied while the pump A high-vibration alarm was lit; clears when the alarm clears.</summary>
+        public bool PumpAAlarmAcked { get; private set; }
         public AssistantEngine Assistant = new AssistantEngine();
 
         // U15: grid dispatcher and plant-manager messages. Stepped from Simulation.Tick; the host loads the
@@ -290,6 +292,7 @@ namespace ReactorSim
 
                 case IntentKind.AcknowledgeAlarms:
                     AlarmAckSeq++;
+                    if (Pumps.IsHighVibration(FeedPumps.FaultablePumpIndex)) PumpAAlarmAcked = true;
                     return true;
 
                 case IntentKind.InjectPumpFault:
@@ -328,7 +331,13 @@ namespace ReactorSim
             Assistant.SelectMission(index, this);
             if (Assistant.ActiveMissionIndex != AssistantEngine.PumpMissionIndex) return;
             PumpMissionAckSeqStart = AlarmAckSeq;
-            PumpMissionRepairCountStart = Pumps.RepairCount;
+            // A repair already finished (pump A repaired, testing, test passed or available) is in RepairCount but belongs to
+            // this mission, so step 9 compares against one less.
+            var stateA = Pumps.StateOf(FeedPumps.FaultablePumpIndex);
+            bool repairDone = stateA == FeedPumpState.Repaired || stateA == FeedPumpState.Testing
+                              || stateA == FeedPumpState.TestPassed || stateA == FeedPumpState.Available;
+            PumpMissionRepairCountStart = Math.Max(0, Pumps.RepairCount - (repairDone ? 1 : 0));
+            PumpAAlarmAcked = false;
             // A fault or maintenance already in progress is adopted; InjectPumpFault refuses anything but a healthy running pump A.
             InjectPumpFault(FeedPumps.EquipmentIds[FeedPumps.FaultablePumpIndex], FeedPumps.MildFaultSeverity);
         }
@@ -371,6 +380,7 @@ namespace ReactorSim
         private void StepFeedPumps(double dt)
         {
             Pumps.Step(dt);
+            if (!Pumps.IsHighVibration(FeedPumps.FaultablePumpIndex)) PumpAAlarmAcked = false;
             bool aHealthyRunning = Pumps.IsHealthyRunning(FeedPumps.FaultablePumpIndex);
             if (FaultSchedule.Advance(dt, aHealthyRunning, Thermal.FeedwaterDeliveredFrac, Pumps.RepairCount))
                 InjectPumpFault(FeedPumps.EquipmentIds[FeedPumps.FaultablePumpIndex], FaultSchedule.FaultSeverity);
@@ -539,6 +549,7 @@ namespace ReactorSim
                 AlarmAckSeq = AlarmAckSeq,
                 PumpMissionAckSeqStart = PumpMissionAckSeqStart,
                 PumpMissionRepairCountStart = PumpMissionRepairCountStart,
+                PumpAAlarmAcked = PumpAAlarmAcked,
                 AssistTier = (int)Assistant.Tier,
                 ActiveMissionIndex = Assistant.ActiveMissionIndex,
 
@@ -637,6 +648,7 @@ namespace ReactorSim
             AlarmAckSeq = Math.Max(0, s.AlarmAckSeq);
             PumpMissionAckSeqStart = Math.Max(0, s.PumpMissionAckSeqStart);
             PumpMissionRepairCountStart = Math.Max(0, s.PumpMissionRepairCountStart);
+            PumpAAlarmAcked = s.PumpAAlarmAcked;
             if (s.AssistTier >= 0 && s.AssistTier <= 3)
                 Assistant.Tier = (AssistTier)s.AssistTier;
             Assistant.SelectMission(s.ActiveMissionIndex, this);
@@ -753,6 +765,7 @@ namespace ReactorSim
             Maintenance.Reset();
             PumpMissionAckSeqStart = AlarmAckSeq;
             PumpMissionRepairCountStart = 0;
+            PumpAAlarmAcked = false;
             FaultSchedule.ResetProgress();
             SyncFeedCeiling();
 
