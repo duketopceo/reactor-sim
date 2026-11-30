@@ -19,12 +19,11 @@ namespace ReactorSim.Core.Tests
 
         // Kinds no pivot should ever carry (dev/preset plumbing and Chaos fault injection, not player controls).
         // The pump field kinds are driven by the pump station prompt, not by a desk control. PumpStartDesk and PumpStopDesk
-        // are excluded only until U3 adds real desk rows for them; U3 removes those two entries.
+        // have real desk rows (feed_pump_a_start and friends), so they are not excluded.
         private static readonly string[] ExcludedKinds =
         {
             "LoadPreset", "SetTimeScaleDev", "InjectPumpFault",
-            "PumpInspect", "PumpLockout", "PumpRepairProgress", "PumpTest", "PumpRemoveLockout",
-            "PumpStartDesk", "PumpStopDesk"
+            "PumpInspect", "PumpLockout", "PumpRepairProgress", "PumpTest", "PumpRemoveLockout"
         };
 
         private sealed class Row
@@ -196,6 +195,10 @@ namespace ReactorSim.Core.Tests
             { "clock_fast_btn", "no inventory indicator shows the time scale" },
             { "assist_tier_ctl", "effect is text on the CRT_AssistantTerminal page, no pivot" },
             { "mission_select_ctl", "effect is text on the CRT_AssistantTerminal page, no pivot" },
+            { "feed_pump_a_start", "the pump state shows on the wall readout and the desk note text, there is no pivot to move" },
+            { "feed_pump_a_stop", "the pump state shows on the wall readout and the desk note text, there is no pivot to move" },
+            { "feed_pump_b_start", "the pump state shows on the wall readout and the desk note text, there is no pivot to move" },
+            { "feed_pump_b_stop", "the pump state shows on the wall readout and the desk note text, there is no pivot to move" },
         };
 
         [Fact]

@@ -469,6 +469,77 @@ namespace ReactorSim.Core.Tests
             Assert.Equal(IntentKind.ResetBopTrips, ControlIntentFactory.BuildButton(Ok("INT_BTN_ResetBopTrips_BOP_1"), false, 1.0, "t").Kind);
         }
 
+        // U3: desk pump buttons are one-way pivots whose target is the equipment ID (underscores in the ID stay in the target).
+        [Theory]
+        [InlineData("INT_BTN_PumpStartDesk_equip.feed_pump_a_1", IntentKind.PumpStartDesk, "equip.feed_pump_a")]
+        [InlineData("INT_BTN_PumpStartDesk_equip.feed_pump_b_1", IntentKind.PumpStartDesk, "equip.feed_pump_b")]
+        [InlineData("INT_BTN_PumpStopDesk_equip.feed_pump_a_1", IntentKind.PumpStopDesk, "equip.feed_pump_a")]
+        [InlineData("INT_BTN_PumpStopDesk_equip.feed_pump_b_1", IntentKind.PumpStopDesk, "equip.feed_pump_b")]
+        public void PumpButtons_MapToDeskIntentsWithTheRightTarget(string pivot, IntentKind kind, string target)
+        {
+            var spec = Ok(pivot);
+            Assert.True(ControlIntentFactory.IsSupported(spec));
+            var intent = ControlIntentFactory.BuildButton(spec, false, 1.0, "desk");
+            Assert.Equal(kind, intent.Kind);
+            Assert.Equal(target, intent.Target);
+            Assert.Equal("desk", intent.Issuer);
+            // The same intent whatever the current state: the button does not toggle.
+            var again = ControlIntentFactory.BuildButton(spec, true, 1.0, "desk");
+            Assert.Equal(kind, again.Kind);
+            Assert.Equal(target, again.Target);
+        }
+
+        [Theory]
+        [InlineData("INT_BTN_PumpStartDesk_equip.feed_pump_z_1")]
+        [InlineData("INT_BTN_PumpStopDesk_equip.nothing_1")]
+        [InlineData("INT_BTN_PumpStartDesk_1")]
+        public void PumpButtons_WithAnUnknownTarget_AreNotSupported(string pivot)
+        {
+            var spec = Ok(pivot);
+            Assert.False(ControlIntentFactory.IsSupported(spec));
+            Assert.Null(ControlIntentFactory.BuildButton(spec, false, 1.0, "desk"));
+        }
+
+        [Fact]
+        public void PumpButtons_ReadTheTargetedPumpsRunStateFromTheSnapshot()
+        {
+            var a = Ok("INT_BTN_PumpStopDesk_equip.feed_pump_a_1");
+            var b = Ok("INT_BTN_PumpStartDesk_equip.feed_pump_b_1");
+            var s = new PlantSnapshot();   // A running, B standby
+            Assert.True(ControlValues.ButtonOn(a, s)); Assert.Equal(1.0, ControlValues.Current(a, s));
+            Assert.False(ControlValues.ButtonOn(b, s)); Assert.Equal(0.0, ControlValues.Current(b, s));
+            s.PumpState[0] = (double)(int)FeedPumpState.Faulted;
+            s.PumpState[1] = (double)(int)FeedPumpState.Running;
+            Assert.True(ControlValues.ButtonOn(a, s)); Assert.True(ControlValues.ButtonOn(b, s));
+            s.PumpState[0] = (double)(int)FeedPumpState.LockedOut;
+            Assert.False(ControlValues.ButtonOn(a, s));
+            Assert.False(ControlValues.ButtonOn(a, null));
+            s.PumpState = null;
+            Assert.False(ControlValues.ButtonOn(a, s));
+        }
+
+        [Fact]
+        public void PumpButtons_SubmittedToARealSim_StartAndStopThePumps_AndLockoutRefusesStart()
+        {
+            var sim = new Simulation();
+            sim.LoadScenarioPreset("full-power");
+            var startB = Ok("INT_BTN_PumpStartDesk_equip.feed_pump_b_1");
+            var stopA = Ok("INT_BTN_PumpStopDesk_equip.feed_pump_a_1");
+            var startA = Ok("INT_BTN_PumpStartDesk_equip.feed_pump_a_1");
+            sim.EnqueueIntent(ControlIntentFactory.BuildButton(startB, false, 1.0, "desk")); sim.Tick();
+            Assert.True(sim.Plant.Pumps.IsRunning(1));
+            sim.EnqueueIntent(ControlIntentFactory.BuildButton(stopA, true, 1.0, "desk")); sim.Tick();
+            Assert.False(sim.Plant.Pumps.IsRunning(0));
+            sim.EnqueueIntent(PlantIntent.InspectPump("equip.feed_pump_a", "field")); sim.Tick();
+            sim.EnqueueIntent(PlantIntent.LockoutPump("equip.feed_pump_a", "field")); sim.Tick();
+            Assert.Equal(FeedPumpState.LockedOut, sim.Plant.Pumps.StateOf(0));
+            // AE2: START at the desk is refused and logged as rejected; the pump stays stopped.
+            sim.EnqueueIntent(ControlIntentFactory.BuildButton(startA, false, 1.0, "desk")); sim.Tick();
+            var log = sim.GetIntentLogSnapshot();
+            Assert.True(log[log.Count - 1].Rejected);
+            Assert.False(sim.Plant.Pumps.IsRunning(0));
+        }
+
         [Fact]
         public void NewKinds_AreSupportedAndHaveDefaultTargets()
         {

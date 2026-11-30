@@ -492,6 +492,27 @@ namespace ReactorSim
                 });
             }
 
+            // Feed pump A bearing fault: high vibration (or the vibration trip) on the faultable pump.
+            int pumpA = FeedPumps.FaultablePumpIndex;
+            if (p.Pumps.IsHighVibration(pumpA))
+            {
+                bool pumpTripped = p.Pumps.IsTripped(pumpA);
+                double vib = p.Pumps.VibrationMmS(pumpA);
+                ActiveAlarms.Add(new PlantAlarm
+                {
+                    Code = "FEED_PUMP_A_VIBRATION",
+                    Severity = pumpTripped ? AlarmSeverity.Critical : AlarmSeverity.Warning,
+                    Title = pumpTripped ? "FEED PUMP A TRIPPED ON HIGH VIBRATION" : "FEED PUMP A HIGH VIBRATION",
+                    Cause = string.Format(CultureInfo.InvariantCulture,
+                        "Feed pump A has a bearing fault; capacity has fallen to {0:P0} of rated and feedwater supply no longer covers demand.",
+                        p.Pumps.Condition(pumpA)),
+                    CurrentVsLimit = string.Format(CultureInfo.InvariantCulture, "{0:F1} mm/s / {1:F1} mm/s alarm ({2:F1} mm/s trip)",
+                        vib, FeedPumps.HighVibrationAlarmMmS, FeedPumps.HighVibrationTripMmS),
+                    Trend = p.Pumps.IsRunning(pumpA) ? "Rising" : "Pump stopped",
+                    NextAction = "Start standby feed pump B, stop pump A, then repair it in the turbine hall."
+                });
+            }
+
             // 2. Advance Mission Steps
             var mission = CurrentMission;
             if (mission != null && !mission.Completed)

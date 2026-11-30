@@ -112,7 +112,28 @@ namespace ReactorSim.Instruments
             L("CRITICAL", LampStyle.AmberSteady, s => s.IsCritical),
             L("GEN_BREAKER_CLOSED", LampStyle.RedSteady, s => s.GeneratorSynced),
             L("GEN_BREAKER_OPEN", LampStyle.GreenSteady, s => !s.GeneratorSynced),
+            // Feed pump A fault loop: the vibration alarm holds while the condition holds (acknowledging only stops the flash);
+            // the lockout lamp is a status lamp for the tagged-out states and never flashes.
+            L("FW_PUMP_A_VIB", LampStyle.AmberSteady, s => PumpAHighVibration(s)),
+            L("FW_PUMP_A_LOCKOUT", LampStyle.RedSteady, s => PumpALockedOut(s)),
         };
+
+        private static bool PumpAHighVibration(PlantSnapshot s)
+        {
+            int a = FeedPumps.FaultablePumpIndex;
+            if (s.PumpTripped != null && a < s.PumpTripped.Length && s.PumpTripped[a] > 0.5) return true;
+            if (s.PumpVibrationMmS == null || a >= s.PumpVibrationMmS.Length || s.PumpState == null || a >= s.PumpState.Length) return false;
+            var state = (FeedPumpState)(int)Math.Round(s.PumpState[a]);
+            bool running = state == FeedPumpState.Running || state == FeedPumpState.Faulted;
+            return running && s.PumpVibrationMmS[a] >= FeedPumps.HighVibrationAlarmMmS;
+        }
+
+        private static bool PumpALockedOut(PlantSnapshot s)
+        {
+            int a = FeedPumps.FaultablePumpIndex;
+            if (s.PumpState == null || a >= s.PumpState.Length) return false;
+            return PumpMaintenance.IsLockedOutState((FeedPumpState)(int)Math.Round(s.PumpState[a]));
+        }
 
         private static readonly Dictionary<string, Lamp> ByName = BuildIndex();
 

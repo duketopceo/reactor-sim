@@ -144,7 +144,8 @@ public static class PlantWallMapModel
             case "FeedPump":
                 return "DELIVERED " + Reading(s.FeedwaterDeliveredFrac * 100, "% rated") +
                     "\nPUMP " + Reading(s.FeedwaterFlowFrac * 100, "% command") +
-                    "  SUPPLY " + Reading(s.FeedwaterAvailabilityFrac * 100, "%");
+                    "  SUPPLY " + Reading(s.FeedwaterAvailabilityFrac * 100, "%") +
+                    "\n" + PumpReadout(s);
             case "Chemistry":
                 return "BORON " + Reading(s.BoronPpm, "ppm", 0) + "  PH " + Reading(s.Ph, "", 2) +
                     "\nCHEMISTRY FLOW N/M";
@@ -226,12 +227,63 @@ public static class PlantWallMapModel
                 return LampPredicates.Evaluate("COOLING_LOSS", s, c) ? Status.Warning : Status.Normal;
             case "FeedPump":
                 if (!Finite(s.FeedwaterFlowFrac) || !Finite(s.Power)) return Status.Unavailable;
-                return LampPredicates.Evaluate("FEED_FAIL", s, c) ? Status.Warning : s.FeedwaterFlowFrac <= 0 ? Status.Offline : Status.Normal;
+                return LampPredicates.Evaluate("FEED_FAIL", s, c) || LampPredicates.Evaluate("FW_PUMP_A_VIB", s, c) ? Status.Warning : s.FeedwaterFlowFrac <= 0 ? Status.Offline : Status.Normal;
             case "Chemistry":
                 if (!Finite(s.BoronPpm) || !Finite(s.Ph)) return Status.Unavailable;
                 return LampPredicates.Evaluate("BORON_LOW", s, c) || LampPredicates.Evaluate("PH_DRIFT", s, c) ? Status.Warning : Status.Normal;
             default: return Status.Unavailable;
         }
+    }
+
+    // One short entry per feed pump: run state and delivered capacity as a share of full-power feed. A pump whose state or
+    // capacity the snapshot cannot supply reads N/M (bare, no unit).
+    public static string PumpReadout(PlantSnapshot s)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < FeedPumps.Count; i++)
+        {
+            if (i > 0) sb.Append("  ");
+            sb.Append("FW ").Append((char)('A' + i)).Append(' ').Append(PumpStateText(s, i)).Append(' ')
+                .Append(Reading(PumpCapacityPct(s, i), "%", 0));
+        }
+        return sb.ToString();
+    }
+
+    private static double PumpStateValue(PlantSnapshot s, int i)
+    {
+        if (s == null || s.PumpState == null || i < 0 || i >= s.PumpState.Length || !Finite(s.PumpState[i])) return double.NaN;
+        return s.PumpState[i];
+    }
+
+    private static string PumpStateText(PlantSnapshot s, int i)
+    {
+        double raw = PumpStateValue(s, i);
+        if (double.IsNaN(raw)) return "N/M";
+        bool tripped = s.PumpTripped != null && i < s.PumpTripped.Length && s.PumpTripped[i] > 0.5;
+        switch ((FeedPumpState)(int)Math.Round(raw))
+        {
+            case FeedPumpState.Running: return "RUN";
+            case FeedPumpState.Faulted: return "FAULT";
+            case FeedPumpState.Stopped: return tripped ? "TRIP" : "STOP";
+            case FeedPumpState.Inspected: return tripped ? "TRIP" : "INSP";
+            case FeedPumpState.LockedOut: return "LOCKED";
+            case FeedPumpState.Repaired: return "REPAIRED";
+            case FeedPumpState.Testing: return "TEST";
+            case FeedPumpState.TestPassed: return "TESTED";
+            case FeedPumpState.Available: return "AVAIL";
+            case FeedPumpState.Standby: return "STBY";
+            default: return "N/M";
+        }
+    }
+
+    private static double PumpCapacityPct(PlantSnapshot s, int i)
+    {
+        double raw = PumpStateValue(s, i);
+        if (double.IsNaN(raw)) return double.NaN;
+        var state = (FeedPumpState)(int)Math.Round(raw);
+        if (state != FeedPumpState.Running && state != FeedPumpState.Faulted) return 0.0;
+        if (s.PumpCondition == null || i >= s.PumpCondition.Length || !Finite(s.PumpCondition[i])) return double.NaN;
+        return FeedPumps.RatedCapacityFrac * s.PumpCondition[i] * 100.0;
     }
 
     private static string RodPct(string bank, PlantSnapshot s)

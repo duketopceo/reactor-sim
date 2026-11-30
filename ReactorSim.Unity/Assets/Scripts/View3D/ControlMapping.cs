@@ -84,6 +84,11 @@ namespace ReactorSim.Controls
                 case IntentKind.AcknowledgeAlarms: return PlantIntent.AcknowledgeAlarms(issuer);
                 case IntentKind.TurbineAutoLoad: return PlantIntent.SetTurbineAutoLoad(!currentOn, issuer);
                 case IntentKind.GeneratorBreaker: return PlantIntent.SetGeneratorBreaker(!currentOn, issuer);
+                // Desk pump buttons are one-way: START and STOP are separate pivots whose target is the pump's equipment ID.
+                case IntentKind.PumpStartDesk:
+                    return FeedPumps.IndexOf(spec.Target) >= 0 ? PlantIntent.StartPumpAtDesk(spec.Target, issuer) : null;
+                case IntentKind.PumpStopDesk:
+                    return FeedPumps.IndexOf(spec.Target) >= 0 ? PlantIntent.StopPumpAtDesk(spec.Target, issuer) : null;
                 default: return null;
             }
         }
@@ -152,6 +157,8 @@ namespace ReactorSim.Controls
                 case IntentKind.CoolingWater: return s.CoolingWaterFrac;
                 case IntentKind.TurbineAutoLoad: return s.BopAutoLoad ? 1.0 : 0.0;
                 case IntentKind.GeneratorBreaker: return s.GeneratorSynced ? 1.0 : 0.0;
+                case IntentKind.PumpStartDesk:
+                case IntentKind.PumpStopDesk: return PumpRunning(spec, s) ? 1.0 : 0.0;
                 case IntentKind.AssistTier: return s.AssistTier;
                 case IntentKind.SelectMission: return s.ActiveMissionIndex;
                 case IntentKind.OperatingMode: return ModeIndex(s.Mode);
@@ -187,8 +194,21 @@ namespace ReactorSim.Controls
                 case IntentKind.ReliefValve: return s.ReliefManualOpen; // manual demand, not the effective state, so the toggle can hold open while auto relief is lifting
                 case IntentKind.TurbineAutoLoad: return s.BopAutoLoad;
                 case IntentKind.GeneratorBreaker: return s.GeneratorSynced;
+                case IntentKind.PumpStartDesk:
+                case IntentKind.PumpStopDesk: return PumpRunning(spec, s);
                 default: return false;
             }
+        }
+
+        // True while the pump the spec targets is running (running or running with a fault); false for an unknown pump.
+        public static bool PumpRunning(ControlSpec spec, PlantSnapshot s)
+        {
+            int i = FeedPumps.IndexOf(spec.Target);
+            if (s == null || s.PumpState == null || i < 0 || i >= s.PumpState.Length) return false;
+            double v = s.PumpState[i];
+            if (double.IsNaN(v)) return false;
+            var state = (FeedPumpState)(int)Math.Round(v);
+            return state == FeedPumpState.Running || state == FeedPumpState.Faulted;
         }
     }
 }
