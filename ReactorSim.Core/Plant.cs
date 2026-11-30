@@ -339,9 +339,13 @@ namespace ReactorSim
             SelectMissionFromPlayer(AssistantEngine.PumpMissionIndex);
         }
 
+        // Test-only: leaves the feed ceiling at its "no limit" default so tests can compare runs with and without it.
+        // Never set in production, never serialized, off by default.
+        internal bool DisableFeedCeilingForTests;
+
         internal void SyncFeedCeiling()
         {
-            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
+            Thermal.FeedPumpCapacityFrac = DisableFeedCeilingForTests ? double.PositiveInfinity : Pumps.TotalRunningCapacityFrac;
         }
 
         // Chaos fault injection: only a healthy, running pump A takes a fault; anything else changes nothing.

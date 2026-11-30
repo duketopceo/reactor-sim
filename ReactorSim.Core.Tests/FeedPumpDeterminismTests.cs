@@ -5,8 +5,8 @@ using Xunit;
 
 namespace ReactorSim.Tests
 {
-    // Pins the plant results with no pump fault so the feed capacity ceiling stays neutral (plan R-neutral, KTD1).
-    // The expected values were recorded from the code before the feed pump model existed.
+    // Proves the feed capacity ceiling is neutral with no pump fault (plan R-neutral, KTD1) by comparing runs in one
+    // process with and without the ceiling. No pinned hashes: Math results differ in the last bits across platforms.
     public class FeedPumpDeterminismTests
     {
         private const int Ticks30Min = 360; // 5 s ticks
@@ -66,30 +66,58 @@ namespace ReactorSim.Tests
             return sim;
         }
 
-        [Theory]
-        [InlineData("cold-shutdown", "cold-shutdown=AA008CB02A11BB84")]
-        [InlineData("hot-standby", "hot-standby=6A63AFF963063857")]
-        [InlineData("full-power", "full-power=6B7168AF340A58BE")]
-        [InlineData("xenon-pit", "xenon-pit=A68F2AF07EDE9C5C")]
-        public void NoFaultPreset_IsUnchangedOver30Minutes(string preset, string expected)
+        private static Simulation Uncapped(Simulation sim)
         {
-            string fp = Fingerprint(Preset(preset), Ticks30Min, out _);
-            Assert.Equal(expected, preset + "=" + fp);
+            sim.Plant.DisableFeedCeilingForTests = true;
+            sim.Plant.SyncFeedCeiling();
+            return sim;
+        }
+
+        private static void AssertCeilingNeutral(Func<Simulation> make, double minPeak = 0.0)
+        {
+            string capped = Fingerprint(make(), Ticks30Min, out double cappedMax);
+            string free = Fingerprint(Uncapped(make()), Ticks30Min, out double freeMax);
+            Assert.Equal(free, capped);
+            Assert.Equal(freeMax, cappedMax);
+            Assert.True(cappedMax >= minPeak, "peak feed " + cappedMax + " below " + minPeak);
+        }
+
+        [Theory]
+        [InlineData("cold-shutdown")]
+        [InlineData("hot-standby")]
+        [InlineData("full-power")]
+        [InlineData("xenon-pit")]
+        public void NoFaultPreset_IsUnchangedOver30Minutes(string preset)
+        {
+            AssertCeilingNeutral(() => Preset(preset));
         }
 
         [Fact]
         public void NoFaultStartup_IsUnchangedOver30Minutes()
         {
-            Assert.Equal("61BD3AAA25C6B15B", Fingerprint(Startup(), Ticks30Min, out _));
+            AssertCeilingNeutral(Startup);
         }
 
-        // Feeds above full-power demand (peak 1.05 sampled), so it proves the pumps carry headroom over a 1.0x ceiling.
+        // Feeds above full-power demand (peak ~1.05 sampled), so it proves the pumps carry headroom over a 1.0x ceiling.
         [Fact]
         public void NoFaultHighDemand_IsUnchangedOver30Minutes()
         {
-            double max;
-            string fp = Fingerprint(HighDemand(), Ticks30Min, out max);
-            Assert.Equal("D58902E67AF6450E|max=1.0491397258130712", fp + "|max=" + max.ToString("G17", CultureInfo.InvariantCulture));
+            AssertCeilingNeutral(HighDemand, 1.02);
+        }
+
+        // Guards the comparison itself: with a severe pump fault the ceiling must change the run.
+        [Fact]
+        public void FaultedHighDemand_DiffersWhenCeilingIsApplied()
+        {
+            Func<Simulation> make = () =>
+            {
+                var sim = HighDemand();
+                sim.EnqueueIntent(PlantIntent.InjectPumpFault("equip.feed_pump_a", 1.0));
+                return sim;
+            };
+            string capped = Fingerprint(make(), Ticks30Min, out _);
+            string free = Fingerprint(Uncapped(make()), Ticks30Min, out _);
+            Assert.NotEqual(free, capped);
         }
     }
 }
