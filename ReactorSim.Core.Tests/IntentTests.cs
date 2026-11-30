@@ -202,7 +202,7 @@ namespace ReactorSim.Tests
         [Fact]
         public void ExistingKinds_KeepTheirOrdinals_NewKindsAreAppended_AndAcknowledgeAlarmsSerializesByName()
         {
-            // Kinds serialize by name but are also pinned by ordinal: new kinds go after InjectPumpFault, never before an old one.
+            // Kinds serialize by name but are also pinned by ordinal: new kinds go after PumpRemoveLockout, never before an old one.
             Assert.Equal(0, (int)IntentKind.RodBankTarget);
             Assert.Equal(18, (int)IntentKind.LoadPreset);
             Assert.Equal(25, (int)IntentKind.ResetBopTrips);
@@ -210,7 +210,8 @@ namespace ReactorSim.Tests
             Assert.Equal(31, (int)IntentKind.AcknowledgeAlarms);
             Assert.Equal(32, (int)IntentKind.InjectPumpFault);
             var kinds = (IntentKind[])Enum.GetValues(typeof(IntentKind));
-            Assert.Equal(IntentKind.InjectPumpFault, kinds[kinds.Length - 1]);
+            Assert.Equal(33, (int)IntentKind.PumpStartDesk);
+            Assert.Equal(IntentKind.PumpRemoveLockout, kinds[kinds.Length - 1]);
             Assert.Contains("\"kind\":\"AcknowledgeAlarms\"", PlantIntent.AcknowledgeAlarms("x").ToJson());
             var back = PlantIntent.FromJson(PlantIntent.AcknowledgeAlarms("x").ToJson());
             Assert.Equal(IntentKind.AcknowledgeAlarms, back.Kind);

@@ -111,6 +111,14 @@ namespace ReactorSim
         public double[] PumpFaultSeverity = new double[] { 1.0, 1.0, 1.0 };
         public int PumpRepairCount;
         // Free-play fault schedule (appended; default off).
+        // Pump A maintenance (U2): who tagged it out, who holds the repair, repair progress 0..1, idle sim seconds since the
+        // holder's last progress intent, and the elapsed sim seconds of the local test. Absent in older snapshots: no lockout, no holder.
+        public string PumpLockoutHolder = "";
+        public string PumpRepairHolder = "";
+        public double PumpRepairProgress;
+        public double PumpRepairIdleSeconds;
+        public double PumpTestElapsedSeconds;
+
         public bool FaultScheduleEnabled;
         public int FaultScheduleSeed = 1;
         public double FaultScheduleArmedSeconds;
@@ -180,6 +188,10 @@ namespace ReactorSim
             sb.Append(",\"pumpFaultSeverity\":"); AppendArray(sb, PumpFaultSeverity);
             sb.AppendFormat(ic, ",\"pumpRepairCount\":{0},\"faultScheduleEnabled\":{1},\"faultScheduleSeed\":{2},\"faultScheduleArmedSeconds\":{3:G17}",
                 PumpRepairCount, FaultScheduleEnabled ? "true" : "false", FaultScheduleSeed, FaultScheduleArmedSeconds);
+            sb.Append(",\"pumpLockoutHolder\":\"").Append(PlantIntent.EscapeJson(PumpLockoutHolder)).Append("\"");
+            sb.Append(",\"pumpRepairHolder\":\"").Append(PlantIntent.EscapeJson(PumpRepairHolder)).Append("\"");
+            sb.AppendFormat(ic, ",\"pumpRepairProgress\":{0:G17},\"pumpRepairIdleSeconds\":{1:G17},\"pumpTestElapsedSeconds\":{2:G17}",
+                PumpRepairProgress, PumpRepairIdleSeconds, PumpTestElapsedSeconds);
             sb.Append("}");
             return sb.ToString();
         }
@@ -295,6 +307,11 @@ namespace ReactorSim
             s.FaultScheduleEnabled = PlantIntent.ExtractJsonBool(json, "faultScheduleEnabled", false);
             s.FaultScheduleSeed = (int)PlantIntent.ExtractJsonDouble(json, "faultScheduleSeed", 1);
             s.FaultScheduleArmedSeconds = PlantIntent.ExtractJsonDouble(json, "faultScheduleArmedSeconds", 0.0);
+            s.PumpLockoutHolder = PlantIntent.ExtractJsonString(json, "pumpLockoutHolder") ?? "";
+            s.PumpRepairHolder = PlantIntent.ExtractJsonString(json, "pumpRepairHolder") ?? "";
+            s.PumpRepairProgress = PlantIntent.ExtractJsonDouble(json, "pumpRepairProgress", 0.0);
+            s.PumpRepairIdleSeconds = PlantIntent.ExtractJsonDouble(json, "pumpRepairIdleSeconds", 0.0);
+            s.PumpTestElapsedSeconds = PlantIntent.ExtractJsonDouble(json, "pumpTestElapsedSeconds", 0.0);
 
             return s;
         }

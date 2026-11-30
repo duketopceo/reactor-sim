@@ -18,7 +18,14 @@ namespace ReactorSim.Core.Tests
         private static readonly string[] Levels = { "area", "system", "subsystem", "function", "device" };
 
         // Kinds no pivot should ever carry (dev/preset plumbing and Chaos fault injection, not player controls).
-        private static readonly string[] ExcludedKinds = { "LoadPreset", "SetTimeScaleDev", "InjectPumpFault" };
+        // The pump field kinds are driven by the pump station prompt, not by a desk control. PumpStartDesk and PumpStopDesk
+        // are excluded only until U3 adds real desk rows for them; U3 removes those two entries.
+        private static readonly string[] ExcludedKinds =
+        {
+            "LoadPreset", "SetTimeScaleDev", "InjectPumpFault",
+            "PumpInspect", "PumpLockout", "PumpRepairProgress", "PumpTest", "PumpRemoveLockout",
+            "PumpStartDesk", "PumpStopDesk"
+        };
 
         private sealed class Row
         {

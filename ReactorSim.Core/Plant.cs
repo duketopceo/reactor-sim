@@ -113,6 +113,8 @@ namespace ReactorSim
         // Feed pumps A, B, C and the free-play fault schedule (U1). Delivered feed is capped by the running pumps' capacity.
         public FeedPumps Pumps = new FeedPumps();
         public FaultSchedule FaultSchedule = new FaultSchedule();
+        // Pump A maintenance: lockout, holder-owned repair, local test (U2).
+        public PumpMaintenance Maintenance = new PumpMaintenance();
         public ControlRodBank[] Banks;
         public OperatingMode Mode = OperatingMode.Shutdown;
         public bool Scrammed { get; private set; }
@@ -161,9 +163,13 @@ namespace ReactorSim
         public bool Apply(PlantIntent intent)
         {
             if (intent == null) return false;
-            RecentIntents.Add(intent);
-            if (RecentIntents.Count > 64)
-                RecentIntents.RemoveAt(0);
+            // Repair heartbeats arrive at 4 Hz while a key is held; they would flood the audit trail.
+            if (intent.Kind != IntentKind.PumpRepairProgress)
+            {
+                RecentIntents.Add(intent);
+                if (RecentIntents.Count > 64)
+                    RecentIntents.RemoveAt(0);
+            }
 
             switch (intent.Kind)
             {
@@ -286,6 +292,27 @@ namespace ReactorSim
                 case IntentKind.InjectPumpFault:
                     return InjectPumpFault(intent.Target, intent.Value);
 
+                case IntentKind.PumpStartDesk:
+                    return Maintenance.DeskStart(this, FeedPumps.IndexOf(intent.Target));
+
+                case IntentKind.PumpStopDesk:
+                    return Maintenance.DeskStop(this, FeedPumps.IndexOf(intent.Target));
+
+                case IntentKind.PumpInspect:
+                    return Maintenance.Inspect(this, FeedPumps.IndexOf(intent.Target));
+
+                case IntentKind.PumpLockout:
+                    return Maintenance.Lockout(this, FeedPumps.IndexOf(intent.Target), intent.Issuer);
+
+                case IntentKind.PumpRepairProgress:
+                    return Maintenance.Repair(this, FeedPumps.IndexOf(intent.Target), intent.Issuer);
+
+                case IntentKind.PumpTest:
+                    return Maintenance.StartTest(this, FeedPumps.IndexOf(intent.Target));
+
+                case IntentKind.PumpRemoveLockout:
+                    return Maintenance.RemoveLockout(this, FeedPumps.IndexOf(intent.Target));
+
                 default:
                     return false;
             }
@@ -405,6 +432,7 @@ namespace ReactorSim
             // dt == 0 is a documented no-op (verification EDGE-01).
             if (double.IsNaN(dt) || dt < 0.0 || dt > MaxStepSeconds)
                 throw new ArgumentOutOfRangeException(nameof(dt), dt, "Plant.Step dt must be finite, >= 0 and <= " + MaxStepSeconds + " s");
+            Maintenance.Step(this, dt);
             int sub = Math.Max(1, (int)Math.Ceiling(dt / 0.2));
             double h = dt / sub;
             for (int i = 0; i < sub; i++)
@@ -556,6 +584,7 @@ namespace ReactorSim
                 FaultScheduleArmedSeconds = FaultSchedule.ArmedSeconds
             };
             Pumps.Capture(s);
+            Maintenance.Capture(s);
 
             for (int i = 0; i < 4; i++)
             {
@@ -609,6 +638,7 @@ namespace ReactorSim
             Thermal.TurbineStopValveOpen = !Bop.Turbine.Tripped;
             Thermal.FeedwaterAvailabilityFrac = Bop.FeedAvailabilityFrac;
             Pumps.Restore(s);
+            Maintenance.Restore(s, Pumps.StateOf(FeedPumps.FaultablePumpIndex));
             FaultSchedule.Enabled = s.FaultScheduleEnabled;
             FaultSchedule.Seed = s.FaultScheduleSeed;
             FaultSchedule.ArmedSeconds = double.IsNaN(s.FaultScheduleArmedSeconds) || double.IsInfinity(s.FaultScheduleArmedSeconds) ? 0.0 : Math.Max(0.0, s.FaultScheduleArmedSeconds);
@@ -688,6 +718,7 @@ namespace ReactorSim
             Thermal.FeedwaterAvailabilityFrac = 1.0;
             Bop.SetRunning(key == "full-power" || key == "sustained" || key == "nominal");
             Pumps.Reset();
+            Maintenance.Reset();
             FaultSchedule.ResetProgress();
             Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
 

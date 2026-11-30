@@ -47,7 +47,15 @@ namespace ReactorSim
         // Operator quality of life (appended: kinds serialize by name)
         AcknowledgeAlarms,
         // Equipment faults (appended: kinds serialize by name)
-        InjectPumpFault
+        InjectPumpFault,
+        // Feed pump desk control and pump A field maintenance (appended: kinds serialize by name). Target is the equipment id.
+        PumpStartDesk,
+        PumpStopDesk,
+        PumpInspect,
+        PumpLockout,
+        PumpRepairProgress,
+        PumpTest,
+        PumpRemoveLockout
     }
 
     // KTD2: who may issue an intent. Player and Chaos run in the sandbox; Dev needs Simulation.DevMode.
@@ -117,6 +125,13 @@ namespace ReactorSim
                 case IntentKind.ResumeClock:
                 case IntentKind.SkipAhead:
                 case IntentKind.AcknowledgeAlarms:
+                case IntentKind.PumpStartDesk:
+                case IntentKind.PumpStopDesk:
+                case IntentKind.PumpInspect:
+                case IntentKind.PumpLockout:
+                case IntentKind.PumpRepairProgress:
+                case IntentKind.PumpTest:
+                case IntentKind.PumpRemoveLockout:
                     return IntentClass.Player;
                 case IntentKind.InjectPumpFault:
                     return IntentClass.Chaos;
@@ -245,6 +260,45 @@ namespace ReactorSim
         public static PlantIntent InjectPumpFault(string equipmentId, double severity = 1.0, string issuer = "local")
         {
             return new PlantIntent(IntentKind.InjectPumpFault, equipmentId, severity, issuer);
+        }
+
+        // Desk run control for feed pumps A, B and C. Refused (logged as rejected) while locked out, during the test,
+        // while faulted or tripped and unrepaired, or when the pump is already in the requested state.
+        public static PlantIntent StartPumpAtDesk(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpStartDesk, equipmentId, 1.0, issuer);
+        }
+
+        public static PlantIntent StopPumpAtDesk(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpStopDesk, equipmentId, 0.0, issuer);
+        }
+
+        // Field actions at the pump (equip.feed_pump_a only in this slice): stopped -> inspected -> locked out -> repaired -> test -> available.
+        public static PlantIntent InspectPump(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpInspect, equipmentId, 0.0, issuer);
+        }
+
+        public static PlantIntent LockoutPump(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpLockout, equipmentId, 0.0, issuer);
+        }
+
+        // One repair-hold heartbeat (submit at 4 Hz while the key is held); adds one fixed quantum, at most once per tick.
+        public static PlantIntent RepairPump(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpRepairProgress, equipmentId, 0.0, issuer);
+        }
+
+        public static PlantIntent TestPump(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpTest, equipmentId, 0.0, issuer);
+        }
+
+        public static PlantIntent RemovePumpLockout(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpRemoveLockout, equipmentId, 0.0, issuer);
         }
 
         // Clock intents. Player scale requests are clamped to the profile's player range; the Dev
