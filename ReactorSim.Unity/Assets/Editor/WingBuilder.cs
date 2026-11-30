@@ -122,6 +122,8 @@ public static class WingBuilder
             else Debug.LogError("[WingBuilder] " + pivot + " not found; the pump station will not move.");
         }
         roots[TurbineRoot].AddComponent<TurbineHallBinder>();
+        roots[TurbineRoot].AddComponent<PumpVisuals>();
+        roots[TurbineRoot].AddComponent<PumpStationInteraction>();
 
         var lift = roots[LiftRoot].AddComponent<LiftInteraction>();
         var carLight = ControlRoomSceneBuilder.FindDeep(roots[LiftRoot].transform, "Light_LiftCar");
