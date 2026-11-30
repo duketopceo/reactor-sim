@@ -120,6 +120,9 @@ namespace ReactorSim
         public bool Scrammed { get; private set; }
         /// <summary>Counts AcknowledgeAlarms intents. The alarm tracker (view side) acknowledges every alarm raised when it changes.</summary>
         public int AlarmAckSeq { get; private set; }
+        /// <summary>Alarm acknowledge count and pump repair count when the pump mission was started; its steps compare against them.</summary>
+        public int PumpMissionAckSeqStart { get; private set; }
+        public int PumpMissionRepairCountStart { get; private set; }
         public AssistantEngine Assistant = new AssistantEngine();
 
         // U15: grid dispatcher and plant-manager messages. Stepped from Simulation.Tick; the host loads the
@@ -251,7 +254,7 @@ namespace ReactorSim
                     return true;
 
                 case IntentKind.SelectMission:
-                    Assistant.SelectMission((int)Math.Round(intent.Value), this);
+                    SelectMissionFromPlayer((int)Math.Round(intent.Value));
                     return true;
 
                 case IntentKind.LoadPreset:
@@ -316,6 +319,24 @@ namespace ReactorSim
                 default:
                     return false;
             }
+        }
+
+        // The player picked a mission. Only this path (and StartPumpMission) may start the pump mission's fault; the
+        // plain AssistantEngine.SelectMission also runs on restore and preset loads and must never inject (KTD9).
+        private void SelectMissionFromPlayer(int index)
+        {
+            Assistant.SelectMission(index, this);
+            if (Assistant.ActiveMissionIndex != AssistantEngine.PumpMissionIndex) return;
+            PumpMissionAckSeqStart = AlarmAckSeq;
+            PumpMissionRepairCountStart = Pumps.RepairCount;
+            // A fault or maintenance already in progress is adopted; InjectPumpFault refuses anything but a healthy running pump A.
+            InjectPumpFault(FeedPumps.EquipmentIds[FeedPumps.FaultablePumpIndex], FeedPumps.MildFaultSeverity);
+        }
+
+        /// <summary>Guided start: selects the pump mission as the player and injects its mild fault once (adopts an existing fault).</summary>
+        public void StartPumpMission()
+        {
+            SelectMissionFromPlayer(AssistantEngine.PumpMissionIndex);
         }
 
         // Chaos fault injection: only a healthy, running pump A takes a fault; anything else changes nothing.
@@ -509,6 +530,8 @@ namespace ReactorSim
                 Mode = Mode.ToString(),
                 Scrammed = Scrammed,
                 AlarmAckSeq = AlarmAckSeq,
+                PumpMissionAckSeqStart = PumpMissionAckSeqStart,
+                PumpMissionRepairCountStart = PumpMissionRepairCountStart,
                 AssistTier = (int)Assistant.Tier,
                 ActiveMissionIndex = Assistant.ActiveMissionIndex,
 
@@ -605,6 +628,8 @@ namespace ReactorSim
                 Mode = parsedMode;
             Scrammed = s.Scrammed;
             AlarmAckSeq = Math.Max(0, s.AlarmAckSeq);
+            PumpMissionAckSeqStart = Math.Max(0, s.PumpMissionAckSeqStart);
+            PumpMissionRepairCountStart = Math.Max(0, s.PumpMissionRepairCountStart);
             if (s.AssistTier >= 0 && s.AssistTier <= 3)
                 Assistant.Tier = (AssistTier)s.AssistTier;
             Assistant.SelectMission(s.ActiveMissionIndex, this);
@@ -719,6 +744,8 @@ namespace ReactorSim
             Bop.SetRunning(key == "full-power" || key == "sustained" || key == "nominal");
             Pumps.Reset();
             Maintenance.Reset();
+            PumpMissionAckSeqStart = AlarmAckSeq;
+            PumpMissionRepairCountStart = 0;
             FaultSchedule.ResetProgress();
             Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
 

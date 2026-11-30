@@ -100,6 +100,9 @@ namespace ReactorSim
 
         // Operator alarms (appended)
         public int AlarmAckSeq;
+        // Pump mission start facts (appended): the alarm acknowledge and repair counts when the mission was started.
+        public int PumpMissionAckSeqStart;
+        public int PumpMissionRepairCountStart;
 
         // Feed pumps A, B, C in fixed order (appended; defaults = the default lineup: A and C running, B on standby).
         // PumpState holds FeedPumpState values as numbers; a value outside the enum restores as stopped and faulted.
@@ -180,6 +183,7 @@ namespace ReactorSim
                 CondenserPressureBar, HotwellInventoryFrac, BopTripMask, BopOutOfSyncSeconds);
             sb.Append("\"bopTripMeasured\":"); AppendArray(sb, BopTripMeasured);
             sb.AppendFormat(ic, ",\"alarmAckSeq\":{0}", AlarmAckSeq);
+            sb.AppendFormat(ic, ",\"pumpMissionAckSeqStart\":{0},\"pumpMissionRepairCountStart\":{1}", PumpMissionAckSeqStart, PumpMissionRepairCountStart);
             sb.Append(",\"pumpState\":"); AppendArray(sb, PumpState);
             sb.Append(",\"pumpVibrationMmS\":"); AppendArray(sb, PumpVibrationMmS);
             sb.Append(",\"pumpCondition\":"); AppendArray(sb, PumpCondition);
@@ -295,6 +299,8 @@ namespace ReactorSim
             s.BopTripMeasured = PlantIntent.ExtractJsonDoubleArray(json, "bopTripMeasured") ?? new double[5];
             s.BopOutOfSyncSeconds = PlantIntent.ExtractJsonDouble(json, "bopOutOfSyncSeconds", 0.0);
             s.AlarmAckSeq = (int)PlantIntent.ExtractJsonDouble(json, "alarmAckSeq", 0);
+            s.PumpMissionAckSeqStart = (int)PlantIntent.ExtractJsonDouble(json, "pumpMissionAckSeqStart", 0);
+            s.PumpMissionRepairCountStart = (int)PlantIntent.ExtractJsonDouble(json, "pumpMissionRepairCountStart", 0);
 
             // Absent keys keep the field initializers: the default pump lineup, healthy.
             s.PumpState = PlantIntent.ExtractJsonDoubleArray(json, "pumpState") ?? s.PumpState;

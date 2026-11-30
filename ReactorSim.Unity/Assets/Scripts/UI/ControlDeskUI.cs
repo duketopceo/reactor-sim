@@ -503,9 +503,9 @@ public class ControlDeskUI : MonoBehaviour
 
         for (int i = 0; i < a.Missions.Count; i++)
         {
-            string btnLabel = $"M{i + 1}: {(i == 0 ? "Startup" : (i == 1 ? "Power & SCRAM" : "Xenon Pit"))}";
+            string btnLabel = $"M{i + 1}: {(i == 0 ? "Startup" : (i == 1 ? "Power & SCRAM" : (i == 2 ? "Xenon Pit" : "Pump Repair")))}";
             if (a.ActiveMissionIndex == i) btnLabel = "[ " + btnLabel + " ]";
-            if (GUI.Button(new Rect(x + 26 + i * 198, cy + 10, 190, 28), btnLabel, _buttonStyle))
+            if (GUI.Button(new Rect(x + 26 + i * 152, cy + 10, 146, 28), btnLabel, _buttonStyle))
             {
                 _bridge.SubmitIntent(PlantIntent.SetMission(i));
             }

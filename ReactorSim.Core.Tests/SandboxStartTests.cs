@@ -36,5 +36,30 @@ namespace ReactorSim.Tests
             Assert.True(sim.Plant.Thermal.PrimaryFlowFrac > 0.8);
             Assert.True(sim.Plant.Assistant.CurrentMission.CurrentStepIndex >= 1);
         }
+
+        [Fact]
+        public void SandboxVariant_KeepsTheColdM1Start_AndTurnsTheFaultScheduleOn()
+        {
+            var sim = new Simulation(new Tuning());
+            SandboxStart.ApplySandbox(sim);
+            Assert.Equal(0.0, sim.Plant.Thermal.PrimaryFlowFrac);
+            Assert.Equal(0, sim.Plant.Assistant.ActiveMissionIndex);
+            Assert.True(sim.Plant.FaultSchedule.Enabled);
+            Assert.Equal(SandboxStart.FaultScheduleSeed, sim.Plant.FaultSchedule.Seed);
+            Assert.False(sim.Plant.Pumps.IsFaulted(0));
+        }
+
+        [Fact]
+        public void PumpMissionVariant_IsPlayerSafe_FullPower_OneFault_ScheduleOff()
+        {
+            var sim = new Simulation(new Tuning());
+            SandboxStart.ApplyPumpMission(sim);
+            Assert.False(sim.DevMode);
+            Assert.True(sim.Plant.Core.Power > 0.9);
+            Assert.Equal(AssistantEngine.PumpMissionIndex, sim.Plant.Assistant.ActiveMissionIndex);
+            Assert.Equal(FeedPumpState.Faulted, sim.Plant.Pumps.StateOf(0));
+            Assert.False(sim.Plant.FaultSchedule.Enabled);
+            Assert.Equal(0, sim.TickCount);
+        }
     }
 }

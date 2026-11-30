@@ -4,7 +4,7 @@ using ReactorSim.Ui;
 
 /// <summary>
 /// U11 front door: Sandbox, Missions, Quit. The whole screen is built in code at Start, so Menu.unity holds only
-/// a camera and this component. Sandbox starts cold shutdown with pumps off; Missions starts the existing M1 path.
+/// a camera and this component. Sandbox starts cold shutdown with pumps off; Missions starts the existing M1 path; the field mission starts at full power with a failing feed pump.
 /// </summary>
 public class MainMenu : MonoBehaviour
 {
@@ -44,6 +44,8 @@ public class MainMenu : MonoBehaviour
         RuntimeUi.MakeLabel(col, "Cold shutdown, pumps off. Take it from nothing to the grid.", TextRole.Caption, TextAnchor.MiddleCenter, dim);
         RuntimeUi.MakeButton(col, "Missions", () => Launch(StartMode.Missions), 72f);
         RuntimeUi.MakeLabel(col, "Guided missions (optional).", TextRole.Caption, TextAnchor.MiddleCenter, dim);
+        RuntimeUi.MakeButton(col, "Field mission: feed pump repair", () => Launch(StartMode.PumpMission), 72f);
+        RuntimeUi.MakeLabel(col, "Full power. Feed pump A fails: keep the plant fed, then walk out and repair it.", TextRole.Caption, TextAnchor.MiddleCenter, dim);
         RuntimeUi.MakeDivider(col);
         RuntimeUi.MakeButton(col, "Quit", Quit, 72f);
     }
