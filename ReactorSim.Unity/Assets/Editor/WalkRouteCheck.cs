@@ -224,6 +224,7 @@ public static class WalkRouteCheck
         yield return RunLeg(first);
         yield return RunLeg(walk("door.corridor_turbine", "room.corridor"));
         yield return WalkExtra("turbine floor", "route.turbine_floor", "room.turbine_hall");
+        yield return WalkExtra("feed pump A station", "route.feed_pump_a", "room.turbine_hall");
         yield return WalkExtra("turbine entrance", "route.turbine_entrance", "room.turbine_hall");
         yield return RunLeg(walk("door.corridor_turbine", "room.turbine_hall"));
         yield return RunLeg(walk("door.corridor_lobby", "room.corridor"));

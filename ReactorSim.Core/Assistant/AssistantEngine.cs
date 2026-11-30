@@ -116,6 +116,9 @@ namespace ReactorSim
         public AdvisoryMessage LatestAdvisory { get; private set; }
         public PlantIntent PendingSupervisedIntent { get; private set; }
 
+        /// <summary>Index of the guided feed pump repair mission (mission 4).</summary>
+        public const int PumpMissionIndex = 3;
+
         public List<MissionDefinition> Missions { get; private set; } = new List<MissionDefinition>();
         public int ActiveMissionIndex { get; private set; } = 0;
 
@@ -306,6 +309,110 @@ namespace ReactorSim
                 }
             });
             Missions.Add(m3);
+
+            Missions.Add(BuildPumpMission());
+        }
+
+        // How far feed pump A has come through the repair loop, read only from snapshot facts so a restore re-derives it.
+        // 0 running or faulted, 1 stopped, 2 inspected, 3 locked out, 4 repaired (or testing), 5 test passed,
+        // 6 lockout removed, 7 running again after a repair made since the mission started. The enum ordinals are not
+        // monotonic (Running is 0, Standby is 9), so this maps each state explicitly.
+        private static int PumpAStage(Plant p)
+        {
+            switch (p.Pumps.StateOf(FeedPumps.FaultablePumpIndex))
+            {
+                case FeedPumpState.Stopped: return 1;
+                case FeedPumpState.Inspected: return 2;
+                case FeedPumpState.LockedOut: return 3;
+                case FeedPumpState.Repaired:
+                case FeedPumpState.Testing: return 4;
+                case FeedPumpState.TestPassed: return 5;
+                case FeedPumpState.Available: return 6;
+                case FeedPumpState.Running:
+                    return p.Pumps.IsHealthyRunning(FeedPumps.FaultablePumpIndex)
+                           && p.Pumps.RepairCount > p.PumpMissionRepairCountStart ? 7 : 0;
+                default: return 0;
+            }
+        }
+
+        // Steam generator level (nominal 0.60) below which a pump A fault is reported as a feed shortfall, not just lost redundancy.
+        private const double PumpFeedShortLevelFrac = 0.55;
+
+        // Mission 4: Feed Pump Repair. Unfailable: a scram does not end it. Fault injection is not here (KTD9): this
+        // definition is also built on restore and preset loads; Plant starts the mission and injects the fault.
+        private MissionDefinition BuildPumpMission()
+        {
+            var m = new MissionDefinition
+            {
+                Index = PumpMissionIndex,
+                Id = "mission-4-feed-pump-repair",
+                Title = "Mission 4: Feed Pump Repair",
+                Summary = "Feed pump A develops a bearing fault. Keep the plant fed with standby pump B, then make pump A safe, repair it in the turbine hall, test it and return it to service."
+            };
+            m.Steps.Add(new MissionStep
+            {
+                Title = "1. Acknowledge the alarm (FW PUMP A VIB, feedwater panel)",
+                Instruction = "Wait for FW PUMP A VIB to light on the feedwater panel on the desk, then press the alarm acknowledge button while it is lit. The plant will scram if feed is not restored.",
+                IsComplete = p => p.PumpAAlarmAcked || PumpAStage(p) >= 1,
+                AutopilotIntent = p => PlantIntent.AcknowledgeAlarms("autopilot")
+            });
+            m.Steps.Add(new MissionStep
+            {
+                Title = "2. Start standby pump B at the desk (B ON)",
+                Instruction = "On the feedwater panel press B ON to start standby feed pump B. Total feed supply returns above demand and the steam generator level recovers.",
+                IsComplete = p => p.Pumps.IsRunning(1) || PumpAStage(p) >= 3,
+                AutopilotIntent = p => PlantIntent.StartPumpAtDesk(FeedPumps.EquipmentIds[1], "autopilot")
+            });
+            m.Steps.Add(new MissionStep
+            {
+                Title = "3. Stop faulted pump A at the desk (A OF)",
+                Instruction = "On the feedwater panel press A OF to stop feed pump A. It cannot be restarted until it is repaired.",
+                IsComplete = p => PumpAStage(p) >= 1,
+                AutopilotIntent = p => PlantIntent.StopPumpAtDesk(FeedPumps.EquipmentIds[0], "autopilot")
+            });
+            m.Steps.Add(new MissionStep
+            {
+                Title = "4. Walk to pump A in the turbine hall and inspect it (E)",
+                Instruction = "Leave the control room by the east door, follow the corridor to the turbine hall and go to the panel beside feed pump A. Press E to inspect it.",
+                IsComplete = p => PumpAStage(p) >= 2,
+                AutopilotIntent = null
+            });
+            m.Steps.Add(new MissionStep
+            {
+                Title = "5. Lock out pump A at the pump panel (E)",
+                Instruction = "At the panel beside feed pump A press E to lock it out. Lockout keeps it from starting while you work.",
+                IsComplete = p => PumpAStage(p) >= 3,
+                AutopilotIntent = null
+            });
+            m.Steps.Add(new MissionStep
+            {
+                Title = "6. Hold E at pump A to repair it",
+                Instruction = "At the panel beside feed pump A hold E until the repair bar fills. Letting go for more than a moment resets the progress.",
+                IsComplete = p => PumpAStage(p) >= 4,
+                AutopilotIntent = null
+            });
+            m.Steps.Add(new MissionStep
+            {
+                Title = "7. Run the local test at pump A (E)",
+                Instruction = "At the panel beside feed pump A press E to start the local test, then wait for it to pass.",
+                IsComplete = p => PumpAStage(p) >= 5,
+                AutopilotIntent = null
+            });
+            m.Steps.Add(new MissionStep
+            {
+                Title = "8. Remove the lockout at pump A (E)",
+                Instruction = "At the panel beside feed pump A press E to remove the lockout now that the test passed.",
+                IsComplete = p => PumpAStage(p) >= 6,
+                AutopilotIntent = null
+            });
+            m.Steps.Add(new MissionStep
+            {
+                Title = "9. Return to the desk and start pump A (A ON)",
+                Instruction = "Back at the feedwater panel press A ON to start repaired feed pump A. The mission is complete when it is running again.",
+                IsComplete = p => PumpAStage(p) >= 7,
+                AutopilotIntent = p => PlantIntent.StartPumpAtDesk(FeedPumps.EquipmentIds[0], "autopilot")
+            });
+            return m;
         }
 
         // Estimates time to Xenon peak and time until Xenon decays below restart threshold.
@@ -489,6 +596,30 @@ namespace ReactorSim
                     NextAction = minToRec > 0.5
                         ? string.Format(CultureInfo.InvariantCulture, "Wait ~{0:F0} game-min for Xe-135 decay and dilute Boron to 0 ppm to widen restart margin.", minToRec)
                         : "Dilute Boron and withdraw Shutdown Banks D-B to prepare for re-criticality."
+                });
+            }
+
+            // Feed pump A bearing fault: high vibration (or the vibration trip) on the faultable pump.
+            int pumpA = FeedPumps.FaultablePumpIndex;
+            if (p.Pumps.IsHighVibration(pumpA))
+            {
+                bool pumpTripped = p.Pumps.IsTripped(pumpA);
+                double vib = p.Pumps.VibrationMmS(pumpA);
+                ActiveAlarms.Add(new PlantAlarm
+                {
+                    Code = "FEED_PUMP_A_VIBRATION",
+                    Severity = pumpTripped ? AlarmSeverity.Critical : AlarmSeverity.Warning,
+                    Title = pumpTripped ? "FEED PUMP A TRIPPED ON HIGH VIBRATION" : "FEED PUMP A HIGH VIBRATION",
+                    Cause = string.Format(CultureInfo.InvariantCulture,
+                        "Feed pump A has a bearing fault; capacity has fallen to {0:P0} of rated and {1}",
+                        p.Pumps.Condition(pumpA),
+                        p.Thermal.SecondaryLevelFrac < PumpFeedShortLevelFrac
+                            ? "feedwater supply no longer covers demand (steam generator level is falling)."
+                            : "feed redundancy is reduced."),
+                    CurrentVsLimit = string.Format(CultureInfo.InvariantCulture, "{0:F1} mm/s / {1:F1} mm/s alarm ({2:F1} mm/s trip)",
+                        vib, FeedPumps.HighVibrationAlarmMmS, FeedPumps.HighVibrationTripMmS),
+                    Trend = p.Pumps.IsRunning(pumpA) ? "Rising" : "Pump stopped",
+                    NextAction = "Start standby feed pump B, stop pump A, then repair it in the turbine hall."
                 });
             }
 

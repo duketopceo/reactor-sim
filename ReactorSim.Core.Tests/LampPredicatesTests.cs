@@ -199,6 +199,85 @@ namespace ReactorSim.Core.Tests
             }
         }
 
+        // ---- feed pump A fault loop (U3) ----
+
+        private static PlantSnapshot PumpA(FeedPumpState state, double vibration, bool tripped = false)
+        {
+            var s = Healthy();
+            s.PumpState[0] = (double)(int)state;
+            s.PumpVibrationMmS[0] = vibration;
+            s.PumpTripped[0] = tripped ? 1.0 : 0.0;
+            return s;
+        }
+
+        [Fact]
+        public void PumpAVibration_LightsAtTheAlarmThreshold_WhileRunning()
+        {
+            Assert.False(On("FW_PUMP_A_VIB", PumpA(FeedPumpState.Faulted, FeedPumps.HighVibrationAlarmMmS - 0.01)));
+            Assert.True(On("FW_PUMP_A_VIB", PumpA(FeedPumpState.Faulted, FeedPumps.HighVibrationAlarmMmS)));
+            Assert.True(On("FW_PUMP_A_VIB", PumpA(FeedPumpState.Running, FeedPumps.MaxVibrationMmS)));
+        }
+
+        [Fact]
+        public void PumpAVibration_LightsWhenTripped_AndClearsOnceStoppedHealthy()
+        {
+            Assert.True(On("FW_PUMP_A_VIB", PumpA(FeedPumpState.Stopped, 0.0, tripped: true)));
+            // Stopped for repair with the trip latch cleared: the alarm clears with the vibration reading.
+            Assert.False(On("FW_PUMP_A_VIB", PumpA(FeedPumpState.Stopped, 0.0)));
+            Assert.False(On("FW_PUMP_A_VIB", PumpA(FeedPumpState.Available, 1.0)));
+        }
+
+        [Fact]
+        public void PumpAVibration_IsAnAlarmThatHoldsLitAfterAcknowledge()
+        {
+            Assert.True(LampPredicates.IsAlarm("FW_PUMP_A_VIB"));
+            Assert.Equal(LampStyle.AmberSteady, LampPredicates.Style("FW_PUMP_A_VIB"));
+            var s = PumpA(FeedPumpState.Faulted, 6.0);
+            var tracker = new AlarmTracker();
+            tracker.Update(new[] { "FW_PUMP_A_VIB" }, name => false, 0);   // the first update only seeds the tracker
+            tracker.Update(new[] { "FW_PUMP_A_VIB" }, name => On(name, s), 0);
+            Assert.Equal(AlarmState.Unacked, tracker.StateOf("FW_PUMP_A_VIB"));
+            tracker.Update(new[] { "FW_PUMP_A_VIB" }, name => On(name, s), 1);
+            Assert.Equal(AlarmState.Acked, tracker.StateOf("FW_PUMP_A_VIB"));
+            Assert.True(On("FW_PUMP_A_VIB", s));
+        }
+
+        [Theory]
+        [InlineData(FeedPumpState.Running, false)]
+        [InlineData(FeedPumpState.Faulted, false)]
+        [InlineData(FeedPumpState.Stopped, false)]
+        [InlineData(FeedPumpState.Inspected, false)]
+        [InlineData(FeedPumpState.LockedOut, true)]
+        [InlineData(FeedPumpState.Repaired, true)]
+        [InlineData(FeedPumpState.Testing, true)]
+        [InlineData(FeedPumpState.TestPassed, true)]
+        [InlineData(FeedPumpState.Available, false)]
+        [InlineData(FeedPumpState.Standby, false)]
+        public void PumpALockout_LightsExactlyInTheLockedOutStates(FeedPumpState state, bool lit)
+        {
+            var s = Healthy();
+            s.PumpState[0] = (double)(int)state;
+            Assert.Equal(lit, On("FW_PUMP_A_LOCKOUT", s));
+            Assert.Equal(lit, PumpMaintenance.IsLockedOutState(state));
+        }
+
+        [Fact]
+        public void PumpALockout_IsAStatusLamp_NotAnAlarm()
+        {
+            Assert.False(LampPredicates.IsAlarm("FW_PUMP_A_LOCKOUT"));
+            Assert.DoesNotContain("FW_PUMP_A_LOCKOUT", LampPredicates.AlarmNames);
+            Assert.Contains("FW_PUMP_A_VIB", LampPredicates.AlarmNames);
+        }
+
+        [Fact]
+        public void PumpLamps_AreOffForASnapshotWithoutPumpData()
+        {
+            var s = Healthy();
+            s.PumpState = null; s.PumpVibrationMmS = null; s.PumpTripped = null;
+            Assert.False(On("FW_PUMP_A_VIB", s));
+            Assert.False(On("FW_PUMP_A_LOCKOUT", s));
+        }
+
         [Fact]
         public void UnknownLamp_IsOff()
         {

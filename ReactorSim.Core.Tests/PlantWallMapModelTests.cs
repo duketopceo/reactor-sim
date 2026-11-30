@@ -314,4 +314,56 @@ public class PlantWallMapModelTests
         Assert.Equal(8, checkedRoutes);
         Assert.Null(PlantWallMapModel.RoutePath("Shaft"));
     }
+
+    // U3 (R8): a readout per feed pump with run state and capacity; unavailable data reads N/M.
+    [Fact]
+    public void FeedPumpReadoutShowsRunStateAndCapacityForEachPump()
+    {
+        var s = new PlantSnapshot();
+        string text = PlantWallMapModel.ComponentReadout("FeedPump", s);
+        Assert.Contains("FW A RUN 60 %", text);
+        Assert.Contains("FW B STBY 0 %", text);
+        Assert.Contains("FW C RUN 60 %", text);
+        s.PumpState[0] = (double)(int)FeedPumpState.Faulted;
+        s.PumpCondition[0] = 0.5;
+        s.PumpState[1] = (double)(int)FeedPumpState.Running;
+        text = PlantWallMapModel.ComponentReadout("FeedPump", s);
+        Assert.Contains("FW A FAULT 30 %", text);
+        Assert.Contains("FW B RUN 60 %", text);
+        s.PumpState[0] = (double)(int)FeedPumpState.LockedOut;
+        Assert.Contains("FW A LOCKED 0 %", PlantWallMapModel.ComponentReadout("FeedPump", s));
+        s.PumpState[0] = (double)(int)FeedPumpState.Stopped;
+        s.PumpTripped[0] = 1.0;
+        Assert.Contains("FW A TRIP 0 %", PlantWallMapModel.ComponentReadout("FeedPump", s));
+    }
+
+    [Fact]
+    public void FeedPumpReadoutReadsNotMeasuredWhenPumpDataIsMissing()
+    {
+        var s = new PlantSnapshot { PumpState = null };
+        string text = PlantWallMapModel.ComponentReadout("FeedPump", s);
+        Assert.Contains("FW A N/M N/M", text);
+        Assert.Contains("FW C N/M N/M", text);
+        var shortState = new PlantSnapshot { PumpState = new[] { (double)(int)FeedPumpState.Running } };
+        text = PlantWallMapModel.ComponentReadout("FeedPump", shortState);
+        Assert.Contains("FW A RUN 60 %", text);
+        Assert.Contains("FW B N/M N/M", text);
+        var nan = new PlantSnapshot();
+        nan.PumpState[2] = double.NaN;
+        nan.PumpCondition[0] = double.NaN;
+        text = PlantWallMapModel.ComponentReadout("FeedPump", nan);
+        Assert.Contains("FW A RUN N/M", text);
+        Assert.Contains("FW C N/M N/M", text);
+        Assert.DoesNotMatch(@"NaN|Infinity", text);
+    }
+
+    [Fact]
+    public void FeedPumpComponentWarnsOnPumpAHighVibration()
+    {
+        var s = new PlantSnapshot { Power = .8, FeedwaterFlowFrac = 1.0 };
+        Assert.Equal(PlantWallMapModel.Status.Normal, PlantWallMapModel.Component("FeedPump", s));
+        s.PumpState[0] = (double)(int)FeedPumpState.Faulted;
+        s.PumpVibrationMmS[0] = FeedPumps.HighVibrationAlarmMmS;
+        Assert.Equal(PlantWallMapModel.Status.Warning, PlantWallMapModel.Component("FeedPump", s));
+    }
 }

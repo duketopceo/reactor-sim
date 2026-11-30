@@ -45,7 +45,17 @@ namespace ReactorSim
         ResumeClock,
         SkipAhead,
         // Operator quality of life (appended: kinds serialize by name)
-        AcknowledgeAlarms
+        AcknowledgeAlarms,
+        // Equipment faults (appended: kinds serialize by name)
+        InjectPumpFault,
+        // Feed pump desk control and pump A field maintenance (appended: kinds serialize by name). Target is the equipment id.
+        PumpStartDesk,
+        PumpStopDesk,
+        PumpInspect,
+        PumpLockout,
+        PumpRepairProgress,
+        PumpTest,
+        PumpRemoveLockout
     }
 
     // KTD2: who may issue an intent. Player and Chaos run in the sandbox; Dev needs Simulation.DevMode.
@@ -115,7 +125,16 @@ namespace ReactorSim
                 case IntentKind.ResumeClock:
                 case IntentKind.SkipAhead:
                 case IntentKind.AcknowledgeAlarms:
+                case IntentKind.PumpStartDesk:
+                case IntentKind.PumpStopDesk:
+                case IntentKind.PumpInspect:
+                case IntentKind.PumpLockout:
+                case IntentKind.PumpRepairProgress:
+                case IntentKind.PumpTest:
+                case IntentKind.PumpRemoveLockout:
                     return IntentClass.Player;
+                case IntentKind.InjectPumpFault:
+                    return IntentClass.Chaos;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(kind), kind, "IntentKind has no IntentClass mapping");
             }
@@ -234,6 +253,52 @@ namespace ReactorSim
         public static PlantIntent AcknowledgeAlarms(string issuer = "local")
         {
             return new PlantIntent(IntentKind.AcknowledgeAlarms, "Alarms", 0.0, issuer);
+        }
+
+        // Chaos: starts a bearing fault on a healthy, running feed pump (equip.feed_pump_a only). Value is the severity
+        // multiplier (0 or less means full severity). Refused, and logged as rejected, on any other target or state.
+        public static PlantIntent InjectPumpFault(string equipmentId, double severity = 1.0, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.InjectPumpFault, equipmentId, severity, issuer);
+        }
+
+        // Desk run control for feed pumps A, B and C. Refused (logged as rejected) while locked out, during the test,
+        // while faulted or tripped and unrepaired, or when the pump is already in the requested state.
+        public static PlantIntent StartPumpAtDesk(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpStartDesk, equipmentId, 1.0, issuer);
+        }
+
+        public static PlantIntent StopPumpAtDesk(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpStopDesk, equipmentId, 0.0, issuer);
+        }
+
+        // Field actions at the pump (equip.feed_pump_a only in this slice): stopped -> inspected -> locked out -> repaired -> test -> available.
+        public static PlantIntent InspectPump(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpInspect, equipmentId, 0.0, issuer);
+        }
+
+        public static PlantIntent LockoutPump(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpLockout, equipmentId, 0.0, issuer);
+        }
+
+        // One repair-hold heartbeat (submit at 4 Hz while the key is held); adds one fixed quantum, at most once per tick.
+        public static PlantIntent RepairPump(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpRepairProgress, equipmentId, 0.0, issuer);
+        }
+
+        public static PlantIntent TestPump(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpTest, equipmentId, 0.0, issuer);
+        }
+
+        public static PlantIntent RemovePumpLockout(string equipmentId, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.PumpRemoveLockout, equipmentId, 0.0, issuer);
         }
 
         // Clock intents. Player scale requests are clamped to the profile's player range; the Dev
@@ -372,7 +437,26 @@ namespace ReactorSim
         public static string EscapeJson(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
-            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n");
+            var sb = new StringBuilder(s.Length + 8);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                switch (c)
+                {
+                    case '\\': sb.Append("\\\\"); break;
+                    case '"': sb.Append("\\\""); break;
+                    case '\b': sb.Append("\\b"); break;
+                    case '\f': sb.Append("\\f"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
         }
 
         internal static string ExtractJsonString(string json, string key)
@@ -393,6 +477,18 @@ namespace ReactorSim
                     if (next == 'n') sb.Append('\n');
                     else if (next == 'r') sb.Append('\r');
                     else if (next == 't') sb.Append('\t');
+                    else if (next == 'b') sb.Append('\b');
+                    else if (next == 'f') sb.Append('\f');
+                    else if (next == 'u' && i + 5 < json.Length)
+                    {
+                        int code;
+                        if (int.TryParse(json.Substring(i + 2, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out code))
+                        {
+                            sb.Append((char)code);
+                            i += 4;
+                        }
+                        else sb.Append(next);
+                    }
                     else sb.Append(next);
                     i++;
                 }
@@ -463,6 +559,43 @@ namespace ReactorSim
                 double.TryParse(parts[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v);
                 arr[i] = v;
             }
+            return arr;
+        }
+
+        // Strict array reader for the pump keys: reads only the value immediately after the key. A missing key, a null
+        // value or any value that is not an array gives null (caller keeps its defaults). A value that opens an array but
+        // is malformed (no closing bracket, or the first closing bracket belongs to a later key or object) gives one NaN
+        // per pump, so FeedPumps.Restore fails every affected pump closed rather than keeping healthy defaults. An entry
+        // that is null or not a number decodes as NaN, never as 0.
+        internal static double[] ExtractJsonDoubleArrayStrict(string json, string key)
+        {
+            string pattern = "\"" + key + "\"";
+            int idx = json.IndexOf(pattern, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return null;
+            int colon = json.IndexOf(':', idx + pattern.Length);
+            if (colon < 0) return null;
+            int b1 = colon + 1;
+            while (b1 < json.Length && char.IsWhiteSpace(json[b1])) b1++;
+            if (b1 >= json.Length || json[b1] != '[') return null;
+            int b2 = json.IndexOf(']', b1 + 1);
+            if (b2 < 0) return AllNaN(FeedPumps.Count);
+            string inner = json.Substring(b1 + 1, b2 - b1 - 1);
+            if (inner.IndexOfAny(new[] { '[', '{', '}', ':' }) >= 0) return AllNaN(FeedPumps.Count);
+            if (inner.Trim().Length == 0) return new double[0];
+            string[] parts = inner.Split(',');
+            var arr = new double[parts.Length];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                double v;
+                arr[i] = double.TryParse(parts[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : double.NaN;
+            }
+            return arr;
+        }
+
+        private static double[] AllNaN(int count)
+        {
+            var arr = new double[count];
+            for (int i = 0; i < count; i++) arr[i] = double.NaN;
             return arr;
         }
     }

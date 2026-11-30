@@ -90,6 +90,7 @@ namespace ReactorSim.Core.Tests
         [InlineData("deck", "route.lift_upper", "Wing_Deck", "room.lift")]
         [InlineData("turbine-entrance", "route.turbine_entrance", "Wing_TurbineHall", "room.turbine_hall")]
         [InlineData("turbine-floor", "route.turbine_floor", "Wing_TurbineHall", "room.turbine_hall")]
+        [InlineData("turbine-pump", "route.feed_pump_a", "Wing_TurbineHall", "room.turbine_hall")]
         public void WingViewsDeriveFromRoutePointsOnTheirWingRoot(string view, string point, string root, string room)
         {
             var v = RenderViewCatalog.Find(view);
@@ -118,7 +119,7 @@ namespace ReactorSim.Core.Tests
             Assert.Equal(new[] { "lift-lobby", "lift" }, missing.ToArray());
             Assert.Equal(new[] { "corridor" }, RenderViewCatalog.Resolve(root => root != "Wing_Corridor").ToArray());
             Assert.Equal(new[] { "deck" }, RenderViewCatalog.Resolve(root => root != "Wing_Deck").ToArray());
-            Assert.Equal(new[] { "turbine-entrance", "turbine-floor" }, RenderViewCatalog.Resolve(root => root != "Wing_TurbineHall").ToArray());
+            Assert.Equal(new[] { "turbine-entrance", "turbine-floor", "turbine-pump" }, RenderViewCatalog.Resolve(root => root != "Wing_TurbineHall").ToArray());
         }
 
         [Fact]

@@ -54,4 +54,30 @@ public class AudioPriorityTests
         Assert.False(AudioPriority.Interrupts("step_pumps", "advise_slow"));
         Assert.True(AudioPriority.Interrupts("scram", null));
     }
+
+    // U3 (R8): the pump A lamps are visual only. They are not horn alarms and no horn condition rises for a pump fault.
+    [Fact]
+    public void PumpLamps_AreNotHornAlarms_AndDoNotRaiseAHornCondition()
+    {
+        foreach (string lamp in new[] { "FW_PUMP_A_VIB", "FW_PUMP_A_LOCKOUT" })
+        {
+            Assert.DoesNotContain(lamp, AudioPriority.HornAlarms, System.StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(0, AudioPriority.Rank(lamp));
+        }
+        var s = new ReactorSim.PlantSnapshot();
+        s.PumpState[0] = (double)(int)ReactorSim.FeedPumpState.Faulted;
+        s.PumpVibrationMmS[0] = 12.0;
+        s.PumpTripped[0] = 1.0;
+        Assert.True(ReactorSim.Instruments.LampPredicates.Evaluate("FW_PUMP_A_VIB", s, ReactorSim.Instruments.LampContext.Default));
+        foreach (string horn in AudioPriority.HornAlarms)
+            Assert.False(AudioPriority.HornConditionRaised(horn, s), horn + " rose for a pump fault");
+    }
+
+    [Fact]
+    public void AlarmFeedback_HasNoPumpStateEdge()
+    {
+        string src = System.IO.File.ReadAllText(TestRepo.Find("ReactorSim.Unity", "Assets", "Scripts", "View3D", "AlarmFeedback.cs"));
+        Assert.DoesNotContain("pump", src, System.StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("FW_PUMP", src, System.StringComparison.Ordinal);
+    }
 }

@@ -122,9 +122,11 @@ public class PlantBridge : MonoBehaviour
             Debug.LogError("[PlantBridge] messages.json rejected, no plant messages: " + ex.Message);
             Sim.Plant.Messages = new MessageEngine();
         }
-        // Sandbox and Missions both start cold with pumps off and hints on (see SandboxStart); the menu's
-        // GameSession.Mode only changes what the player does next (M1 is the selected mission either way).
-        SandboxStart.Apply(Sim);
+        // Sandbox and Missions both start cold with pumps off and hints on (see SandboxStart); Sandbox also turns on the
+        // seeded free-play pump fault schedule. The field mission starts at full power with the pump fault injected (KTD16).
+        if (GameSession.Mode == StartMode.PumpMission) SandboxStart.ApplyPumpMission(Sim);
+        else if (GameSession.Mode == StartMode.Sandbox) SandboxStart.ApplySandbox(Sim);
+        else SandboxStart.Apply(Sim);
 
         // Dev playtest hook: `ReactorSim.exe -dev` flips DevMode and starts the token-gated loopback API (port 7770)
         // so presets like /api/scenario/full-power can jump the plant to a state for inspection. Off by default.

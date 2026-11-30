@@ -7,6 +7,7 @@ using UnityEngine;
 // World rework U6: binds the turbine-hall equipment (Blender/scripts/make_turbine_hall.py, placed by WingBuilder under Wing_TurbineHall)
 // to the live plant. The rotor pivot turns by TurbineHallModel.RotorStepDeg (snapshot speed only, no lag added here, so a trip coasts
 // down as the simulation does); each of the four plates shows TurbineHallModel.Plate text, tinted by the wall's own component status.
+// Pump fault repair loop U4 also binds pump A's own pivot and its panel, beacon and lockout tag (PumpStationLayout); the beacon starts off and the tag hidden.
 // The feed pumps share one group plate because the plant model has only aggregate feed readings. Bind throws InvalidOperationException
 // naming the first missing pivot, plate or marker, so a broken asset fails at scene start and never leaves a dead plate.
 public sealed class TurbineHallBinder : MonoBehaviour
@@ -23,7 +24,16 @@ public sealed class TurbineHallBinder : MonoBehaviour
     private readonly Dictionary<string, string> shown = new Dictionary<string, string>();
     private readonly Dictionary<string, PlantWallMapModel.Status> shownStatus = new Dictionary<string, PlantWallMapModel.Status>();
 
+    private Transform pumpA, pumpPanel, pumpBeacon, pumpTag;
+
     public Transform Rotor { get { return rotor; } }
+    /// <summary>Pump fault repair loop U4: pump A's motor and casing, split from the feed group so U5 can shake them.</summary>
+    public Transform PumpA { get { return pumpA; } }
+    public Transform PumpPanel { get { return pumpPanel; } }
+    /// <summary>Amber beacon lens pivot; the binder leaves it inactive (off) until the pump station lights it.</summary>
+    public Transform PumpBeacon { get { return pumpBeacon; } }
+    /// <summary>Lockout tag pivot; the binder leaves it inactive (hidden) until the pump is locked out.</summary>
+    public Transform PumpTag { get { return pumpTag; } }
     public int PlateCount { get { return texts.Count; } }
     public string PlateText(string equipmentId)
     {
@@ -62,6 +72,13 @@ public sealed class TurbineHallBinder : MonoBehaviour
             Transform face = Need(byName, TurbineHallModel.PlateTextMarker(id));
             texts[id] = MakeText(id, plate, face);
         }
+
+        pumpA = Need(byName, PumpStationLayout.PumpPivot);
+        pumpPanel = Need(byName, PumpStationLayout.PanelPivot);
+        pumpBeacon = Need(byName, PumpStationLayout.BeaconPivot);
+        pumpTag = Need(byName, PumpStationLayout.TagPivot);
+        pumpBeacon.gameObject.SetActive(false);
+        pumpTag.gameObject.SetActive(false);
     }
 
     private static Transform Need(Dictionary<string, Transform> byName, string name)

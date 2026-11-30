@@ -218,7 +218,10 @@ namespace ReactorSim
                     HallCentreX + rimR * (float)Math.Sin(rimBearing * Math.PI / 180.0), HallCentreY + rimR * (float)Math.Cos(rimBearing * Math.PI / 180.0),
                     DeckFloorH, (rimBearing + 180f) % 360f),   // on the rim at the lift opening's bearing, facing the pool
                 Point("route.turbine_entrance", "room.turbine_hall", 29.4f, 2.0f, 0f, 90f),
-                Point("route.turbine_floor", "room.turbine_hall", 36.4f, 2.0f, 0f, 90f)
+                Point("route.turbine_floor", "room.turbine_hall", 36.4f, 2.0f, 0f, 90f),
+                // Pump station (pump fault repair loop U4): in the walk lane beside the pump A panel, facing pump A (the feed headers hide the pump
+                // from straight in front at eye height, so the point stands at the headers' west end, clear of the suction header).
+                Point("route.feed_pump_a", "room.turbine_hall", 50.9f, 0.9f, 0f, 166f)
             };
         }
 

@@ -21,6 +21,8 @@ from lib_materials import build_materials
 from lib_reactor_parts import Geometry, empty, finish
 from lib_wing import BEIGE, FACE, SLATE, STEEL, add_text, bx
 
+ANNUNCIATOR = "M_AnnunciatorEmissive"
+
 # Footprints in route frame (min x, min y, min h, max x, max y, max h); TurbineHallModel.Footprint pins each one.
 FOOT_TURBINE = (34.0, 5.0, 0.0, 46.5, 8.0, 4.7)
 FOOT_GENERATOR = (46.5, 5.0, 0.0, 55.5, 8.0, 4.4)
@@ -31,6 +33,15 @@ AY, AZ = 6.5, 3.0                  # turbine-generator axis: y and height
 ROT_X = 40.4                       # rotor pivot x (the middle of the exposed gap between the two casings)
 CY, CZ = -3.5, 1.9                 # condenser shell axis
 PUMP_XS = (52.3, 54.3, 56.3)
+PUMP_A_PIVOT_POS = (52.3, -4.6, 0.0)   # pump A's own pivot: on the floor under the pump, so a shake rocks it about its base
+# Pump station (pump fault repair loop U4): pump A is split out of the feed group so it can shake; its local panel stands at the lane
+# side of the pump (outside the walk lane y 0.5..3.5 and the feed-pump footprint), with an amber beacon on top and a lockout tag on its
+# face. PumpStationLayout.cs mirrors these names and the panel position; EquipmentIdTests pins them.
+PIV_PUMP_A = "RS_THL_FeedPumpA_PIV"
+PIV_PANEL = "RS_THL_FeedPumpA_Panel_PIV"
+PIV_BEACON = "RS_THL_FeedPumpA_Beacon_PIV"
+PIV_TAG = "RS_THL_FeedPumpA_Tag_PIV"
+PANEL_POS = (51.6, -1.1, 0.0)
 HALL_S, HALL_E, HALL_N = -8.0, 58.4, 12.0
 TRIANGLE_CAP = 30000               # the shell uses about 300 of the turbine hall's 48,000 (RouteGraph space.wing_turbine_hall)
 KEYS = ("Turbine", "Generator", "Condenser", "FeedPumpGroup")
@@ -144,18 +155,25 @@ def condenser(mats, root):
     piece(frame, "Condenser", "Frame", SLATE, root, mats)
 
 
+def pump_parts(motors, pumps, px, ox=0.0, oy=0.0):
+    """One pump's motor and casing, at world x px; ox and oy move the origin into a pivot-local frame (pump A's own pivot)."""
+    x = px - ox
+    motors.tube((x, -6.5 - oy, 0.9), (x, -4.9 - oy, 0.9), 0.50, 14)
+    bx(motors, x - 0.2, -5.9 - oy, 1.3, x + 0.2, -5.5 - oy, 1.55)          # terminal box
+    pumps.tube((x, -4.9 - oy, 0.9), (x, -4.4 - oy, 0.9), 0.30, 10)          # coupling guard
+    pumps.tube((x, -4.4 - oy, 0.9), (x, -3.4 - oy, 0.9), 0.55, 14)          # pump casing
+    pumps.tube((x, -3.4 - oy, 0.9), (x, -2.6 - oy, 0.9), 0.18, 10)          # suction branch
+    pumps.tube((x, -4.0 - oy, 0.9), (x, -4.0 - oy, 1.45), 0.16, 10)         # discharge riser
+    pumps.tube((x, -4.0 - oy, 1.45), (x, -2.0 - oy, 1.45), 0.16, 10)        # discharge branch
+    bx(pumps, x - 0.16, -3.2 - oy, 1.2, x + 0.16, -2.9 - oy, 1.7)           # check valve
+
+
 def feed_pumps(mats, root):
     base, motors, pumps, pipes = Geometry(), Geometry(), Geometry(), Geometry()
     for px in PUMP_XS:
         bx(base, px - 0.8, -6.8, 0.0, px + 0.8, -3.0, 0.2)
-        motors.tube((px, -6.5, 0.9), (px, -4.9, 0.9), 0.50, 14)
-        bx(motors, px - 0.2, -5.9, 1.3, px + 0.2, -5.5, 1.55)      # terminal box
-        pumps.tube((px, -4.9, 0.9), (px, -4.4, 0.9), 0.30, 10)      # coupling guard
-        pumps.tube((px, -4.4, 0.9), (px, -3.4, 0.9), 0.55, 14)      # pump casing
-        pumps.tube((px, -3.4, 0.9), (px, -2.6, 0.9), 0.18, 10)      # suction branch
-        pumps.tube((px, -4.0, 0.9), (px, -4.0, 1.45), 0.16, 10)     # discharge riser
-        pumps.tube((px, -4.0, 1.45), (px, -2.0, 1.45), 0.16, 10)    # discharge branch
-        bx(pumps, px - 0.16, -3.2, 1.2, px + 0.16, -2.9, 1.7)       # check valve
+        if px != PUMP_XS[0]:
+            pump_parts(motors, pumps, px)
     pipes.tube((51.4, -2.6, 0.9), (57.5, -2.6, 0.9), 0.25, 14)      # suction header
     pipes.tube((52.0, -2.0, 1.45), (HALL_E - 0.05, -2.0, 1.45), 0.25, 14)   # discharge header out through the east wall
     pipes.tube((46.0, CY, 0.4), (50.4, CY, 0.4), 0.15, 10)          # condensate line from the hotwell
@@ -165,6 +183,41 @@ def feed_pumps(mats, root):
     piece(motors, "FeedPumpGroup", "Motor", SLATE, root, mats)
     piece(pumps, "FeedPumpGroup", "Pump", BEIGE, root, mats)
     piece(pipes, "FeedPumpGroup", "Headers", STEEL, root, mats)
+
+
+def feed_pump_a(mats):
+    """Pump A's motor and casing under their own pivot (geometry in pivot-local coordinates), so the pump can shake alone."""
+    pivot = empty(PIV_PUMP_A, PUMP_A_PIVOT_POS)
+    motors, pumps = Geometry(), Geometry()
+    pump_parts(motors, pumps, PUMP_XS[0], PUMP_A_PIVOT_POS[0], PUMP_A_PIVOT_POS[1])
+    piece(motors, "FeedPumpA", "Motor", SLATE, pivot, mats)
+    piece(pumps, "FeedPumpA", "Pump", BEIGE, pivot, mats)
+    return pivot
+
+
+def pump_panel(mats):
+    """The local panel: a slate enclosure on two posts facing the lane (+y), a gauge-face window, a beacon base with its amber lens
+    on a child pivot, and a lockout tag on a child pivot hanging from a hook on the face. Geometry is panel-local."""
+    panel = empty(PIV_PANEL, PANEL_POS)
+    body = Geometry()
+    for sx in (-1, 1):
+        bx(body, sx * 0.22 - 0.03, -0.03, 0.0, sx * 0.22 + 0.03, 0.03, 0.95)     # posts
+    bx(body, -0.30, -0.10, 0.95, 0.30, 0.10, 1.45)                               # enclosure
+    body.tube((0, 0, 1.45), (0, 0, 1.50), 0.13, 12)                              # beacon base
+    bx(body, -0.02, 0.10, 1.12, 0.02, 0.15, 1.16)                                # tag hook
+    piece(body, "FeedPumpA", "PanelBody", SLATE, panel, mats)
+    face = Geometry()
+    bx(face, -0.20, 0.10, 1.20, 0.20, 0.115, 1.40)                               # status window
+    piece(face, "FeedPumpA", "PanelFace", FACE, panel, mats)
+    beacon = empty(PIV_BEACON, (0, 0, 1.50), panel)
+    lens = Geometry()
+    lens.tube((0, 0, 0.0), (0, 0, 0.18), 0.10, 10, True, 0.07)
+    piece(lens, "FeedPumpA", "BeaconLens", ANNUNCIATOR, beacon, mats)
+    tag = empty(PIV_TAG, (0, 0.15, 1.14), panel)
+    card = Geometry()
+    bx(card, -0.07, -0.01, -0.20, 0.07, 0.01, 0.0)                               # lockout tag card, hanging from the hook
+    piece(card, "FeedPumpA", "TagCard", BEIGE, tag, mats)
+    return panel
 
 
 def plate_board(mats, key, title, x, y, z, face_plus_y, posts_down_to=None):
@@ -198,6 +251,8 @@ def build():
     generator(mats, roots["Generator"])
     condenser(mats, roots["Condenser"])
     feed_pumps(mats, roots["FeedPumpGroup"])
+    feed_pump_a(mats)
+    pump_panel(mats)
     # Turbine and generator plates hang on the pedestal front (y 5.0, facing the lane); condenser and feed pumps stand on posts
     # at y -1.5 facing north to the lane.
     plate_board(mats, "Turbine", "TURBINE", 39.0, 5.0, 0.95, False)

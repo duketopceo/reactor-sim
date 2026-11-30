@@ -213,6 +213,9 @@ namespace ReactorSim
             if (all || key == "pressure")
                 failures += RunCheck("U5 Pressure: High-Pressure Trip, Automatic PORV, Manual PORV, Save/Restore", PressureScenarios.Verify);
 
+            if (all || key == "pump-fault")
+                failures += RunCheck("U2 Pump Fault: Fault, Standby Pump, Lockout, Held Repair With Save/Restore, Test, Return to Service", PumpFaultScenarios.Verify);
+
             Console.WriteLine("=================================================================");
             if (failures == 0)
             {

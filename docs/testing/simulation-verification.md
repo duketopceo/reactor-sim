@@ -180,7 +180,7 @@ Invalid numbers are never silently clamped to make a run look healthy.
 | Out-of-range bounded command | saturate, documented | tested EDGE-06 ✔ |
 | Zero flow | physical (heat removal drops) | tested EDGE-07 ✔ (floor `sgEff = 0.15` is a modelling choice, documented) |
 | Zero/full tank, flow reversal | physical/fault | deferred: no inventories or network |
-| Pump trip/coastdown | physical (inertia) | deferred: no pump model |
+| Pump trip/coastdown | physical (inertia) | deferred: feed pumps A, B and C are modeled individually (capacity ceiling, pump A bearing fault and maintenance loop) but with no coastdown; other pumps are aggregate flow fractions |
 | Stuck valve/rod | fault injection | deferred: no actuator fault model |
 | Sensor bias/dropout/disagreement | physical sensor layer + alarm | deferred: no sensor layer |
 | Controller saturation/anti-windup | saturate + tested | deferred: no in-Core controller |
@@ -201,7 +201,10 @@ Invalid numbers are never silently clamped to make a run look healthy.
 
 `DEF-SAVE, DEF-PRNG, DEF-CMD, DEF-TRIP, DEF-SENSOR, DEF-CTRL, DEF-PUMP, DEF-TANK, DEF-SOLVER,
 DEF-PAUSE, DEF-RENDER, DEF-PERF` — printed by `--list` with the reason each is blocked. They are
-placeholders for future work and are **not** counted in the pass total.
+placeholders for future work and are **not** counted in the pass total. `DEF-PUMP` is partly
+retired: the three feed pumps are modeled individually (see `ReactorSim.Runner/Verification.cs`), while the
+primary coolant, condensate and other pumps and all valves stay aggregate flow fractions with no coastdown,
+reversal or stuck-valve model.
 
 ## 8. Physical validation path (not done)
 

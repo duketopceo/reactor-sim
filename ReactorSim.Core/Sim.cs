@@ -118,9 +118,11 @@ namespace ReactorSim
 
         public void Tick()
         {
+            Plant.Maintenance.ClockScale = Clock.EffectiveScale;
             var appliedIntents = DrainPendingIntents();
             for (int i = 0; i < appliedIntents.Count; i++)
                 ApplyLogged(appliedIntents[i]);
+            Plant.Maintenance.ClockScale = Clock.EffectiveScale;
 
             Plant.Step(TickDt);
             SimSeconds += TickDt;

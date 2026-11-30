@@ -76,7 +76,7 @@ public class MissionHud : MonoBehaviour
             var m = eng.CurrentMission;
             int index = m != null ? m.CurrentStepIndex : -1;
             int count = m != null ? m.Steps.Count : 0;
-            model = MissionHudModel.Build(GameSession.Mode == StartMode.Missions, m != null ? m.Title : null, index, count,
+            model = MissionHudModel.Build(GameSession.Mode != StartMode.Sandbox, m != null ? m.Title : null, index, count,
                 index >= 0 && index < count ? m.Steps[index].Title : null, m != null && m.Completed,
                 AdvisoryText(eng.LatestAdvisory));
         }

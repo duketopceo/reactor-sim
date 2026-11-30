@@ -260,6 +260,9 @@ namespace ReactorSim.Instruments
                     Key(p, "SG " + ReadoutFormat.Fraction(s.SecondaryLevelFrac));
                     Body(p, "STEAM " + ReadoutFormat.Fraction(s.SteamDemandFrac) + "  DUMP " + ReadoutFormat.Fraction(s.SteamDumpFrac));
                     Body(p, "FEEDWATER " + ReadoutFormat.Fraction(s.FeedwaterFlowFrac));
+                    // Desk note about feed pump A (who locked it out, under test, needs repair); no row while it is healthy.
+                    string pumpNote = PumpDeskNoteModel.Note(s);
+                    if (pumpNote.Length > 0) Body(p, pumpNote);
                     break;
                 case "CRT_A2_Turbine":
                     p = Begin("TURBINE", s, clock);

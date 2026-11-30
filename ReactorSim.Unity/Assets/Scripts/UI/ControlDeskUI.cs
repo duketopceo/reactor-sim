@@ -19,6 +19,7 @@ public class ControlDeskUI : MonoBehaviour
     private string _joinPort = "7777";
     private Vector2 _alarmScroll;
     private Vector2 _logScroll;
+    private Vector2 _missionStepScroll;
 
     // Cached textures & styles
     private Texture2D _texBg;
@@ -33,6 +34,7 @@ public class ControlDeskUI : MonoBehaviour
     private bool _stylesReady;
 
     // Rich-text color tags, from theme tokens.
+    private static readonly string[] MissionButtonNames = { "Startup", "Power & SCRAM", "Xenon Pit", "Pump Repair" };
     private static readonly string HexNormal = ThemeColors.Hex(ReactorSim.Ui.Theme.StatusNormal);
     private static readonly string HexOk = ThemeColors.Hex(ReactorSim.Ui.Theme.StatusOk);
     private static readonly string HexWarn = ThemeColors.Hex(ReactorSim.Ui.Theme.StatusCaution);
@@ -503,9 +505,9 @@ public class ControlDeskUI : MonoBehaviour
 
         for (int i = 0; i < a.Missions.Count; i++)
         {
-            string btnLabel = $"M{i + 1}: {(i == 0 ? "Startup" : (i == 1 ? "Power & SCRAM" : "Xenon Pit"))}";
+            string btnLabel = $"M{i + 1}: {MissionButtonNames[i >= 0 && i < MissionButtonNames.Length ? i : MissionButtonNames.Length - 1]}";
             if (a.ActiveMissionIndex == i) btnLabel = "[ " + btnLabel + " ]";
-            if (GUI.Button(new Rect(x + 26 + i * 198, cy + 10, 190, 28), btnLabel, _buttonStyle))
+            if (GUI.Button(new Rect(x + 26 + i * 152, cy + 10, 146, 28), btnLabel, _buttonStyle))
             {
                 _bridge.SubmitIntent(PlantIntent.SetMission(i));
             }
@@ -518,16 +520,23 @@ public class ControlDeskUI : MonoBehaviour
                 $"<b>{m.Title}</b> — {(m.Completed ? "<color=" + HexOk + ">MISSION COMPLETE!</color>" : $"Step {m.CurrentStepIndex + 1} of {m.Steps.Count}")}",
                 _monoStyle);
 
-            float sy = cy + 68f;
+            // The step list lives in a bounded region so a long mission scrolls instead of running into the objective line below it.
+            const float stepRowH = 20f, stepViewH = 86f;
+            float stepsContentH = m.Steps.Count * stepRowH;
+            bool stepsScroll = stepsContentH > stepViewH;
+            _missionStepScroll = GUI.BeginScrollView(new Rect(x + 26, cy + 68f, w - 52, stepViewH), _missionStepScroll,
+                new Rect(0f, 0f, stepsScroll ? w - 70f : w - 52f, stepsContentH), false, false);
+            float sy = 0f;
             for (int i = 0; i < m.Steps.Count; i++)
             {
                 var st = m.Steps[i];
                 string prefix = st.Completed
                     ? "<color=" + HexOk + ">[DONE]</color>"
                     : (i == m.CurrentStepIndex ? "<color=" + HexWarn + ">[NEXT]</color>" : "<color=" + HexDim + ">[WAIT]</color>");
-                GUI.Label(new Rect(x + 26, sy, w - 52, 20), $"{prefix} <b>{st.Title}</b>", _labelStyle);
-                sy += 20f;
+                GUI.Label(new Rect(0f, sy, stepsScroll ? w - 70f : w - 52f, stepRowH), $"{prefix} <b>{st.Title}</b>", _labelStyle);
+                sy += stepRowH;
             }
+            GUI.EndScrollView();
 
             var curStep = m.Steps[m.CurrentStepIndex];
             GUI.Label(new Rect(x + 26, cy + 156, w - 52, 60),

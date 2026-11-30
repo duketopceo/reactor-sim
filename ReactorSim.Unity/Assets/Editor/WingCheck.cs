@@ -121,7 +121,7 @@ public static class WingCheck
             {
                 if (r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off || r.receiveShadows) shadowRenderers++;
                 // The turbine rotor is the one moving part: it must stay non-static, and nothing else may.
-                bool underRotor = IsUnderRotor(r.transform);
+                bool underRotor = IsUnderRotor(r.transform) || IsUnderPumpStationMover(r.transform);
                 if (r is MeshRenderer && r.enabled && !underRotor && !GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.BatchingStatic)) unbatched++;
                 if (underRotor && GameObjectUtility.AreStaticEditorFlagsSet(r.gameObject, StaticEditorFlags.BatchingStatic)) rotorStatic++;
             }
@@ -130,7 +130,7 @@ public static class WingCheck
         f += Report(badCollider == 0, $"every wing collider is on Ignore Raycast (others: {badCollider})");
         f += Report(badLight == 0 && shadowLight == 0, $"wing lights light only the Wing layer and cast no shadows (bad mask {badLight}, shadows {shadowLight})");
         f += Report(shadowRenderers == 0, $"no wing renderer casts or receives shadows ({shadowRenderers})");
-        f += Report(rotorStatic == 0, $"the turbine rotor meshes are not static ({rotorStatic} static)");
+        f += Report(rotorStatic == 0, $"the turbine rotor and pump station moving meshes are not static ({rotorStatic} static)");
         f += Report(unbatched == 0, $"every wing renderer is flagged for static batching ({unbatched} not)");
 
         int roomLightsOnWing = 0, hallLightsOnWing = 0, sceneLights = 0;
@@ -171,7 +171,7 @@ public static class WingCheck
         int moving = 0, flagged = 0;
         foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
-            bool isMoving = IsUnderRotor(t) || HallAssetPlacer.IsMoving(t) || IsUnderCrew(t);
+            bool isMoving = IsUnderRotor(t) || IsUnderPumpStationMover(t) || HallAssetPlacer.IsMoving(t) || IsUnderCrew(t);
             if (!isMoving || t.GetComponent<Renderer>() == null) continue;
             moving++;
             if (GameObjectUtility.GetStaticEditorFlags(t.gameObject) != 0)
@@ -313,6 +313,14 @@ public static class WingCheck
         return false;
     }
 
+    // Pump A (it shakes) and the beacon and lockout tag on its panel (they switch on and off) are moving too.
+    private static bool IsUnderPumpStationMover(Transform t)
+    {
+        for (; t != null; t = t.parent)
+            if (System.Array.IndexOf(PumpStationLayout.MovingPivots, t.name) >= 0) return true;
+        return false;
+    }
+
     private static int CheckTurbineHall()
     {
         var root = GameObject.Find(WingBuilder.TurbineRoot);
@@ -322,6 +330,7 @@ public static class WingCheck
         foreach (var t in root.GetComponentsInChildren<Transform>(true)) all.Add(t.name);
         int missing = 0;
         var names = new System.Collections.Generic.List<string> { TurbineHallModel.RotorPivot, TurbineHallModel.RotorAxisMarker };
+        names.AddRange(PumpStationLayout.AllPivots);
         foreach (string id in TurbineHallModel.EquipmentIds)
         {
             names.Add(TurbineHallModel.EquipmentPivot(id));
@@ -356,6 +365,8 @@ public static class WingCheck
             var snap = new PlantSnapshot { TurbineRpm = ReactorSim.Physics.TurbineRatedRpm };
             Quaternion rest = rotor.localRotation;
             binder.Apply(snap, 0.1f);
+            f += Report(binder.PumpA != null && binder.PumpPanel != null && binder.PumpBeacon != null && binder.PumpTag != null, "the binder finds pump A, its panel, beacon and lockout tag");
+            f += Report(!binder.PumpBeacon.gameObject.activeSelf && !binder.PumpTag.gameObject.activeSelf, "the pump beacon starts off and the lockout tag starts hidden");
             f += Report(Quaternion.Angle(rest, rotor.localRotation) > 5f, "rated speed turns the rotor");
             Quaternion turned = rotor.localRotation;
             snap.TurbineRpm = 0;
@@ -395,6 +406,8 @@ public static class WingCheck
         missingNames.Add(TurbineHallModel.PlatePivot(first));
         missingNames.Add(TurbineHallModel.PlateTextMarker(last));
         missingNames.Add(TurbineHallModel.EquipmentPivot(last));
+        missingNames.Add(PumpStationLayout.PumpPivot);
+        missingNames.Add(PumpStationLayout.TagPivot);
         foreach (string name in missingNames)
         {
             var probe = Object.Instantiate(built);

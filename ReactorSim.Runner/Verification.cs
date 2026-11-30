@@ -39,7 +39,7 @@ namespace ReactorSim
             new[] { "DEF-TRIP",   "Trip hysteresis/latching and threshold chatter", "only temperature trips exist (high primary / fuel temperature); no setpoint hysteresis, pressure or flux trips, no trip-cause persistence in snapshots" },
             new[] { "DEF-SENSOR", "Sensor bias/dropout/disagreement", "no sensor layer; every reading is process truth" },
             new[] { "DEF-CTRL",   "Controller saturation / anti-windup", "no in-Core controllers; Runner TrimPower is test-harness logic" },
-            new[] { "DEF-PUMP",   "Pump trip / coastdown, flow reversal, stuck valves", "PrimaryFlowFrac is a bare input; no pump/valve/network model" },
+            new[] { "DEF-PUMP",   "Pump trip / coastdown, flow reversal, stuck valves", "feed pumps A, B and C are modeled individually (capacity ceiling, pump A bearing fault); the primary coolant, condensate and other pumps and all valves remain aggregate flow fractions with no coastdown, reversal or stuck-valve model" },
             new[] { "DEF-TANK",   "Zero/full tank, mass conservation residual", "no mass inventory state; levels are inputs or clamped scalars" },
             new[] { "DEF-SOLVER", "Solver nonconvergence reporting", "no implicit/iterative solver; kinetics uses substepped exponential, thermal uses explicit Euler" },
             new[] { "DEF-PAUSE",  "Pause / time acceleration", "Simulation has no pause state; acceleration is just more Tick() calls (covered by DET-03)" },

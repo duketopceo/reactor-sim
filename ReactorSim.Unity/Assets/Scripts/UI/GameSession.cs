@@ -2,7 +2,8 @@
 public enum StartMode
 {
     Sandbox,
-    Missions
+    Missions,
+    PumpMission
 }
 
 /// <summary>Menu to plant hand-off. Static so it survives the scene load; defaults to Sandbox so opening
@@ -16,6 +17,14 @@ public static class GameSession
 
     public static string ModeName
     {
-        get { return Mode == StartMode.Missions ? "missions" : "sandbox"; }
+        get
+        {
+            switch (Mode)
+            {
+                case StartMode.PumpMission: return "pump-mission";
+                case StartMode.Missions: return "missions";
+                default: return "sandbox";
+            }
+        }
     }
 }

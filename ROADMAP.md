@@ -14,7 +14,7 @@ This roadmap describes intended work, not a release promise. Progress is measure
 | 2 | [Player and first connected buildings](docs/plans/2026-11-14-ce-phase-2-player-buildings-plan.md) | Phase 1 playable baseline | In progress (wing built and walkable; [world rework](docs/plans/2026-11-29-ce-world-rework-plan.md)) |
 | 3 | [Shared plant and visible crew](docs/plans/2026-11-14-ce-phase-3-shared-crew-plan.md) | Phase 2 route and player | In progress (session contract) |
 | 4 | [Radiation and controlled access](docs/plans/2026-11-14-ce-phase-4-radiation-access-plan.md) | Phase 2 route; Phase 3 for co-op | In progress (dose model) |
-| 5 | [Field operations and maintenance](docs/plans/2026-11-14-ce-phase-5-field-maintenance-plan.md) | Phases 2 and 4; Phase 3 for co-op | Planned |
+| 5 | [Field operations and maintenance](docs/plans/2026-11-14-ce-phase-5-field-maintenance-plan.md) | Phases 2 and 4; Phase 3 for co-op | In progress (first slice shipped: feed pump repair loop) |
 | 6 | [Plant campus](docs/plans/2026-11-14-ce-phase-6-plant-campus-plan.md) | Phases 2 and 5 vertical slice | Planned |
 | 7 | [Operations, progression and assistant](docs/plans/2026-11-14-ce-phase-7-operations-progression-plan.md) | Phase 5 task loop; Phase 6 for campus-wide work | Planned |
 | 8 | [Release hardening](docs/plans/2026-11-14-ce-phase-8-release-hardening-plan.md) | Accepted scope from Phases 1–7 | Planned |
@@ -90,6 +90,10 @@ Plans may be designed in parallel, but a co-op or whole-plant claim is gated on 
 - Add field equipment controls and instruments, safety interlocks and coordinated desk/field workflows. Expand water, steam, electrical and auxiliary systems as needed for the first complete repair chain.
 - Introduce fire, leaks/flooding and electrical faults one at a time with clearly modeled causes, alarms, propagation boundaries, response tools and recovery.
 
+**Progress (first slice shipped):** feed pump A fault, desk alarm and buttons, field lockout, repair and test at the turbine-hall pump station, and restart from the desk. A guided Mission 4 teaches the loop on a full-power start, and the Sandbox start seeds the same fault from a fixed schedule. A play-mode check (`PumpRepairCheck`, wired into `scripts/ci.sh`) drives the loop end to end. Plan: [pump fault repair loop](docs/plans/2026-11-29-1822-feat-pump-fault-repair-loop-plan.md).
+
+**Remaining:** faults on the other pumps, valves and electrical components; fire and flooding; work orders and spare parts; host-side proximity validation of field intents; wiring the Phase 3 session transport into Unity; the sound cue.
+
 **Gate:** a scripted pump fault produces matching desk, field, sound and alarm cues; one or two operators isolate it, repair it, test it and restore service, with state preserved through reload.
 
 ## Phase 6 — Complete the plant campus
@@ -119,6 +123,7 @@ Plans may be designed in parallel, but a co-op or whole-plant claim is gated on 
 
 - Run sustained solo and multiplayer playtests, including reconnect, save migration, accessibility, localization, low-end performance and crash recovery. Fix the highest-impact defects before adding more content.
 - Complete soundscape and visual polish, content licensing, install/update packaging, onboarding and support diagnostics. Audit public-facing claims against tested behavior.
+- Web build note: a browser (WebGL) build is feasible for single player. Co-op needs a WebSocket or relay transport, because `CoopSessionManager` uses `TcpListener`/`TcpClient` and threads, and `HttpApiServer` cannot run in a browser. Single player also needs a data-loading change: `PlantBridge` loads StreamingAssets `tuning.json` and `messages.json` through `Tuning.LoadFromFile` and `MessageEngine.LoadFromFile` (`File.Exists`/`File.ReadAllText`), which fail silently in WebGL. A web port must fetch them with a browser-compatible request and pass the text to the existing `Tuning.Parse` and `MessageEngine.Parse`.
 - Consider additional reactor configurations, facilities, crew sizes, advanced chemistry/fuel handling and modding only after their data model, performance and test coverage are designed.
 
 **Gate:** a reproducible release candidate passes automated checks and scenario suites, the complete playtest matrix, networking and save compatibility checks, and documented audio/visual acceptance.

@@ -110,11 +110,21 @@ namespace ReactorSim
         public ThermalHydraulics Thermal = new ThermalHydraulics();
         public Chemistry Chemistry = new Chemistry();
         public BalanceOfPlant Bop = new BalanceOfPlant();
+        // Feed pumps A, B, C and the free-play fault schedule (U1). Delivered feed is capped by the running pumps' capacity.
+        public FeedPumps Pumps = new FeedPumps();
+        public FaultSchedule FaultSchedule = new FaultSchedule();
+        // Pump A maintenance: lockout, holder-owned repair, local test (U2).
+        public PumpMaintenance Maintenance = new PumpMaintenance();
         public ControlRodBank[] Banks;
         public OperatingMode Mode = OperatingMode.Shutdown;
         public bool Scrammed { get; private set; }
         /// <summary>Counts AcknowledgeAlarms intents. The alarm tracker (view side) acknowledges every alarm raised when it changes.</summary>
         public int AlarmAckSeq { get; private set; }
+        /// <summary>Alarm acknowledge count and pump repair count when the pump mission was started; its steps compare against them.</summary>
+        public int PumpMissionAckSeqStart { get; private set; }
+        public int PumpMissionRepairCountStart { get; private set; }
+        /// <summary>True when an alarm acknowledge was applied while the pump A high-vibration alarm was lit; clears when the alarm clears.</summary>
+        public bool PumpAAlarmAcked { get; private set; }
         public AssistantEngine Assistant = new AssistantEngine();
 
         // U15: grid dispatcher and plant-manager messages. Stepped from Simulation.Tick; the host loads the
@@ -150,6 +160,7 @@ namespace ReactorSim
                 new ControlRodBank("B", Physics.RodsPerBank, -2000),
                 new ControlRodBank("A", Physics.RodsPerBank, -3000),  // regulating bank
             };
+            SyncFeedCeiling();
             UpdateReactivityLedger();
         }
 
@@ -157,9 +168,13 @@ namespace ReactorSim
         public bool Apply(PlantIntent intent)
         {
             if (intent == null) return false;
-            RecentIntents.Add(intent);
-            if (RecentIntents.Count > 64)
-                RecentIntents.RemoveAt(0);
+            // Repair heartbeats arrive at 4 Hz while a key is held; they would flood the audit trail.
+            if (intent.Kind != IntentKind.PumpRepairProgress)
+            {
+                RecentIntents.Add(intent);
+                if (RecentIntents.Count > 64)
+                    RecentIntents.RemoveAt(0);
+            }
 
             switch (intent.Kind)
             {
@@ -241,7 +256,7 @@ namespace ReactorSim
                     return true;
 
                 case IntentKind.SelectMission:
-                    Assistant.SelectMission((int)Math.Round(intent.Value), this);
+                    SelectMissionFromPlayer((int)Math.Round(intent.Value));
                     return true;
 
                 case IntentKind.LoadPreset:
@@ -277,11 +292,99 @@ namespace ReactorSim
 
                 case IntentKind.AcknowledgeAlarms:
                     AlarmAckSeq++;
+                    if (Pumps.IsHighVibration(FeedPumps.FaultablePumpIndex)) PumpAAlarmAcked = true;
                     return true;
+
+                case IntentKind.InjectPumpFault:
+                    return InjectPumpFault(intent.Target, intent.Value);
+
+                case IntentKind.PumpStartDesk:
+                    return Maintenance.DeskStart(this, FeedPumps.IndexOf(intent.Target));
+
+                case IntentKind.PumpStopDesk:
+                    return Maintenance.DeskStop(this, FeedPumps.IndexOf(intent.Target));
+
+                case IntentKind.PumpInspect:
+                    return Maintenance.Inspect(this, FeedPumps.IndexOf(intent.Target));
+
+                case IntentKind.PumpLockout:
+                    return Maintenance.Lockout(this, FeedPumps.IndexOf(intent.Target), intent.Issuer);
+
+                case IntentKind.PumpRepairProgress:
+                    return Maintenance.Repair(this, FeedPumps.IndexOf(intent.Target), intent.Issuer);
+
+                case IntentKind.PumpTest:
+                    return Maintenance.StartTest(this, FeedPumps.IndexOf(intent.Target));
+
+                case IntentKind.PumpRemoveLockout:
+                    return Maintenance.RemoveLockout(this, FeedPumps.IndexOf(intent.Target));
 
                 default:
                     return false;
             }
+        }
+
+        // The player picked a mission. Only this path (and StartPumpMission) may start the pump mission's fault; the
+        // plain AssistantEngine.SelectMission also runs on restore and preset loads and must never inject (KTD9).
+        private void SelectMissionFromPlayer(int index)
+        {
+            Assistant.SelectMission(index, this);
+            if (Assistant.ActiveMissionIndex != AssistantEngine.PumpMissionIndex) return;
+            PumpMissionAckSeqStart = AlarmAckSeq;
+            // A repair already finished (pump A repaired, testing, test passed or available) is in RepairCount but belongs to
+            // this mission, so step 9 compares against one less.
+            var stateA = Pumps.StateOf(FeedPumps.FaultablePumpIndex);
+            bool repairDone = stateA == FeedPumpState.Repaired || stateA == FeedPumpState.Testing
+                              || stateA == FeedPumpState.TestPassed || stateA == FeedPumpState.Available;
+            PumpMissionRepairCountStart = Math.Max(0, Pumps.RepairCount - (repairDone ? 1 : 0));
+            PumpAAlarmAcked = false;
+            // A fault or maintenance already in progress is adopted; InjectPumpFault refuses anything but a healthy running pump A.
+            InjectPumpFault(FeedPumps.EquipmentIds[FeedPumps.FaultablePumpIndex], FeedPumps.MildFaultSeverity);
+        }
+
+        /// <summary>Guided start: selects the pump mission as the player and injects its mild fault once (adopts an existing fault).</summary>
+        public void StartPumpMission()
+        {
+            SelectMissionFromPlayer(AssistantEngine.PumpMissionIndex);
+        }
+
+        // Test-only: leaves the feed ceiling at its "no limit" default so tests can compare runs with and without it.
+        // Never set in production, never serialized, off by default.
+        internal bool DisableFeedCeilingForTests;
+
+        internal void SyncFeedCeiling()
+        {
+            Thermal.FeedPumpCapacityFrac = DisableFeedCeilingForTests ? double.PositiveInfinity : Pumps.TotalRunningCapacityFrac;
+        }
+
+        // Chaos fault injection: only a healthy, running pump A takes a fault; anything else changes nothing.
+        public bool InjectPumpFault(string equipmentId, double severity)
+        {
+            int i = FeedPumps.IndexOf(equipmentId);
+            if (i < 0 || !Pumps.InjectBearingFault(i, severity)) return false;
+            FaultSchedule.NoteInjected();
+            SyncFeedCeiling();
+            return true;
+        }
+
+        // A finished repair of a pump: restores health, clears the trip, counts the repair and restarts the schedule's healthy interval.
+        public bool CompletePumpRepair(int pumpIndex)
+        {
+            if (!Pumps.RestoreHealthy(pumpIndex)) return false;
+            FaultSchedule.ResetProgress();
+            SyncFeedCeiling();
+            return true;
+        }
+
+        // Steps the pumps and the schedule, and hands the running capacity to Thermal as the feed ceiling.
+        private void StepFeedPumps(double dt)
+        {
+            Pumps.Step(dt);
+            if (!Pumps.IsHighVibration(FeedPumps.FaultablePumpIndex)) PumpAAlarmAcked = false;
+            bool aHealthyRunning = Pumps.IsHealthyRunning(FeedPumps.FaultablePumpIndex);
+            if (FaultSchedule.Advance(dt, aHealthyRunning, Thermal.FeedwaterDeliveredFrac, Pumps.RepairCount))
+                InjectPumpFault(FeedPumps.EquipmentIds[FeedPumps.FaultablePumpIndex], FaultSchedule.FaultSeverity);
+            SyncFeedCeiling();
         }
 
         private int ResolveBankIndex(string target)
@@ -367,6 +470,7 @@ namespace ReactorSim
             // dt == 0 is a documented no-op (verification EDGE-01).
             if (double.IsNaN(dt) || dt < 0.0 || dt > MaxStepSeconds)
                 throw new ArgumentOutOfRangeException(nameof(dt), dt, "Plant.Step dt must be finite, >= 0 and <= " + MaxStepSeconds + " s");
+            Maintenance.Step(this, dt);
             int sub = Math.Max(1, (int)Math.Ceiling(dt / 0.2));
             double h = dt / sub;
             for (int i = 0; i < sub; i++)
@@ -381,6 +485,7 @@ namespace ReactorSim
                 Core.StepPoisons(h, modDensity, Chemistry.IonExchangeRate);
                 Core.StepDecayHeat(h);
 
+                StepFeedPumps(h);
                 CheckProtection(); // before integration: a restored or reset state at the setpoint must latch before relief drains it
                 Thermal.Step(h, Core.TotalHeatPower * RatedThermalKW);
                 Bop.Step(h, Thermal);
@@ -442,6 +547,9 @@ namespace ReactorSim
                 Mode = Mode.ToString(),
                 Scrammed = Scrammed,
                 AlarmAckSeq = AlarmAckSeq,
+                PumpMissionAckSeqStart = PumpMissionAckSeqStart,
+                PumpMissionRepairCountStart = PumpMissionRepairCountStart,
+                PumpAAlarmAcked = PumpAAlarmAcked,
                 AssistTier = (int)Assistant.Tier,
                 ActiveMissionIndex = Assistant.ActiveMissionIndex,
 
@@ -511,8 +619,13 @@ namespace ReactorSim
                 HotwellInventoryFrac = Bop.HotwellInventoryFrac,
                 BopTripMask = Bop.TripMask,
                 BopTripMeasured = Bop.TripMeasured(),
-                BopOutOfSyncSeconds = Bop.OutOfSyncSeconds
+                BopOutOfSyncSeconds = Bop.OutOfSyncSeconds,
+                FaultScheduleEnabled = FaultSchedule.Enabled,
+                FaultScheduleSeed = FaultSchedule.Seed,
+                FaultScheduleArmedSeconds = FaultSchedule.ArmedSeconds
             };
+            Pumps.Capture(s);
+            Maintenance.Capture(s);
 
             for (int i = 0; i < 4; i++)
             {
@@ -533,6 +646,9 @@ namespace ReactorSim
                 Mode = parsedMode;
             Scrammed = s.Scrammed;
             AlarmAckSeq = Math.Max(0, s.AlarmAckSeq);
+            PumpMissionAckSeqStart = Math.Max(0, s.PumpMissionAckSeqStart);
+            PumpMissionRepairCountStart = Math.Max(0, s.PumpMissionRepairCountStart);
+            PumpAAlarmAcked = s.PumpAAlarmAcked;
             if (s.AssistTier >= 0 && s.AssistTier <= 3)
                 Assistant.Tier = (AssistTier)s.AssistTier;
             Assistant.SelectMission(s.ActiveMissionIndex, this);
@@ -565,6 +681,12 @@ namespace ReactorSim
                         s.HotwellInventoryFrac, s.BopTripMask, s.BopTripMeasured, s.BopOutOfSyncSeconds);
             Thermal.TurbineStopValveOpen = !Bop.Turbine.Tripped;
             Thermal.FeedwaterAvailabilityFrac = Bop.FeedAvailabilityFrac;
+            Pumps.Restore(s);
+            Maintenance.Restore(s, Pumps.StateOf(FeedPumps.FaultablePumpIndex));
+            FaultSchedule.Enabled = s.FaultScheduleEnabled;
+            FaultSchedule.Seed = s.FaultScheduleSeed;
+            FaultSchedule.ArmedSeconds = !Physics.IsFinite(s.FaultScheduleArmedSeconds) ? 0.0 : Math.Max(0.0, s.FaultScheduleArmedSeconds);
+            SyncFeedCeiling();
 
             double modDensity = Physics.Clamp(Thermal.PrimaryLevelFrac * (1.0 - 0.5 * Thermal.SteamLevelFrac), 0.0, 1.0);
             Core.BaseReactivityPcm = s.BaseReactivityPcm;
@@ -639,6 +761,13 @@ namespace ReactorSim
             Thermal.TurbineStopValveOpen = true;
             Thermal.FeedwaterAvailabilityFrac = 1.0;
             Bop.SetRunning(key == "full-power" || key == "sustained" || key == "nominal");
+            Pumps.Reset();
+            Maintenance.Reset();
+            PumpMissionAckSeqStart = AlarmAckSeq;
+            PumpMissionRepairCountStart = 0;
+            PumpAAlarmAcked = false;
+            FaultSchedule.ResetProgress();
+            SyncFeedCeiling();
 
             UpdateReactivityLedger();
             Assistant.Evaluate(this, 0.0);
@@ -709,6 +838,11 @@ namespace ReactorSim
             RequireFinite(Thermal.TurbineSteamKW, "TurbineSteamKW", where);
             RequireFinite(Thermal.DumpSteamKW, "DumpSteamKW", where);
             RequireFinite(Thermal.FeedwaterDeliveredFrac, "FeedwaterDeliveredFrac", where);
+            for (int i = 0; i < FeedPumps.Count; i++)
+            {
+                RequireFinite(Pumps.VibrationMmS(i), "FeedPump" + i + ".Vibration", where);
+                RequireFinite(Pumps.Condition(i), "FeedPump" + i + ".Condition", where);
+            }
 
             RequireInRange(Core.Power, 0, Physics.PowerMaxAssert, "Power", where);
             RequireInRange(Core.DecayHeatPower, 0, Physics.PowerMaxAssert, "DecayHeatPower", where);

@@ -13,6 +13,7 @@ import bpy
 
 NAMES = ("ReactorCore", "VesselInternals", "RotatingEquipment", "SetDressing", "Crew", "WingCorridor", "WingTurbineHall", "WingDeck", "TurbineHall")
 TURBINE_KEYS = ("Turbine", "Generator", "Condenser", "FeedPumpGroup")
+PUMP_STATION_PIVOTS = ("RS_THL_FeedPumpA_PIV", "RS_THL_FeedPumpA_Panel_PIV", "RS_THL_FeedPumpA_Beacon_PIV", "RS_THL_FeedPumpA_Tag_PIV")
 WING_NAMES = ("WingCorridor", "WingTurbineHall", "WingDeck")
 MASTERS = ("M_PanelSlate", "M_ConsoleBeige", "M_BrushedSteel", "M_DarkRubber",
            "M_CrtScreen", "M_GaugeFace", "M_AnnunciatorEmissive", "M_ContainmentGlass")
@@ -102,7 +103,8 @@ def inspect():
             bound = [row["rs_id"] for row in hall if row["rs_bind"]]
             assert bound == ["ROTOR_TurbineHall_PIV"], "Only the rotor pivot binds to the plant: %r" % bound
             for pivot in ("ROTOR_TurbineHall_PIV", "RS_ROD_RotorAxis_TurbineHall_PIV", *("RS_THL_%s_PIV" % key for key in TURBINE_KEYS),
-                          *("RS_THL_Plate%s_PIV" % key for key in TURBINE_KEYS), *("RS_THL_Plate%s_Text_PIV" % key for key in TURBINE_KEYS)):
+                          *("RS_THL_Plate%s_PIV" % key for key in TURBINE_KEYS), *("RS_THL_Plate%s_Text_PIV" % key for key in TURBINE_KEYS),
+                          *PUMP_STATION_PIVOTS):
                 assert bpy.data.objects.get(pivot), "Missing turbine-hall pivot " + pivot
             axis = bpy.data.objects["RS_ROD_RotorAxis_TurbineHall_PIV"]
             assert axis.parent is bpy.data.objects["ROTOR_TurbineHall_PIV"] and abs(axis.location.length - 1) < 1e-6, "Rotor axis marker must be a unit offset from the rotor pivot"

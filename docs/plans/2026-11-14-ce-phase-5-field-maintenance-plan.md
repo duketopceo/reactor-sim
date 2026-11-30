@@ -25,6 +25,8 @@ Requires the phase 2 connected route and phase 4 controlled-access vertical slic
 4. **Additional failures.** Extend to a valve and an electrical component only after the pump gate. Design fire, leaks and flooding individually with bounded causes, observable symptoms, safety effects, response and recovery; connect radiation effects only when the phase 4 source model supports them.
 5. **Co-op and saving.** Validate host-owned interactions, concurrent repair claims, actor disconnect, late join, inventory transfer and safe rejoin. Version and migrate saves; resumed faults and ongoing tasks must not duplicate or vanish.
 
+First slice (units 1 and 3, one pump): [pump fault repair loop](2026-11-29-1822-feat-pump-fault-repair-loop-plan.md).
+
 ## Acceptance and verification
 
 - In a reproducible fault scenario, desk alarm, wall, field equipment and sound agree. One player can diagnose and complete the pump loop; two can split desk/field duties and reach the same result.

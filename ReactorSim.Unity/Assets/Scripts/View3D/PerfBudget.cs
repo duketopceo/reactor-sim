@@ -15,7 +15,7 @@ namespace ReactorSim
         public const int WingMaxTriangles = 400000;
 
         public static readonly string[] RoomViews = { "seat", "stand", "top", "window-seat", "window-stand", "hall-deck" };
-        public static readonly string[] WingViews = { "corridor", "lift-lobby", "lift", "deck", "turbine-entrance", "turbine-floor" };
+        public static readonly string[] WingViews = { "corridor", "lift-lobby", "lift", "deck", "turbine-entrance", "turbine-floor", "turbine-pump" };
 
         public sealed class Baseline
         {
