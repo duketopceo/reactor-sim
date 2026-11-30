@@ -40,7 +40,7 @@ public static class PumpRepairCheck
     private const int RecoveryTicks = 180;        // sim seconds the plant runs after the restart before the feed is judged
     private const string Operator = "operator";   // PumpStationInteraction.HostOperatorName
     private const string PumpA = PumpStationLayout.EquipmentId;
-    private const string PumpB = "equip.feed_pump_b";
+    private static readonly string PumpB = FeedPumps.EquipmentIds[1];
 
     private const string StageKey = "ReactorSim_PumpRepair_Stage";   // 0 idle, 1 play mode: warm-up then run, 2 wait for exit from play
     private const string StartKey = "ReactorSim_PumpRepair_Start";
@@ -538,7 +538,7 @@ public static class PumpRepairCheck
                 : "the check did NOT catch a START accepted while locked out"));
             yield break;
         }
-        if (!Require(StateA() == FeedPumpState.LockedOut && !Sim.Plant.Pumps.IsRunning(0), "pump A is " + StateA() + " after the refused START, expected LockedOut and stopped")) { Conclude(false); yield break; }
+        if (!Require(StateA() == FeedPumpState.LockedOut && !Sim.Plant.Pumps.IsRunning(FeedPumps.FaultablePumpIndex), "pump A is " + StateA() + " after the refused START, expected LockedOut and stopped")) { Conclude(false); yield break; }
         Ok("pump A START refused while locked out: " + (entry != null ? entry.Error : ""));
 
         // 7. repair with heartbeats; snapshot capture + restore at about half

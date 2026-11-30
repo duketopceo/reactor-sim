@@ -19,8 +19,12 @@ public static class GameSession
     {
         get
         {
-            if (Mode == StartMode.PumpMission) return "pump-mission";
-            return Mode == StartMode.Missions ? "missions" : "sandbox";
+            switch (Mode)
+            {
+                case StartMode.PumpMission: return "pump-mission";
+                case StartMode.Missions: return "missions";
+                default: return "sandbox";
+            }
         }
     }
 }

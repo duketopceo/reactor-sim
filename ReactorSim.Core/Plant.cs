@@ -158,7 +158,7 @@ namespace ReactorSim
                 new ControlRodBank("B", Physics.RodsPerBank, -2000),
                 new ControlRodBank("A", Physics.RodsPerBank, -3000),  // regulating bank
             };
-            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
+            SyncFeedCeiling();
             UpdateReactivityLedger();
         }
 
@@ -339,13 +339,18 @@ namespace ReactorSim
             SelectMissionFromPlayer(AssistantEngine.PumpMissionIndex);
         }
 
+        internal void SyncFeedCeiling()
+        {
+            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
+        }
+
         // Chaos fault injection: only a healthy, running pump A takes a fault; anything else changes nothing.
         public bool InjectPumpFault(string equipmentId, double severity)
         {
             int i = FeedPumps.IndexOf(equipmentId);
             if (i < 0 || !Pumps.InjectBearingFault(i, severity)) return false;
             FaultSchedule.NoteInjected();
-            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
+            SyncFeedCeiling();
             return true;
         }
 
@@ -354,7 +359,7 @@ namespace ReactorSim
         {
             if (!Pumps.RestoreHealthy(pumpIndex)) return false;
             FaultSchedule.ResetProgress();
-            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
+            SyncFeedCeiling();
             return true;
         }
 
@@ -362,12 +367,10 @@ namespace ReactorSim
         private void StepFeedPumps(double dt)
         {
             Pumps.Step(dt);
-            bool aHealthyRunning = Pumps.StateOf(FeedPumps.FaultablePumpIndex) == FeedPumpState.Running
-                                   && !Pumps.IsFaulted(FeedPumps.FaultablePumpIndex)
-                                   && !Pumps.IsTripped(FeedPumps.FaultablePumpIndex);
+            bool aHealthyRunning = Pumps.IsHealthyRunning(FeedPumps.FaultablePumpIndex);
             if (FaultSchedule.Advance(dt, aHealthyRunning, Thermal.FeedwaterDeliveredFrac, Pumps.RepairCount))
                 InjectPumpFault(FeedPumps.EquipmentIds[FeedPumps.FaultablePumpIndex], FaultSchedule.FaultSeverity);
-            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
+            SyncFeedCeiling();
         }
 
         private int ResolveBankIndex(string target)
@@ -666,8 +669,8 @@ namespace ReactorSim
             Maintenance.Restore(s, Pumps.StateOf(FeedPumps.FaultablePumpIndex));
             FaultSchedule.Enabled = s.FaultScheduleEnabled;
             FaultSchedule.Seed = s.FaultScheduleSeed;
-            FaultSchedule.ArmedSeconds = double.IsNaN(s.FaultScheduleArmedSeconds) || double.IsInfinity(s.FaultScheduleArmedSeconds) ? 0.0 : Math.Max(0.0, s.FaultScheduleArmedSeconds);
-            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
+            FaultSchedule.ArmedSeconds = !Physics.IsFinite(s.FaultScheduleArmedSeconds) ? 0.0 : Math.Max(0.0, s.FaultScheduleArmedSeconds);
+            SyncFeedCeiling();
 
             double modDensity = Physics.Clamp(Thermal.PrimaryLevelFrac * (1.0 - 0.5 * Thermal.SteamLevelFrac), 0.0, 1.0);
             Core.BaseReactivityPcm = s.BaseReactivityPcm;
@@ -747,7 +750,7 @@ namespace ReactorSim
             PumpMissionAckSeqStart = AlarmAckSeq;
             PumpMissionRepairCountStart = 0;
             FaultSchedule.ResetProgress();
-            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
+            SyncFeedCeiling();
 
             UpdateReactivityLedger();
             Assistant.Evaluate(this, 0.0);

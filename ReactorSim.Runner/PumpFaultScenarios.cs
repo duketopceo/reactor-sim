@@ -9,8 +9,8 @@ namespace ReactorSim
 {
     internal static class PumpFaultScenarios
     {
-        private const string A = "equip.feed_pump_a";
-        private const string B = "equip.feed_pump_b";
+        private static readonly string A = FeedPumps.EquipmentIds[FeedPumps.FaultablePumpIndex];
+        private static readonly string B = FeedPumps.EquipmentIds[1];
         private const string Operator = "pump-fault";
 
         private static string F(double v) { return v.ToString("F3", CultureInfo.InvariantCulture); }
@@ -38,7 +38,7 @@ namespace ReactorSim
             return !log[log.Count - 1].Rejected;
         }
 
-        private static FeedPumpState StateA(Simulation sim) { return sim.Plant.Pumps.StateOf(0); }
+        private static FeedPumpState StateA(Simulation sim) { return sim.Plant.Pumps.StateOf(FeedPumps.FaultablePumpIndex); }
 
         public static void Verify()
         {
@@ -57,7 +57,7 @@ namespace ReactorSim
             Need(Send(sim, PlantIntent.LockoutPump(A, "field")), "lockout refused on an inspected pump A");
             Need(StateA(sim) == FeedPumpState.LockedOut, "pump A must be LockedOut");
             Need(!Send(sim, PlantIntent.StartPumpAtDesk(A, Operator)), "START while locked out must be refused");
-            Need(StateA(sim) == FeedPumpState.LockedOut && !sim.Plant.Pumps.IsRunning(0), "a refused START must leave pump A locked out and stopped");
+            Need(StateA(sim) == FeedPumpState.LockedOut && !sim.Plant.Pumps.IsRunning(FeedPumps.FaultablePumpIndex), "a refused START must leave pump A locked out and stopped");
             Need(!Send(sim, PlantIntent.TestPump(A, "field")), "test before repair must be refused");
 
             int held = 0;
@@ -83,7 +83,7 @@ namespace ReactorSim
             }
             Need(restored != null, "never reached the mid-repair save point");
             Need(StateA(sim) == FeedPumpState.Repaired, "pump A must be Repaired after the full hold, state " + StateA(sim));
-            Need(sim.Plant.Pumps.RepairCount == 1 && !sim.Plant.Pumps.IsFaulted(0) && !sim.Plant.Pumps.IsTripped(0), "repair must count once and clear the fault and the trip");
+            Need(sim.Plant.Pumps.RepairCount == 1 && !sim.Plant.Pumps.IsFaulted(FeedPumps.FaultablePumpIndex) && !sim.Plant.Pumps.IsTripped(FeedPumps.FaultablePumpIndex), "repair must count once and clear the fault and the trip");
             Console.WriteLine("  [pump-fault] repair held for " + held + " heartbeats, repairCount=" + sim.Plant.Pumps.RepairCount);
 
             Need(Send(sim, PlantIntent.TestPump(A, "field")), "test refused on a repaired pump A");

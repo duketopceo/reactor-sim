@@ -21,6 +21,9 @@ namespace ReactorSim
 
         public static readonly string[] AllPivots = { PumpPivot, PanelPivot, BeaconPivot, TagPivot };
 
+        /// <summary>The pivots whose meshes move or switch at runtime, so they stay out of static batching.</summary>
+        public static readonly string[] MovingPivots = { PumpPivot, BeaconPivot, TagPivot };
+
         public const float StationX = 51.6f, StationY = -1.1f, StationH = 1.2f;
 
         /// <summary>How near the station the operator must stand (plan distance, metres) for the E-key prompt to show.</summary>

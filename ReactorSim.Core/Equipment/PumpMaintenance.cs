@@ -36,7 +36,13 @@ namespace ReactorSim
 
         public double GraceSimSeconds
         {
-            get { return RepairGraceRealSeconds * Math.Max(ClockScale, 1e-6); }
+            get { return GraceSimSecondsAt(ClockScale); }
+        }
+
+        // Real-time grace expressed in sim seconds at a given clock scale.
+        public static double GraceSimSecondsAt(double clockScale)
+        {
+            return RepairGraceRealSeconds * Math.Max(clockScale, 1e-6);
         }
 
         // States in which the pump is tagged out.
@@ -67,14 +73,14 @@ namespace ReactorSim
             if (pumps.StateOf(i) == FeedPumpState.Inspected && !pumps.IsFaulted(i) && !pumps.IsTripped(i))
                 pumps.SetState(i, FeedPumpState.Stopped);
             bool ok = pumps.TryStart(i);
-            plant.Thermal.FeedPumpCapacityFrac = pumps.TotalRunningCapacityFrac;
+            plant.SyncFeedCeiling();
             return ok;
         }
 
         internal bool DeskStop(Plant plant, int i)
         {
             bool ok = plant.Pumps.TryStop(i);
-            plant.Thermal.FeedPumpCapacityFrac = plant.Pumps.TotalRunningCapacityFrac;
+            plant.SyncFeedCeiling();
             return ok;
         }
 
@@ -119,8 +125,7 @@ namespace ReactorSim
                 RepairProgress = 1.0;
                 plant.CompletePumpRepair(i);
                 plant.Pumps.SetState(i, FeedPumpState.Repaired);
-                RepairHolder = "";
-                RepairIdleSeconds = 0.0;
+                ReleaseHolder();
             }
             return true;
         }
@@ -146,10 +151,15 @@ namespace ReactorSim
             return true;
         }
 
-        private void ClearRepairHold()
+        private void ReleaseHolder()
         {
             RepairHolder = "";
             RepairIdleSeconds = 0.0;
+        }
+
+        private void ClearRepairHold()
+        {
+            ReleaseHolder();
             RepairProgress = 0.0;
         }
 
@@ -167,8 +177,7 @@ namespace ReactorSim
             {
                 if (st != FeedPumpState.LockedOut)
                 {
-                    RepairHolder = "";
-                    RepairIdleSeconds = 0.0;
+                    ReleaseHolder();
                 }
                 else if (RepairIdleSeconds >= GraceSimSeconds)
                 {
@@ -234,7 +243,7 @@ namespace ReactorSim
 
         private static double Finite(double v)
         {
-            return double.IsNaN(v) || double.IsInfinity(v) ? 0.0 : v;
+            return Physics.IsFinite(v) ? v : 0.0;
         }
 
         private static double NonNegative(double v)

@@ -208,7 +208,7 @@ namespace ReactorSim.Controls
             double v = s.PumpState[i];
             if (double.IsNaN(v)) return false;
             var state = (FeedPumpState)(int)Math.Round(v);
-            return state == FeedPumpState.Running || state == FeedPumpState.Faulted;
+            return FeedPumps.IsRunningState(state);
         }
     }
 }

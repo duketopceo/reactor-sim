@@ -317,7 +317,7 @@ public static class WingCheck
     private static bool IsUnderPumpStationMover(Transform t)
     {
         for (; t != null; t = t.parent)
-            if (t.name == PumpStationLayout.PumpPivot || t.name == PumpStationLayout.BeaconPivot || t.name == PumpStationLayout.TagPivot) return true;
+            if (System.Array.IndexOf(PumpStationLayout.MovingPivots, t.name) >= 0) return true;
         return false;
     }
 

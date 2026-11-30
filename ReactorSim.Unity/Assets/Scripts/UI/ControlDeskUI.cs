@@ -33,6 +33,7 @@ public class ControlDeskUI : MonoBehaviour
     private bool _stylesReady;
 
     // Rich-text color tags, from theme tokens.
+    private static readonly string[] MissionButtonNames = { "Startup", "Power & SCRAM", "Xenon Pit", "Pump Repair" };
     private static readonly string HexNormal = ThemeColors.Hex(ReactorSim.Ui.Theme.StatusNormal);
     private static readonly string HexOk = ThemeColors.Hex(ReactorSim.Ui.Theme.StatusOk);
     private static readonly string HexWarn = ThemeColors.Hex(ReactorSim.Ui.Theme.StatusCaution);
@@ -503,7 +504,7 @@ public class ControlDeskUI : MonoBehaviour
 
         for (int i = 0; i < a.Missions.Count; i++)
         {
-            string btnLabel = $"M{i + 1}: {(i == 0 ? "Startup" : (i == 1 ? "Power & SCRAM" : (i == 2 ? "Xenon Pit" : "Pump Repair")))}";
+            string btnLabel = $"M{i + 1}: {MissionButtonNames[i >= 0 && i < MissionButtonNames.Length ? i : MissionButtonNames.Length - 1]}";
             if (a.ActiveMissionIndex == i) btnLabel = "[ " + btnLabel + " ]";
             if (GUI.Button(new Rect(x + 26 + i * 152, cy + 10, 146, 28), btnLabel, _buttonStyle))
             {

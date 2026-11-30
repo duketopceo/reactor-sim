@@ -281,7 +281,7 @@ public static class PlantWallMapModel
         double raw = PumpStateValue(s, i);
         if (double.IsNaN(raw)) return double.NaN;
         var state = (FeedPumpState)(int)Math.Round(raw);
-        if (state != FeedPumpState.Running && state != FeedPumpState.Faulted) return 0.0;
+        if (!FeedPumps.IsRunningState(state)) return 0.0;
         if (s.PumpCondition == null || i >= s.PumpCondition.Length || !Finite(s.PumpCondition[i])) return double.NaN;
         return FeedPumps.RatedCapacityFrac * s.PumpCondition[i] * 100.0;
     }

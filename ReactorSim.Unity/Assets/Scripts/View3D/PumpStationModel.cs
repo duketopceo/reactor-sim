@@ -40,7 +40,7 @@ namespace ReactorSim
             int idx = FeedPumps.FaultablePumpIndex;
             if (s.PumpState == null || s.PumpState.Length <= idx) return v;
             double raw = s.PumpState[idx];
-            if (double.IsNaN(raw) || raw < 0.0 || raw > (double)(int)FeedPumpState.Standby || raw != Math.Floor(raw)) return v;
+            if (!FeedPumps.IsKnownState(raw)) return v;
 
             switch ((FeedPumpState)(int)raw)
             {
@@ -77,7 +77,7 @@ namespace ReactorSim
         private static PumpStationView RepairView(PumpStationView v, PlantSnapshot s, string localName, double clockScale)
         {
             string holder = s.PumpRepairHolder ?? "";
-            double grace = PumpMaintenance.RepairGraceRealSeconds * Math.Max(clockScale, 1e-6);
+            double grace = PumpMaintenance.GraceSimSecondsAt(clockScale);
             bool otherHolds = holder.Length > 0 && !string.Equals(holder, localName ?? "", StringComparison.Ordinal)
                               && !(s.PumpRepairIdleSeconds >= grace);
             string pct = Percent(s.PumpRepairProgress);
@@ -120,16 +120,16 @@ namespace ReactorSim
 
         private static bool Running(PlantSnapshot s)
         {
-            if (s == null || !Has(s.PumpState, 0)) return false;
-            double st = s.PumpState[0];
-            return st == (double)(int)FeedPumpState.Running || st == (double)(int)FeedPumpState.Faulted;
+            if (s == null || !Has(s.PumpState, FeedPumps.FaultablePumpIndex)) return false;
+            double st = s.PumpState[FeedPumps.FaultablePumpIndex];
+            return FeedPumps.IsKnownState(st) && FeedPumps.IsRunningState((FeedPumpState)(int)st);
         }
 
         /// <summary>Shake amplitude (metres): zero unless pump A runs above healthy vibration, then scaled to the cap at maximum vibration.</summary>
         public static float ShakeAmplitudeM(PlantSnapshot s)
         {
-            if (!Running(s) || !Has(s.PumpVibrationMmS, 0)) return 0f;
-            double vib = s.PumpVibrationMmS[0];
+            if (!Running(s) || !Has(s.PumpVibrationMmS, FeedPumps.FaultablePumpIndex)) return 0f;
+            double vib = s.PumpVibrationMmS[FeedPumps.FaultablePumpIndex];
             if (double.IsNaN(vib) || vib <= FeedPumps.HealthyVibrationMmS) return 0f;
             double span = FeedPumps.MaxVibrationMmS - FeedPumps.HealthyVibrationMmS;
             double t = Math.Min(1.0, (vib - FeedPumps.HealthyVibrationMmS) / span);
@@ -148,9 +148,9 @@ namespace ReactorSim
         public static bool BeaconOn(PlantSnapshot s)
         {
             if (s == null) return false;
-            if (Has(s.PumpFaultActive, 0) && s.PumpFaultActive[0] > 0.5) return true;
-            if (Has(s.PumpTripped, 0) && s.PumpTripped[0] > 0.5) return true;
-            return Running(s) && Has(s.PumpVibrationMmS, 0) && s.PumpVibrationMmS[0] >= FeedPumps.HighVibrationAlarmMmS;
+            if (Has(s.PumpFaultActive, FeedPumps.FaultablePumpIndex) && s.PumpFaultActive[FeedPumps.FaultablePumpIndex] > 0.5) return true;
+            if (Has(s.PumpTripped, FeedPumps.FaultablePumpIndex) && s.PumpTripped[FeedPumps.FaultablePumpIndex] > 0.5) return true;
+            return Running(s) && Has(s.PumpVibrationMmS, FeedPumps.FaultablePumpIndex) && s.PumpVibrationMmS[FeedPumps.FaultablePumpIndex] >= FeedPumps.HighVibrationAlarmMmS;
         }
 
         /// <summary>Flash phase for the armed beacon (visual only; real time).</summary>
@@ -164,9 +164,9 @@ namespace ReactorSim
         /// <summary>The lockout tag hangs on the panel while pump A is in any tagged-out state.</summary>
         public static bool TagVisible(PlantSnapshot s)
         {
-            if (s == null || !Has(s.PumpState, 0)) return false;
-            double raw = s.PumpState[0];
-            if (double.IsNaN(raw) || raw < 0.0 || raw > (double)(int)FeedPumpState.Standby || raw != Math.Floor(raw)) return false;
+            if (s == null || !Has(s.PumpState, FeedPumps.FaultablePumpIndex)) return false;
+            double raw = s.PumpState[FeedPumps.FaultablePumpIndex];
+            if (!FeedPumps.IsKnownState(raw)) return false;
             return PumpMaintenance.IsLockedOutState((FeedPumpState)(int)raw);
         }
     }

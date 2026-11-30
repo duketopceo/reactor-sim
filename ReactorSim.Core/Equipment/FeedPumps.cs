@@ -42,6 +42,8 @@ namespace ReactorSim
         // (it feeds up to 1.05x), so the pumps carry headroom (plan Risks row 1); FeedPumpDeterminismTests pins it.
         public const double RatedCapacityFrac = 0.6;
 
+        // Vibration levels (mm/s) are original gameplay design choices, not cited plant data: a calm baseline, an
+        // alarm that gives the operator minutes to respond, a trip well above it, and a display ceiling.
         public const double HealthyVibrationMmS = 1.0;
         public const double HighVibrationAlarmMmS = 4.5;
         public const double HighVibrationTripMmS = 11.0;
@@ -109,7 +111,19 @@ namespace ReactorSim
 
         public bool IsRunning(int i)
         {
-            return InRange(i) && (_state[i] == FeedPumpState.Running || _state[i] == FeedPumpState.Faulted);
+            return InRange(i) && IsRunningState(_state[i]);
+        }
+
+        // Running, with or without a bearing fault.
+        public static bool IsRunningState(FeedPumpState s)
+        {
+            return s == FeedPumpState.Running || s == FeedPumpState.Faulted;
+        }
+
+        // Running, no bearing fault and not tripped.
+        public bool IsHealthyRunning(int i)
+        {
+            return StateOf(i) == FeedPumpState.Running && !IsFaulted(i) && !IsTripped(i);
         }
 
         public bool IsFaulted(int i) { return InRange(i) && _faultActive[i]; }
@@ -139,15 +153,6 @@ namespace ReactorSim
                 for (int i = 0; i < Count; i++) sum += CapacityFrac(i);
                 return sum;
             }
-        }
-
-        // The same capacity read from a snapshot (for views that only hold the snapshot).
-        public static double CapacityFromSnapshot(PlantSnapshot s, int i)
-        {
-            if (s == null || i < 0 || i >= Count) return 0.0;
-            var pumps = new FeedPumps();
-            pumps.Restore(s);
-            return pumps.CapacityFrac(i);
         }
 
         private static bool InRange(int i) { return i >= 0 && i < Count; }
@@ -282,12 +287,13 @@ namespace ReactorSim
         // Restore-path guard that does not count toward Physics.SanitizeHits (that counter flags numerics failures on the step path).
         private static double Finite(double v, double fallback)
         {
-            return double.IsNaN(v) || double.IsInfinity(v) ? fallback : v;
+            return Physics.IsFinite(v) ? v : fallback;
         }
 
-        private static bool IsKnownState(double raw)
+        // True for a finite whole number that is a defined FeedPumpState value.
+        public static bool IsKnownState(double raw)
         {
-            if (double.IsNaN(raw) || double.IsInfinity(raw)) return false;
+            if (!Physics.IsFinite(raw)) return false;
             if (raw < 0.0 || raw > (double)(int)FeedPumpState.Standby) return false;
             return raw == Math.Floor(raw);
         }

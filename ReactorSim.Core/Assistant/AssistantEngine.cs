@@ -329,8 +329,7 @@ namespace ReactorSim
                 case FeedPumpState.TestPassed: return 5;
                 case FeedPumpState.Available: return 6;
                 case FeedPumpState.Running:
-                    return !p.Pumps.IsFaulted(FeedPumps.FaultablePumpIndex)
-                           && !p.Pumps.IsTripped(FeedPumps.FaultablePumpIndex)
+                    return p.Pumps.IsHealthyRunning(FeedPumps.FaultablePumpIndex)
                            && p.Pumps.RepairCount > p.PumpMissionRepairCountStart ? 7 : 0;
                 default: return 0;
             }
