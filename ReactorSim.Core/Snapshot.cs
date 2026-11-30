@@ -306,7 +306,8 @@ namespace ReactorSim
             s.PumpMissionRepairCountStart = (int)PlantIntent.ExtractJsonDouble(json, "pumpMissionRepairCountStart", 0);
             s.PumpAAlarmAcked = PlantIntent.ExtractJsonBool(json, "pumpAAlarmAcked", false);
 
-            // Absent keys keep the field initializers: the default pump lineup, healthy.
+            // Absent or null keys keep the field initializers: the default pump lineup, healthy. A present but malformed
+            // array decodes as NaN per pump, which FeedPumps.Restore fails closed.
             s.PumpState = PlantIntent.ExtractJsonDoubleArrayStrict(json, "pumpState") ?? s.PumpState;
             s.PumpVibrationMmS = PlantIntent.ExtractJsonDoubleArrayStrict(json, "pumpVibrationMmS") ?? s.PumpVibrationMmS;
             s.PumpCondition = PlantIntent.ExtractJsonDoubleArrayStrict(json, "pumpCondition") ?? s.PumpCondition;

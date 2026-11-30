@@ -680,5 +680,81 @@ namespace ReactorSim.Tests
             Assert.Equal(FeedPumpState.Stopped, q.Pumps.StateOf(0));
             Assert.True(q.Pumps.IsFaulted(0));
         }
+
+        [Fact]
+        public void TopLevelStringPumpState_DoesNotReadNextArray_AndKeepsDefaults()
+        {
+            var snap = PlantSnapshot.FromJson("{\"pumpState\":\"x\",\"pumpVibrationMmS\":[1,0,1]}");
+            Assert.Equal(3, snap.PumpState.Length);
+            Assert.Equal((double)(int)FeedPumpState.Standby, snap.PumpState[1]);
+            Assert.Equal(1.0, snap.PumpVibrationMmS[0]);
+            var p = new Plant();
+            p.RestoreState(snap);
+            Assert.Equal(FeedPumpState.Running, p.Pumps.StateOf(0));
+            Assert.Equal(FeedPumpState.Standby, p.Pumps.StateOf(1));
+            Assert.Equal(FeedPumpState.Running, p.Pumps.StateOf(2));
+        }
+
+        [Fact]
+        public void UnterminatedPumpStateArray_FailsEveryPumpClosed()
+        {
+            var snap = PlantSnapshot.FromJson("{\"pumpState\":[0,9");
+            Assert.Equal(FeedPumps.Count, snap.PumpState.Length);
+            Assert.All(snap.PumpState, v => Assert.True(double.IsNaN(v)));
+            var p = new Plant();
+            p.RestoreState(snap);
+            for (int i = 0; i < FeedPumps.Count; i++)
+            {
+                Assert.Equal(FeedPumpState.Stopped, p.Pumps.StateOf(i));
+                Assert.True(p.Pumps.IsFaulted(i));
+                Assert.False(p.Pumps.IsRunning(i));
+            }
+        }
+
+        [Fact]
+        public void UnterminatedPumpStateArray_FollowedByOtherKeys_DoesNotBorrowTheirBrackets()
+        {
+            var snap = PlantSnapshot.FromJson("{\"pumpState\":[0,9,\"pumpVibrationMmS\":[1,0,1]}");
+            var p = new Plant();
+            p.RestoreState(snap);
+            Assert.False(p.Pumps.IsRunning(0));
+            Assert.True(p.Pumps.IsFaulted(0));
+        }
+
+        [Theory]
+        [InlineData("pumpFaultActive")]
+        [InlineData("pumpTripped")]
+        public void MalformedFlagArray_FailsClosed_NoNaNReachesPhysics(string key)
+        {
+            var p = new Plant();
+            p.RestoreState(PlantSnapshot.FromJson("{\"" + key + "\":[1,0"));
+            for (int i = 0; i < FeedPumps.Count; i++)
+            {
+                if (key == "pumpTripped") Assert.False(p.Pumps.IsRunning(i));
+                else Assert.True(p.Pumps.IsFaulted(i));
+            }
+            for (int i = 0; i < 50; i++) p.Step(1.0);
+            for (int i = 0; i < FeedPumps.Count; i++)
+            {
+                Assert.True(Physics.IsFinite(p.Pumps.VibrationMmS(i)));
+                Assert.True(Physics.IsFinite(p.Pumps.Condition(i)));
+            }
+        }
+
+        [Theory]
+        [InlineData("pumpVibrationMmS")]
+        [InlineData("pumpCondition")]
+        [InlineData("pumpFaultSeverity")]
+        public void MalformedNumericArray_StaysFiniteAndSane(string key)
+        {
+            var p = new Plant();
+            p.RestoreState(PlantSnapshot.FromJson("{\"" + key + "\":[1,0"));
+            for (int i = 0; i < 50; i++) p.Step(1.0);
+            for (int i = 0; i < FeedPumps.Count; i++)
+            {
+                Assert.True(Physics.IsFinite(p.Pumps.VibrationMmS(i)));
+                Assert.True(Physics.IsFinite(p.Pumps.Condition(i)));
+            }
+        }
     }
 }

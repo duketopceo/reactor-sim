@@ -143,6 +143,15 @@ namespace ReactorSim.Core.Tests
         }
 
         [Fact]
+        public void HoldThrottle_NeverSubmitsWhileSimPaused()
+        {
+            Assert.False(PumpStationModel.ShouldSubmitRepair(1.0, true));
+            Assert.False(PumpStationModel.ShouldSubmitRepair(double.PositiveInfinity, true));
+            Assert.True(PumpStationModel.ShouldSubmitRepair(0.25, false));
+            Assert.False(PumpStationModel.ShouldSubmitRepair(0.2, false));
+        }
+
+        [Fact]
         public void ShakeAmplitude_ZeroWhenHealthyOrStopped_ScalesAndCaps()
         {
             Assert.Equal(0f, PumpStationModel.ShakeAmplitudeM(With(FeedPumpState.Running)));

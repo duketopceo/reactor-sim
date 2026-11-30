@@ -433,6 +433,48 @@ namespace ReactorSim.Tests
             Assert.Equal(4 * PumpMaintenance.RepairQuantum, sim.Plant.Maintenance.RepairProgress, 9);
         }
 
+        [Fact]
+        public void HeartbeatEveryTick_AtHalfSpeedWithOneSecondTicks_CompletesRepair()
+        {
+            var sim = Interactive();
+            FaultAndStopA(sim);
+            Do(sim, PlantIntent.LockoutPump(A, "alice"));
+            Do(sim, PlantIntent.SetTimeScale(0.5, "t"));
+            Assert.Equal(0.5, sim.Clock.EffectiveScale);
+            for (int i = 0; i < 20 && StateA(sim) == FeedPumpState.LockedOut; i++)
+                Assert.True(Do(sim, PlantIntent.RepairPump(A, "alice")));
+            Assert.Equal(FeedPumpState.Repaired, StateA(sim));
+        }
+
+        [Fact]
+        public void HeartbeatEveryTick_AtNormalSpeedWithFiveSecondTicks_CompletesRepair()
+        {
+            var sim = FullPower();
+            FaultAndStopA(sim);
+            Do(sim, PlantIntent.LockoutPump(A, "alice"));
+            Do(sim, PlantIntent.SetTimeScale(1.0, "t"));
+            Assert.Equal(1.0, sim.Clock.EffectiveScale);
+            Assert.True(sim.TickDt >= 5.0 - 1e-9);
+            for (int i = 0; i < 20 && StateA(sim) == FeedPumpState.LockedOut; i++)
+                Assert.True(Do(sim, PlantIntent.RepairPump(A, "alice")));
+            Assert.Equal(FeedPumpState.Repaired, StateA(sim));
+        }
+
+        [Fact]
+        public void HolderWhoStopsHeartbeating_StillExpiresAfterAboutTwoRealSeconds()
+        {
+            var sim = Interactive();
+            FaultAndStopA(sim);
+            Do(sim, PlantIntent.LockoutPump(A, "alice"));
+            Do(sim, PlantIntent.SetTimeScale(0.5, "t"));
+            for (int i = 0; i < 3; i++) Assert.True(Do(sim, PlantIntent.RepairPump(A, "alice")));
+            int ticks = 0;
+            while (sim.Plant.Maintenance.RepairHolder.Length > 0 && ticks < 100) { sim.Tick(); ticks++; }
+            double realSeconds = ticks * sim.TickDt / sim.Clock.EffectiveScale;
+            Assert.InRange(realSeconds, 1.5, 4.5);
+            Assert.Equal(0.0, sim.Plant.Maintenance.RepairProgress);
+        }
+
         // ---- test phase (KTD6) ----
 
         [Fact]

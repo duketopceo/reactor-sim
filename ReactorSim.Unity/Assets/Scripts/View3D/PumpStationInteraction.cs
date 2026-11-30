@@ -82,9 +82,11 @@ public class PumpStationInteraction : MonoBehaviour
         string me = LocalOperatorName();
         if (current.Action == PumpAction.Repair)
         {
+            // No heartbeat while the sim clock is paused: it would queue and apply a quantum on the first tick after resume.
+            // The timer is left alone, so resuming with E still held sends the next heartbeat at once.
             if (held)
             {
-                if (PumpStationModel.ShouldSubmitRepair(realTime - lastRepairSubmit))
+                if (PumpStationModel.ShouldSubmitRepair(realTime - lastRepairSubmit, bridge.Paused))
                 {
                     lastRepairSubmit = realTime;
                     Submit(PlantIntent.RepairPump(PumpStationLayout.EquipmentId, me));

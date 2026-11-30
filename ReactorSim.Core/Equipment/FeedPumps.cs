@@ -269,8 +269,11 @@ namespace ReactorSim
                 double raw = At(s.PumpState, i, (double)(int)DefaultState(i));
                 bool known = IsKnownState(raw);
                 var state = known ? (FeedPumpState)(int)raw : FeedPumpState.Stopped;
-                bool fault = !known || state == FeedPumpState.Faulted || At(s.PumpFaultActive, i, 0.0) >= 0.5;
-                bool tripped = At(s.PumpTripped, i, 0.0) >= 0.5;
+                // A non-finite flag (malformed snapshot entry) fails closed: faulted and tripped, never silently healthy.
+                double faultRaw = At(s.PumpFaultActive, i, 0.0);
+                double trippedRaw = At(s.PumpTripped, i, 0.0);
+                bool fault = !known || state == FeedPumpState.Faulted || !Physics.IsFinite(faultRaw) || faultRaw >= 0.5;
+                bool tripped = !Physics.IsFinite(trippedRaw) || trippedRaw >= 0.5;
                 if (state == FeedPumpState.Running && fault) state = FeedPumpState.Faulted;
                 if (tripped && (state == FeedPumpState.Running || state == FeedPumpState.Faulted)) state = FeedPumpState.Stopped;
 

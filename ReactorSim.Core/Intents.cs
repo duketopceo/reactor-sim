@@ -563,8 +563,10 @@ namespace ReactorSim
         }
 
         // Strict array reader for the pump keys: reads only the value immediately after the key. A missing key, a null
-        // value or anything that is not an array gives null (caller keeps its defaults); an entry that is null or not a
-        // number decodes as NaN, never as 0, so FeedPumps.Restore can fail closed on it.
+        // value or any value that is not an array gives null (caller keeps its defaults). A value that opens an array but
+        // is malformed (no closing bracket, or the first closing bracket belongs to a later key or object) gives one NaN
+        // per pump, so FeedPumps.Restore fails every affected pump closed rather than keeping healthy defaults. An entry
+        // that is null or not a number decodes as NaN, never as 0.
         internal static double[] ExtractJsonDoubleArrayStrict(string json, string key)
         {
             string pattern = "\"" + key + "\"";
@@ -576,8 +578,9 @@ namespace ReactorSim
             while (b1 < json.Length && char.IsWhiteSpace(json[b1])) b1++;
             if (b1 >= json.Length || json[b1] != '[') return null;
             int b2 = json.IndexOf(']', b1 + 1);
-            if (b2 < 0) return null;
+            if (b2 < 0) return AllNaN(FeedPumps.Count);
             string inner = json.Substring(b1 + 1, b2 - b1 - 1);
+            if (inner.IndexOfAny(new[] { '[', '{', '}', ':' }) >= 0) return AllNaN(FeedPumps.Count);
             if (inner.Trim().Length == 0) return new double[0];
             string[] parts = inner.Split(',');
             var arr = new double[parts.Length];
@@ -586,6 +589,13 @@ namespace ReactorSim
                 double v;
                 arr[i] = double.TryParse(parts[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : double.NaN;
             }
+            return arr;
+        }
+
+        private static double[] AllNaN(int count)
+        {
+            var arr = new double[count];
+            for (int i = 0; i < count; i++) arr[i] = double.NaN;
             return arr;
         }
     }

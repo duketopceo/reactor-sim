@@ -30,6 +30,9 @@ namespace ReactorSim
         public double ClockScale { get; set; } = 1.0;
 
         private bool _quantumThisTick;
+        // Set by an accepted repair heartbeat; the same tick's Step consumes it and accrues no idle time, so a holder who
+        // heartbeats every tick is never expired by a tick that spans the grace in real seconds. Transient, not serialized.
+        private bool _heartbeatThisTick;
 
         public double TestProgress
         {
@@ -52,6 +55,7 @@ namespace ReactorSim
             TestElapsedSeconds = 0.0;
             ClockScale = 1.0;
             _quantumThisTick = false;
+            _heartbeatThisTick = false;
         }
 
         // ---- Intent handlers (each returns false when refused and changes nothing) ----
@@ -110,6 +114,7 @@ namespace ReactorSim
 
             RepairHolder = who;
             RepairIdleSeconds = 0.0;
+            _heartbeatThisTick = true;
             if (_quantumThisTick) return true; // accepted and holds, but one quantum per tick at most
             _quantumThisTick = true;
             RepairProgress = Math.Min(1.0, RepairProgress + RepairQuantum);
@@ -161,6 +166,8 @@ namespace ReactorSim
         public void Step(Plant plant, double dt)
         {
             _quantumThisTick = false;
+            bool heartbeat = _heartbeatThisTick;
+            _heartbeatThisTick = false;
             if (!(dt > 0.0)) return;
             var pumps = plant.Pumps;
             int i = FeedPumps.FaultablePumpIndex;
@@ -176,7 +183,7 @@ namespace ReactorSim
                 {
                     ClearRepairHold(); // idle past the grace: progress resets and the hold frees
                 }
-                else if (ClockScale > 0.0)
+                else if (!heartbeat && ClockScale > 0.0)
                 {
                     RepairIdleSeconds += dt / ClockScale;
                 }
@@ -232,6 +239,7 @@ namespace ReactorSim
             else
                 TestElapsedSeconds = stateA == FeedPumpState.TestPassed ? TestDurationSeconds : 0.0;
             _quantumThisTick = false;
+            _heartbeatThisTick = false;
         }
 
         private static double Finite(double v)

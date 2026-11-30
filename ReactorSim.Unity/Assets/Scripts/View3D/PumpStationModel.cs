@@ -115,6 +115,15 @@ namespace ReactorSim
             return secondsSinceLastSubmit >= RepairHeartbeatSeconds - 1e-9;
         }
 
+        /// <summary>
+        /// Same throttle, but never while the sim clock is paused: a heartbeat sent during a pause would queue and then apply a
+        /// repair quantum on the first tick after resume from input given while paused.
+        /// </summary>
+        public static bool ShouldSubmitRepair(double secondsSinceLastSubmit, bool simPaused)
+        {
+            return !simPaused && ShouldSubmitRepair(secondsSinceLastSubmit);
+        }
+
         private static bool Has(double[] a, int i) { return a != null && a.Length > i; }
 
         private static bool Running(PlantSnapshot s)
