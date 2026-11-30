@@ -119,6 +119,18 @@
    "eye_height": 1.65,
    "heading_deg": 90.0,
    "note": "on the turbine hall floor, facing along it"
+  },
+  "ROUTE_FEED_PUMP_A": {
+   "route_id": "route.feed_pump_a",
+   "room": "room.turbine_hall",
+   "pos": [
+    50.9,
+    0.9
+   ],
+   "floor_h": 0.0,
+   "eye_height": 1.65,
+   "heading_deg": 166.0,
+   "note": "in the turbine hall walk lane beside the feed pump A panel, facing pump A"
   }
  },
  "arc": {

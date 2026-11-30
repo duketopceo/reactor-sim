@@ -78,6 +78,8 @@ public static class WingBuilder
             equipmentPivots[TurbineHallModel.EquipmentPivot(id)] = TurbineRoot;
             equipmentPivots[TurbineHallModel.PlatePivot(id)] = TurbineRoot;
         }
+        equipmentPivots[PumpStationLayout.PumpPivot] = TurbineRoot;
+        equipmentPivots[PumpStationLayout.PanelPivot] = TurbineRoot;   // the beacon and tag pivots are its children
         Adopt(equipmentFbx, equipmentPivots, roots);
         Adopt(deckFbx, new Dictionary<string, string> { { "RS_WNG_DeckTunnel_PIV", DeckRoot }, { "RS_WNG_DeckRails_PIV", DeckRoot } }, roots);
 
@@ -111,6 +113,14 @@ public static class WingBuilder
         if (rotor != null)
             foreach (var t in rotor.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, 0);
         else Debug.LogError("[WingBuilder] " + TurbineHallModel.RotorPivot + " not found; the turbine rotor will not turn.");
+        // Pump A shakes and its beacon and lockout tag switch on and off, so their meshes stay out of static batching too.
+        foreach (string pivot in new[] { PumpStationLayout.PumpPivot, PumpStationLayout.BeaconPivot, PumpStationLayout.TagPivot })
+        {
+            var moving = ControlRoomSceneBuilder.FindDeep(roots[TurbineRoot].transform, pivot);
+            if (moving != null)
+                foreach (var t in moving.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, 0);
+            else Debug.LogError("[WingBuilder] " + pivot + " not found; the pump station will not move.");
+        }
         roots[TurbineRoot].AddComponent<TurbineHallBinder>();
 
         var lift = roots[LiftRoot].AddComponent<LiftInteraction>();

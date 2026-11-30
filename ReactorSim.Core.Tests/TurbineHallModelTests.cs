@@ -211,6 +211,24 @@ public class TurbineHallModelTests
     }
 
     [Fact]
+    public void FeedPumpARoutePointIsInTheWalkLaneFacingThePumpAndOutsideEveryFootprint()
+    {
+        var p = RouteGraph.RoutePoints.First(r => r.Id == "route.feed_pump_a");
+        Assert.Equal("room.turbine_hall", p.RoomId);
+        Assert.InRange(p.Y, TurbineHallModel.LaneMinY, TurbineHallModel.LaneMaxY);
+        // Heading runs from +y toward +x. The point must face pump A (x 52.3, y -4.6 centre) to within 5 degrees.
+        double toPump = Math.Atan2(52.3 - p.X, -4.6 - p.Y) * 180.0 / Math.PI;
+        if (toPump < 0) toPump += 360.0;
+        Assert.InRange(Math.Abs(toPump - p.HeadingDeg), 0.0, 5.0);
+        Assert.InRange(Math.Abs(p.X - 52.3f), 0f, 2.0f);   // within two metres of level with pump A
+        foreach (string id in TurbineHallModel.EquipmentIds)
+        {
+            var f = TurbineHallModel.Footprint(id);
+            Assert.False(p.X > f.MinX - 0.5f && p.X < f.MaxX + 0.5f && p.Y > f.MinY - 0.5f && p.Y < f.MaxY + 0.5f, id + " covers route.feed_pump_a");
+        }
+    }
+
+    [Fact]
     public void FootprintsDoNotOverlapEachOther()
     {
         var ids = TurbineHallModel.EquipmentIds;

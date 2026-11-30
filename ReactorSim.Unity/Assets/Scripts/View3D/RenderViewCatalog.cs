@@ -52,6 +52,8 @@ namespace ReactorSim
             // World rework U6: the turbine hall, from just inside the entrance and from the floor point nearer the equipment.
             list.Add(Routed("turbine-entrance", "route.turbine_entrance", "Wing_TurbineHall"));
             list.Add(Routed("turbine-floor", "route.turbine_floor", "Wing_TurbineHall"));
+            // Pump fault repair loop U4: the pump station, from the walk lane in front of feed pump A looking at it and its panel.
+            list.Add(Routed("turbine-pump", "route.feed_pump_a", "Wing_TurbineHall"));
             // World rework U4: two tinted crew avatars at two STAND_ points facing the camera; the pose is derived from the scene's stand anchors.
             list.Add(new ViewDef { Name = "crew", AnchorName = "STAND_Center", RoomId = RouteGraph.ControlRoomId, RootName = "CrewAvatars", X = cx, Y = cy, H = eye, HeadingDeg = 0f });
             Views = list;

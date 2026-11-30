@@ -351,7 +351,7 @@ namespace ReactorSim.Core.Tests
                 "landing.lift_lower", "landing.lift_upper",
                 "plate.control_door", "plate.lift_lobby", "plate.turbine_entrance",
                 "route.door_east", "route.corridor_mid", "route.lift_lobby", "route.lift_lower", "route.lift_upper",
-                "route.deck_rim", "route.turbine_entrance", "route.turbine_floor"
+                "route.deck_rim", "route.turbine_entrance", "route.turbine_floor", "route.feed_pump_a"
             }, ids.ToArray());
         }
 

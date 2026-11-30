@@ -134,7 +134,7 @@ namespace ReactorSim.Core.Tests
                 Assert.Equal(baseline[v].Batches, l.MaxBatches);
                 Assert.False(l.MaxTriangles.HasValue);
             }
-            foreach (string v in new[] { "corridor", "lift-lobby", "lift", "deck", "turbine-entrance", "turbine-floor" })
+            foreach (string v in new[] { "corridor", "lift-lobby", "lift", "deck", "turbine-entrance", "turbine-floor", "turbine-pump" })
             {
                 var l = PerfBudget.LimitsFor(v, baseline, out err);
                 Assert.Equal(600, l.MaxBatches);
