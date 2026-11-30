@@ -114,7 +114,10 @@ namespace ReactorSim.Tests
         {
             // ClassOf throws for an unmapped kind, so adding an enum member without a class fails here.
             var cls = PlantIntent.ClassOf(kind);
-            Assert.Equal(kind == IntentKind.LoadPreset || kind == IntentKind.SetTimeScaleDev ? IntentClass.Dev : IntentClass.Player, cls);
+            IntentClass expected = kind == IntentKind.LoadPreset || kind == IntentKind.SetTimeScaleDev ? IntentClass.Dev
+                : kind == IntentKind.InjectPumpFault ? IntentClass.Chaos
+                : IntentClass.Player;
+            Assert.Equal(expected, cls);
         }
 
         [Fact]
@@ -197,10 +200,17 @@ namespace ReactorSim.Tests
         // ---- U17: AcknowledgeAlarms ----
 
         [Fact]
-        public void AcknowledgeAlarms_IsAppendedLast_AndSerializesByName()
+        public void ExistingKinds_KeepTheirOrdinals_NewKindsAreAppended_AndAcknowledgeAlarmsSerializesByName()
         {
+            // Kinds serialize by name but are also pinned by ordinal: new kinds go after InjectPumpFault, never before an old one.
+            Assert.Equal(0, (int)IntentKind.RodBankTarget);
+            Assert.Equal(18, (int)IntentKind.LoadPreset);
+            Assert.Equal(25, (int)IntentKind.ResetBopTrips);
+            Assert.Equal(30, (int)IntentKind.SkipAhead);
+            Assert.Equal(31, (int)IntentKind.AcknowledgeAlarms);
+            Assert.Equal(32, (int)IntentKind.InjectPumpFault);
             var kinds = (IntentKind[])Enum.GetValues(typeof(IntentKind));
-            Assert.Equal(IntentKind.AcknowledgeAlarms, kinds[kinds.Length - 1]);
+            Assert.Equal(IntentKind.InjectPumpFault, kinds[kinds.Length - 1]);
             Assert.Contains("\"kind\":\"AcknowledgeAlarms\"", PlantIntent.AcknowledgeAlarms("x").ToJson());
             var back = PlantIntent.FromJson(PlantIntent.AcknowledgeAlarms("x").ToJson());
             Assert.Equal(IntentKind.AcknowledgeAlarms, back.Kind);

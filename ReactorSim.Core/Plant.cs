@@ -110,6 +110,9 @@ namespace ReactorSim
         public ThermalHydraulics Thermal = new ThermalHydraulics();
         public Chemistry Chemistry = new Chemistry();
         public BalanceOfPlant Bop = new BalanceOfPlant();
+        // Feed pumps A, B, C and the free-play fault schedule (U1). Delivered feed is capped by the running pumps' capacity.
+        public FeedPumps Pumps = new FeedPumps();
+        public FaultSchedule FaultSchedule = new FaultSchedule();
         public ControlRodBank[] Banks;
         public OperatingMode Mode = OperatingMode.Shutdown;
         public bool Scrammed { get; private set; }
@@ -150,6 +153,7 @@ namespace ReactorSim
                 new ControlRodBank("B", Physics.RodsPerBank, -2000),
                 new ControlRodBank("A", Physics.RodsPerBank, -3000),  // regulating bank
             };
+            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
             UpdateReactivityLedger();
         }
 
@@ -279,9 +283,43 @@ namespace ReactorSim
                     AlarmAckSeq++;
                     return true;
 
+                case IntentKind.InjectPumpFault:
+                    return InjectPumpFault(intent.Target, intent.Value);
+
                 default:
                     return false;
             }
+        }
+
+        // Chaos fault injection: only a healthy, running pump A takes a fault; anything else changes nothing.
+        public bool InjectPumpFault(string equipmentId, double severity)
+        {
+            int i = FeedPumps.IndexOf(equipmentId);
+            if (i < 0 || !Pumps.InjectBearingFault(i, severity)) return false;
+            FaultSchedule.NoteInjected();
+            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
+            return true;
+        }
+
+        // A finished repair of a pump: restores health, clears the trip, counts the repair and restarts the schedule's healthy interval.
+        public bool CompletePumpRepair(int pumpIndex)
+        {
+            if (!Pumps.RestoreHealthy(pumpIndex)) return false;
+            FaultSchedule.ResetProgress();
+            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
+            return true;
+        }
+
+        // Steps the pumps and the schedule, and hands the running capacity to Thermal as the feed ceiling.
+        private void StepFeedPumps(double dt)
+        {
+            Pumps.Step(dt);
+            bool aHealthyRunning = Pumps.StateOf(FeedPumps.FaultablePumpIndex) == FeedPumpState.Running
+                                   && !Pumps.IsFaulted(FeedPumps.FaultablePumpIndex)
+                                   && !Pumps.IsTripped(FeedPumps.FaultablePumpIndex);
+            if (FaultSchedule.Advance(dt, aHealthyRunning, Thermal.FeedwaterDeliveredFrac, Pumps.RepairCount))
+                InjectPumpFault(FeedPumps.EquipmentIds[FeedPumps.FaultablePumpIndex], FaultSchedule.FaultSeverity);
+            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
         }
 
         private int ResolveBankIndex(string target)
@@ -381,6 +419,7 @@ namespace ReactorSim
                 Core.StepPoisons(h, modDensity, Chemistry.IonExchangeRate);
                 Core.StepDecayHeat(h);
 
+                StepFeedPumps(h);
                 CheckProtection(); // before integration: a restored or reset state at the setpoint must latch before relief drains it
                 Thermal.Step(h, Core.TotalHeatPower * RatedThermalKW);
                 Bop.Step(h, Thermal);
@@ -511,8 +550,12 @@ namespace ReactorSim
                 HotwellInventoryFrac = Bop.HotwellInventoryFrac,
                 BopTripMask = Bop.TripMask,
                 BopTripMeasured = Bop.TripMeasured(),
-                BopOutOfSyncSeconds = Bop.OutOfSyncSeconds
+                BopOutOfSyncSeconds = Bop.OutOfSyncSeconds,
+                FaultScheduleEnabled = FaultSchedule.Enabled,
+                FaultScheduleSeed = FaultSchedule.Seed,
+                FaultScheduleArmedSeconds = FaultSchedule.ArmedSeconds
             };
+            Pumps.Capture(s);
 
             for (int i = 0; i < 4; i++)
             {
@@ -565,6 +608,11 @@ namespace ReactorSim
                         s.HotwellInventoryFrac, s.BopTripMask, s.BopTripMeasured, s.BopOutOfSyncSeconds);
             Thermal.TurbineStopValveOpen = !Bop.Turbine.Tripped;
             Thermal.FeedwaterAvailabilityFrac = Bop.FeedAvailabilityFrac;
+            Pumps.Restore(s);
+            FaultSchedule.Enabled = s.FaultScheduleEnabled;
+            FaultSchedule.Seed = s.FaultScheduleSeed;
+            FaultSchedule.ArmedSeconds = double.IsNaN(s.FaultScheduleArmedSeconds) || double.IsInfinity(s.FaultScheduleArmedSeconds) ? 0.0 : Math.Max(0.0, s.FaultScheduleArmedSeconds);
+            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
 
             double modDensity = Physics.Clamp(Thermal.PrimaryLevelFrac * (1.0 - 0.5 * Thermal.SteamLevelFrac), 0.0, 1.0);
             Core.BaseReactivityPcm = s.BaseReactivityPcm;
@@ -639,6 +687,9 @@ namespace ReactorSim
             Thermal.TurbineStopValveOpen = true;
             Thermal.FeedwaterAvailabilityFrac = 1.0;
             Bop.SetRunning(key == "full-power" || key == "sustained" || key == "nominal");
+            Pumps.Reset();
+            FaultSchedule.ResetProgress();
+            Thermal.FeedPumpCapacityFrac = Pumps.TotalRunningCapacityFrac;
 
             UpdateReactivityLedger();
             Assistant.Evaluate(this, 0.0);
@@ -709,6 +760,11 @@ namespace ReactorSim
             RequireFinite(Thermal.TurbineSteamKW, "TurbineSteamKW", where);
             RequireFinite(Thermal.DumpSteamKW, "DumpSteamKW", where);
             RequireFinite(Thermal.FeedwaterDeliveredFrac, "FeedwaterDeliveredFrac", where);
+            for (int i = 0; i < FeedPumps.Count; i++)
+            {
+                RequireFinite(Pumps.VibrationMmS(i), "FeedPump" + i + ".Vibration", where);
+                RequireFinite(Pumps.Condition(i), "FeedPump" + i + ".Condition", where);
+            }
 
             RequireInRange(Core.Power, 0, Physics.PowerMaxAssert, "Power", where);
             RequireInRange(Core.DecayHeatPower, 0, Physics.PowerMaxAssert, "DecayHeatPower", where);

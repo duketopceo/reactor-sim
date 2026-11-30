@@ -17,8 +17,8 @@ namespace ReactorSim.Core.Tests
     {
         private static readonly string[] Levels = { "area", "system", "subsystem", "function", "device" };
 
-        // Kinds no pivot should ever carry (dev/preset plumbing, not player controls).
-        private static readonly string[] ExcludedKinds = { "LoadPreset", "SetTimeScaleDev" };
+        // Kinds no pivot should ever carry (dev/preset plumbing and Chaos fault injection, not player controls).
+        private static readonly string[] ExcludedKinds = { "LoadPreset", "SetTimeScaleDev", "InjectPumpFault" };
 
         private sealed class Row
         {

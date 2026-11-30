@@ -44,6 +44,9 @@ namespace ReactorSim
         public double DumpSteamKW { get; private set; }
         public double ReliefSteamKW { get; private set; }
         public double FeedwaterDeliveredFrac { get; private set; }
+        // Ceiling on delivered feed from the running feed pumps, as a fraction of full-power feed (RatedBoilOffPerSec).
+        // The default (no limit) leaves a standalone ThermalHydraulics unchanged; Plant sets it each step from FeedPumps.
+        public double FeedPumpCapacityFrac { get; set; } = double.PositiveInfinity;
         public const double RatedBoilOffPerSec = 0.0005;              // SG level fraction per s at rated steam
 
         // Preserve the most recent computed outputs across a snapshot restore; the next step recomputes them.
@@ -148,6 +151,8 @@ namespace ReactorSim
             double feedRate = Physics.Clamp(FeedwaterFlowFrac, 0.0, 2.0)
                             * Physics.Clamp(FeedwaterAvailabilityFrac, 0.0, 1.0)
                             * Math.Max(0.0, (0.60 - SecondaryLevelFrac) * 0.01 + boilOffRate);
+            double pumpCeiling = double.IsNaN(FeedPumpCapacityFrac) || FeedPumpCapacityFrac < 0.0 ? 0.0 : FeedPumpCapacityFrac;
+            feedRate = Math.Min(feedRate, pumpCeiling * RatedBoilOffPerSec); // lesser of the demand-driven rate and the running pump capacity
             FeedwaterDeliveredFrac = feedRate / RatedBoilOffPerSec;
             SecondaryLevelFrac = Physics.Clamp(
                 SecondaryLevelFrac + (feedRate - boilOffRate) * dt, 0.05, 1.0);

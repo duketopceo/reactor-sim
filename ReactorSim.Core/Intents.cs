@@ -45,7 +45,9 @@ namespace ReactorSim
         ResumeClock,
         SkipAhead,
         // Operator quality of life (appended: kinds serialize by name)
-        AcknowledgeAlarms
+        AcknowledgeAlarms,
+        // Equipment faults (appended: kinds serialize by name)
+        InjectPumpFault
     }
 
     // KTD2: who may issue an intent. Player and Chaos run in the sandbox; Dev needs Simulation.DevMode.
@@ -116,6 +118,8 @@ namespace ReactorSim
                 case IntentKind.SkipAhead:
                 case IntentKind.AcknowledgeAlarms:
                     return IntentClass.Player;
+                case IntentKind.InjectPumpFault:
+                    return IntentClass.Chaos;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(kind), kind, "IntentKind has no IntentClass mapping");
             }
@@ -234,6 +238,13 @@ namespace ReactorSim
         public static PlantIntent AcknowledgeAlarms(string issuer = "local")
         {
             return new PlantIntent(IntentKind.AcknowledgeAlarms, "Alarms", 0.0, issuer);
+        }
+
+        // Chaos: starts a bearing fault on a healthy, running feed pump (equip.feed_pump_a only). Value is the severity
+        // multiplier (0 or less means full severity). Refused, and logged as rejected, on any other target or state.
+        public static PlantIntent InjectPumpFault(string equipmentId, double severity = 1.0, string issuer = "local")
+        {
+            return new PlantIntent(IntentKind.InjectPumpFault, equipmentId, severity, issuer);
         }
 
         // Clock intents. Player scale requests are clamped to the profile's player range; the Dev
