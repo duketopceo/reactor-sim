@@ -1,0 +1,117 @@
+using System;
+using Xunit;
+using ReactorSim.Instruments;
+
+namespace ReactorSim.Core.Tests
+{
+    // Pure plant-state glow model for the reactor view (view-legibility plan U3, KTD3 and KTD4).
+    public class ReactorViewModelTests
+    {
+        [Fact]
+        public void WaterGlowIsTheFloorAtZeroPower()
+        {
+            Assert.Equal(ReactorViewModel.WaterGlowFloor, ReactorViewModel.WaterGlowMultiplier(0.0), 12);
+            Assert.Equal(ReactorViewModel.WaterGlowFloor, ReactorViewModel.WaterGlowMultiplier(-0.5), 12);
+        }
+
+        [Fact]
+        public void WaterGlowRisesMonotonicallyAndCapsAtFullPower()
+        {
+            double previous = ReactorViewModel.WaterGlowMultiplier(0.0);
+            for (int i = 1; i <= 100; i++)
+            {
+                double now = ReactorViewModel.WaterGlowMultiplier(i / 100.0);
+                Assert.True(now >= previous, "glow must not fall as power rises");
+                previous = now;
+            }
+            Assert.Equal(ReactorViewModel.WaterGlowMax, ReactorViewModel.WaterGlowMultiplier(1.0), 12);
+            Assert.Equal(ReactorViewModel.WaterGlowMax, ReactorViewModel.WaterGlowMultiplier(5.0), 12);
+            Assert.True(ReactorViewModel.WaterGlowMultiplier(0.5) > ReactorViewModel.WaterGlowFloor + 0.5, "half power reads clearly brighter");
+            Assert.True(ReactorViewModel.WaterGlowMultiplier(0.5) < ReactorViewModel.WaterGlowMax);
+        }
+
+        [Fact]
+        public void NonFinitePowerGivesTheFloor()
+        {
+            Assert.Equal(ReactorViewModel.WaterGlowFloor, ReactorViewModel.WaterGlowMultiplier(double.NaN), 12);
+            Assert.Equal(ReactorViewModel.WaterGlowFloor, ReactorViewModel.WaterGlowMultiplier(double.PositiveInfinity), 12);
+            Assert.Equal(ReactorViewModel.WaterGlowFloor, ReactorViewModel.WaterGlowMultiplier(double.NegativeInfinity), 12);
+        }
+
+        [Fact]
+        public void FlashIsZeroUntilAScram()
+        {
+            var flash = new ScramFlash();
+            flash.Update(false, 10.0);
+            Assert.Equal(0.0, flash.Intensity(10.0), 12);
+        }
+
+        [Fact]
+        public void FlashPeaksAtOnceOnTheRisingEdgeAndDecaysToZero()
+        {
+            var flash = new ScramFlash();
+            flash.Update(false, 10.0);
+            flash.Update(true, 11.0);
+            Assert.Equal(ScramFlash.Peak, flash.Intensity(11.0), 12);
+            double previous = flash.Intensity(11.0);
+            for (double t = 11.1; t < 11.0 + ScramFlash.DurationSeconds; t += 0.1)
+            {
+                double now = flash.Intensity(t);
+                Assert.True(now <= previous && now >= 0.0);
+                previous = now;
+            }
+            Assert.Equal(0.0, flash.Intensity(11.0 + ScramFlash.DurationSeconds), 12);
+            Assert.Equal(0.0, flash.Intensity(60.0), 12);
+            Assert.True(ScramFlash.DurationSeconds <= 3.0 && ScramFlash.DurationSeconds >= 1.0);
+        }
+
+        [Fact]
+        public void FlashDoesNotRetriggerWhileScrammedAndRearmsWhenCleared()
+        {
+            var flash = new ScramFlash();
+            flash.Update(true, 5.0);
+            flash.Update(true, 20.0);
+            Assert.Equal(0.0, flash.Intensity(20.0), 12);
+            flash.Update(false, 21.0);
+            flash.Update(true, 30.0);
+            Assert.Equal(ScramFlash.Peak, flash.Intensity(30.0), 12);
+        }
+
+        [Fact]
+        public void FlashFollowsRealTimeNotTheNumberOfUpdates()
+        {
+            var a = new ScramFlash();
+            var b = new ScramFlash();
+            a.Update(true, 0.0);
+            b.Update(true, 0.0);
+            for (int i = 1; i <= 20; i++) a.Update(true, i * 0.05);
+            Assert.Equal(b.Intensity(1.0), a.Intensity(1.0), 12);
+        }
+
+        [Fact]
+        public void FlashIgnoresNonFiniteTime()
+        {
+            var flash = new ScramFlash();
+            flash.Update(true, 1.0);
+            Assert.Equal(0.0, flash.Intensity(double.NaN), 12);
+            Assert.Equal(0.0, flash.Intensity(double.PositiveInfinity), 12);
+        }
+
+        [Fact]
+        public void FrozenPhaseHoldsTheFlashForRenders()
+        {
+            var flash = new ScramFlash();
+            flash.SetPhase(0.3);
+            double held = flash.Intensity(0.0);
+            Assert.True(held > 0.5 && held < ScramFlash.Peak);
+            Assert.Equal(held, flash.Intensity(999.0), 12);
+            flash.Update(false, 5.0);
+            Assert.Equal(held, flash.Intensity(6.0), 12);
+            flash.SetPhase(-1.0);
+            Assert.Equal(0.0, flash.Intensity(0.0), 12);
+            flash.ClearPhase();
+            flash.Update(true, 7.0);
+            Assert.Equal(ScramFlash.Peak, flash.Intensity(7.0), 12);
+        }
+    }
+}

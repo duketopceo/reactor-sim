@@ -21,6 +21,7 @@
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\ControlMapping.cs" Link="Unity\ControlMapping.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\NeedleMath.cs" Link="Unity\NeedleMath.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\GlowMapping.cs" Link="Unity\GlowMapping.cs" />
+    <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\ReactorViewModel.cs" Link="Unity\ReactorViewModel.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\SnapshotMath.cs" Link="Unity\SnapshotMath.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\CsvReader.cs" Link="Unity\CsvReader.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\GaugeSources.cs" Link="Unity\GaugeSources.cs" />

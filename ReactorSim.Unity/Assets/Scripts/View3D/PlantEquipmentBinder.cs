@@ -10,6 +10,8 @@ public class PlantEquipmentBinder : MonoBehaviour
 {
     public PlantBridge bridge;
     private ReactorAssetMotion reactorMotion;
+    private readonly ReactorWaterGlow waterGlow = new ReactorWaterGlow();
+    private readonly ScramFlash scramFlash = new ScramFlash();
 
     private Transform flywheel;
     private Material rackCellMat;
@@ -191,7 +193,10 @@ public class PlantEquipmentBinder : MonoBehaviour
         }
         // Power is a fraction of rated (1.0 = rated); GlowMapping turns it into emission, haze and light, with a dim floor at 0.
         double power = PowerOverride.HasValue ? PowerOverride.Value : s.Power;
-        if (reactorMotion != null) reactorMotion.Apply(s, power, GlowOff, Time.deltaTime);
+        scramFlash.Update(s.Scrammed, Time.unscaledTime);
+        float flash = (float)scramFlash.Intensity(Time.unscaledTime);
+        if (reactorMotion != null) reactorMotion.Apply(s, power, GlowOff, Time.deltaTime, flash);
+        waterGlow.Apply(gameObject, power, GlowOff, flash);
         float shimmer = GlowOff ? 0f : 0.94f + 0.06f * Mathf.Sin(Time.time * 2.3f);
         if (rackCellMat != null && rackCellMat.HasProperty("_EmissionColor"))
             rackCellMat.SetColor("_EmissionColor", RackCellColour * ((float)GlowMapping.RackEmission(power) * shimmer));
@@ -208,6 +213,18 @@ public class PlantEquipmentBinder : MonoBehaviour
         ApplyReliefState(steam.PrimaryRelief, steam.SecondaryRelief);
         ApplyBypass(steam.Bypass);
     }
+
+    /// <summary>Render prepare entry: the water glow for one power, with the SCRAM flash held at a fixed age (negative = none) until ClearFlashPhase.</summary>
+    public void ApplyWaterGlow(double power, bool glowOff, double flashAgeSeconds)
+    {
+        scramFlash.SetPhase(flashAgeSeconds);
+        waterGlow.Apply(gameObject, power, glowOff, (float)scramFlash.Intensity(0.0));
+    }
+
+    /// <summary>Current flash intensity (0..1), frozen or live, for the core motion call of a render.</summary>
+    public float FlashIntensity { get { return (float)scramFlash.Intensity(Time.unscaledTime); } }
+
+    public void ClearFlashPhase() { scramFlash.ClearPhase(); }
 
     /// <summary>Bypass (steam dump) jet at 0..1 intensity from DumpSteamKW; independent of the turbine and of both reliefs.</summary>
     public void ApplyBypass(float intensity)

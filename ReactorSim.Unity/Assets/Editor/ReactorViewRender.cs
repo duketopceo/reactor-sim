@@ -21,11 +21,16 @@ internal static class ReactorViewRender
         public GameObject hall;
     }
 
+    /// <summary>Seconds after the trip at which scram views hold the flash (a visible, still-bright phase of the pulse).</summary>
+    internal const double ScramFlashPhase = 0.3;
+    // Set for the duration of a state view, so the per-frame hold re-applies the same frozen flash phase (null = not rendering a state).
+    private static string activeState;
+
     /// <summary>Prepare and cleanup actions plus the per-frame hold for a plant-state view (RenderViewCatalog.State).</summary>
     internal static void Attach(ref RoomRender.NamedView nv, string state)
     {
         var held = new Held();
-        nv.prepare = () => Enter(held, state);
+        nv.prepare = () => { activeState = state; Enter(held, state); };
         nv.hold = () => ApplyState(FreshSnapshot(), 0f);
         nv.cleanup = () => Exit(held);
     }
@@ -81,6 +86,7 @@ internal static class ReactorViewRender
 
     private static void Exit(Held held)
     {
+        activeState = null;
         var bridge = UnityEngine.Object.FindAnyObjectByType<PlantBridge>();
         if (bridge != null && bridge.Sim != null)
         {
@@ -91,6 +97,8 @@ internal static class ReactorViewRender
             }
             ApplyState(FreshSnapshot(), 0f);
         }
+        var binder = UnityEngine.Object.FindAnyObjectByType<PlantEquipmentBinder>(FindObjectsInactive.Include);
+        if (binder != null) binder.ClearFlashPhase();
         if (held.hall != null) held.hall.SetActive(held.hallWasActive);
     }
 
@@ -103,7 +111,12 @@ internal static class ReactorViewRender
         if (snapshot == null) return;
         var motion = UnityEngine.Object.FindAnyObjectByType<ReactorAssetMotion>(FindObjectsInactive.Include);
         double power = PlantEquipmentBinder.PowerOverride.HasValue ? PlantEquipmentBinder.PowerOverride.Value : snapshot.Power;
-        if (motion != null) motion.Apply(snapshot, power, PlantEquipmentBinder.GlowOff, deltaTime);
+        var binder = UnityEngine.Object.FindAnyObjectByType<PlantEquipmentBinder>(FindObjectsInactive.Include);
+        // Shutdown and half power show no flash; a scram view holds the flash at a fixed phase; frozen for the whole render and perf hold.
+        double flashAge = activeState == RenderViewCatalog.StateScram ? ScramFlashPhase : -1.0;
+        if (binder != null) binder.ApplyWaterGlow(power, PlantEquipmentBinder.GlowOff, flashAge);
+        float flash = binder != null ? binder.FlashIntensity : 0f;
+        if (motion != null) motion.Apply(snapshot, power, PlantEquipmentBinder.GlowOff, deltaTime, flash);
     }
 }
 #endif
