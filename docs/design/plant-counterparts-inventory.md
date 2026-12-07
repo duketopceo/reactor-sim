@@ -38,11 +38,12 @@ This is a source audit of every presentation surface: the desk, the status wall,
 
 | Layer | Source | Current state | Phase 1 owner |
 |---|---|---|---|
-| Pump hum | `PrimaryFlowFrac` | `ProceduralPlantAudio` (non-spatial), Plant mixer group | Hall positioning left to U5 listening pass |
-| Turbine and steam | `TurbineRpm`, `TurbineSteamKW` | Follows delivered steam, so a tripped turbine is silent; Plant mixer group | none |
-| Relief steam | `ReliefOpen`, `SecondaryReliefOpen` | `ReactorSoundMix.PrimaryRelief` and `SecondaryRelief` each drive their own positioned source in `ReactorSoundscape` (at the relief's sparger, where the operator sees it bubble); each relief lift has its own sting (`AlarmFeedback`, Alarms mixer group) | none |
+| Pump hum | `PrimaryFlowFrac` | 3D source at the primary pumps beside the core (`PlantAudioModel.PrimaryPumpsAnchor`), Plant mixer group; level and pitch rise with flow | none |
+| Feed pump hum | `PumpState`, `FeedwaterDeliveredFrac` | One 3D source per feed pump A, B, C in its bay of the feed pump group footprint, sounding only while that pump runs; level rises with delivered feed | none |
+| Turbine and steam | `TurbineRpm`, `TurbineSteamKW` | Follows delivered steam, so a tripped turbine is silent; the steam hiss is a 3D source at the turbine casing's steam end and the turbine hum a 3D source at the rotor, rising with rpm; Plant mixer group | none |
+| Relief steam | `ReliefOpen`, `SecondaryReliefOpen` | `ReactorSoundMix.PrimaryRelief` and `SecondaryRelief` each drive their own 3D source in `ReactorSoundscape` (at the relief's sparger, where the operator sees it bubble); each relief lift has its own sting (`AlarmFeedback`, Alarms mixer group) | none |
 | Bypass steam | `DumpSteamKW` | `ReactorSoundMix.DumpSteam` drives a positioned bypass source; sounds while the turbine is tripped and bypass steam flows | none |
-| Generator and cooling | `GeneratorSynced`, `GeneratorKw`, `CoolingWaterFrac`, `VacuumPumpFrac` | Procedural loops, Plant mixer group (core hum and pool water: Ambience) | none |
+| Generator and cooling | `GeneratorSynced`, `GeneratorKw`, `CoolingWaterFrac`, `VacuumPumpFrac` | 3D loops at the generator and the condenser in the turbine hall (`TurbineHallModel` footprints), Plant mixer group; core hum and pool water are 3D sources in the reactor hall, Ambience group | none |
 | Horn and stings | Horn alarms (`scram`, `bop-trip`, `high-pressure`, `high-fuel-temp`) via `AlarmTracker`, acknowledged by `AlarmAckSeq` | Horn plays in the Alarms mixer group (silent while Alarms is muted or at zero); `AudioPriority` ranks the horn names, SCRAM highest | none |
 | Voice | `VoiceAnnouncer` edge-triggered keys | Lines in one tick are collected and `AudioPriority.Pick` plays the highest rank; a higher-ranked alarm line interrupts a lower one; Voice mixer group | none |
 | Volume | Pause-menu sliders and mutes | Master, Plant, Alarms, Ambience and Voice, each with a slider and a mute, persisted in `UserSettings` (`reactorsim.volume.*` and `reactorsim.mute.*`, full and unmuted when absent). Levels reach the speakers once, through the `ReactorMix` AudioMixer (`MixerBus`, groups under Master) as decibels from `AudioCategories.ToDecibels` (silence at 0, 0 dB at 1); no source or listener volume carries a slider value. Automated runs pause the listener | none |

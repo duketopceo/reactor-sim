@@ -2,10 +2,10 @@ using UnityEngine;
 using ReactorSim;
 using ReactorSim.Controls;
 
-// Phase 2 procedural plant audio: generates all SFX clips in code (no audio assets shipped). Every source is routed to its
-// AudioMixer group (MixerBus); slider levels and mutes reach the speakers only through the mixer, never through a source volume.
-// rcp hum (flow), steam hiss (steam demand), rod clunks (bank movement), button clicks,
-// klaxon (SCRAM/high-temp), geiger (flux) — synthesized oscillators, zero external files.
+// Procedural plant audio: every clip is synthesised in code (PlantSynth, cached once; no audio files). The machinery loops
+// (primary pumps, turbine steam, turbine, feed pumps A/B/C) are 3D sources standing at their equipment
+// (PlantAudioModel.Voices), routed to the mixer by group; the klaxon and the stings are 2D alarm sounds. Levels reach the speakers only
+// through the AudioMixer (MixerBus): no source or listener volume carries a slider value.
 public class ProceduralPlantAudio : MonoBehaviour
 {
     public PlantBridge bridge;
@@ -14,24 +14,32 @@ public class ProceduralPlantAudio : MonoBehaviour
     public AudioSource scramKlaxon;
     public AudioSource sfxSource;
     public AudioSource turbineLoop;
-    // Not serialized into the scene: created at runtime. 2D one-shots in the Alarms group (stings).
+    // Not serialized into the scene: created at runtime.
     private AudioSource alarmSfx;
+    private AudioSource rodSource;
 
-    /// <summary>The Alarms-group one-shot source (stings).</summary>
+    /// <summary>2D one-shots in the Alarms group: stings.</summary>
     public AudioSource AlarmSfx { get { return alarmSfx; } }
+    /// <summary>3D one-shots at the control-rod drives: the per-move clunk.</summary>
+    public AudioSource RodSource { get { return rodSource; } }
 
     /// <summary>The scene's audio, for control sounds (ControlRoom3DBinder plays them through PlayControl).</summary>
     public static ProceduralPlantAudio Instance { get; private set; }
 
-    // The horn sounds while any AudioPriority.HornAlarms condition is raised and not yet acknowledged (tracked per condition).
+    /// <summary>Every source this component owns, for the audio check.</summary>
+    public System.Collections.Generic.IList<SpatialVoice> Voices { get { return voices; } }
+
+    // The klaxon sounds while any AudioPriority.HornAlarms condition is raised and not yet acknowledged (tracked per condition).
     private readonly ReactorSim.Instruments.AlarmTracker hornTracker = new ReactorSim.Instruments.AlarmTracker();
     private PlantSnapshot hornSnap;
     private System.Func<string, bool> hornRaised;
+    private readonly System.Collections.Generic.List<SpatialVoice> voices = new System.Collections.Generic.List<SpatialVoice>();
+    private bool built;
+    private bool hallPlaced;
+    private int appliedVersion = -1;
 
     private double[] lastRodInsertion = new double[4] { 1, 1, 1, 1 };
     private float rodMoveCooldown;
-    private bool built;
-    private int appliedVersion = -1;
 
     private bool HornConditionRaised(string name)
     {
@@ -46,51 +54,68 @@ public class ProceduralPlantAudio : MonoBehaviour
         Build();
     }
 
-    /// <summary>Creates the sources and clips once and routes them to the mixer (Awake calls it; the audio check calls it in edit mode).</summary>
+    /// <summary>Creates the sources and clips once (Awake calls it; the audio check calls it in edit mode). Safe to call again.</summary>
     public void Build()
     {
         if (built) return;
         built = true;
         MixerBus.ConfigureForAutomation();
-        EnsureSources();
-        GenerateClips();
-        MixerBus.Apply(UserSettings.Audio);
-    }
-
-    private void EnsureSources()
-    {
-        if (rcpLoop == null)
-        {
-            rcpLoop = gameObject.AddComponent<AudioSource>();
-            rcpLoop.loop = true;
-            rcpLoop.playOnAwake = true;
-        }
-        if (steamLoop == null)
-        {
-            steamLoop = gameObject.AddComponent<AudioSource>();
-            steamLoop.loop = true;
-            steamLoop.playOnAwake = true;
-        }
         if (scramKlaxon == null)
         {
             scramKlaxon = gameObject.AddComponent<AudioSource>();
             scramKlaxon.loop = true;
+            scramKlaxon.playOnAwake = false;
+            scramKlaxon.spatialBlend = 0f;
+            scramKlaxon.clip = ClipBank.Get(PlantSynth.Keys.Klaxon);
+            MixerBus.Route(scramKlaxon, AudioGroup.Alarms);
         }
         if (sfxSource == null)
-            sfxSource = gameObject.AddComponent<AudioSource>();
-        if (turbineLoop == null)
         {
-            turbineLoop = gameObject.AddComponent<AudioSource>();
-            turbineLoop.loop = true;
-            turbineLoop.volume = 0f;
+            sfxSource = gameObject.AddComponent<AudioSource>();
+            sfxSource.playOnAwake = false;
+            sfxSource.spatialBlend = 0f;
+            MixerBus.Route(sfxSource, AudioGroup.Plant);
         }
-        if (alarmSfx == null) alarmSfx = gameObject.AddComponent<AudioSource>();
-        MixerBus.Route(rcpLoop, AudioGroup.Plant);
-        MixerBus.Route(steamLoop, AudioGroup.Plant);
-        MixerBus.Route(turbineLoop, AudioGroup.Plant);
-        MixerBus.Route(sfxSource, AudioGroup.Plant);
-        MixerBus.Route(scramKlaxon, AudioGroup.Alarms);
-        MixerBus.Route(alarmSfx, AudioGroup.Alarms);
+        if (alarmSfx == null)
+        {
+            alarmSfx = gameObject.AddComponent<AudioSource>();
+            alarmSfx.playOnAwake = false;
+            alarmSfx.spatialBlend = 0f;
+            MixerBus.Route(alarmSfx, AudioGroup.Alarms);
+        }
+        if (rodSource == null)
+        {
+            var go = new GameObject("RodDrive");
+            go.transform.SetParent(transform, false);
+            rodSource = go.AddComponent<AudioSource>();
+            rodSource.playOnAwake = false;
+            rodSource.spatialBlend = 1f;
+            rodSource.rolloffMode = AudioRolloffMode.Logarithmic;
+            rodSource.minDistance = PlantAudioModel.RolloffMinM;
+            rodSource.maxDistance = PlantAudioModel.RolloffMaxM;
+            rodSource.dopplerLevel = 0f;
+            MixerBus.Route(rodSource, AudioGroup.Plant);
+        }
+        foreach (PlantVoiceDef def in PlantAudioModel.Voices)
+        {
+            if (def.Owner != VoiceOwner.Machinery) continue;
+            var voice = SpatialVoice.Create(transform, def);
+            voices.Add(voice);
+            if (def.Name == "PrimaryPumps") rcpLoop = voice.Source;
+            else if (def.Name == "TurbineSteamInlet") steamLoop = voice.Source;
+            else if (def.Name == "Turbine") turbineLoop = voice.Source;
+        }
+        MixerBus.Apply(UserSettings.Audio);
+    }
+
+    /// <summary>Stands the hall-space sources (primary pumps, rod drives) at their anchors in the ReactorHall frame.</summary>
+    public void PlaceHall(Transform hall)
+    {
+        if (hall == null) return;
+        foreach (var v in voices) v.PlaceInHall(hall);
+        var rod = PlantAudioModel.RodDriveAnchor;
+        if (rodSource != null) rodSource.transform.position = hall.TransformPoint(new Vector3(rod.X, rod.Y, rod.Z));
+        hallPlaced = true;
     }
 
     private void OnDestroy()
@@ -152,56 +177,6 @@ public class ProceduralPlantAudio : MonoBehaviour
         return clip;
     }
 
-    private AudioClip MakeTone(float freq, float duration, float volume, bool noise = false)
-    {
-        int rate = 22050;
-        int samples = Mathf.Max(1, (int)(rate * duration));
-        AudioClip clip = AudioClip.Create("proc_" + freq + "_" + volume, samples, 1, rate, false);
-        float[] data = new float[samples];
-        float phase = 0f;
-        System.Random rng = new System.Random((int)(freq * 100));
-        for (int i = 0; i < samples; i++)
-        {
-            float t = i / (float)rate;
-            float v;
-            if (noise)
-                v = (float)(rng.NextDouble() * 2.0 - 1.0) * volume;
-            else
-            {
-                phase += freq / rate;
-                v = Mathf.Sin(phase * Mathf.PI * 2f) * volume;
-            }
-            float env = 1f - (i / (float)(samples - 1));
-            data[i] = v * env;
-        }
-        clip.SetData(data, 0);
-        return clip;
-    }
-
-    // Alternating 520/700 Hz tones with a touch of 2nd harmonic; short fades at tone edges avoid clicks.
-    private AudioClip MakeKlaxon()
-    {
-        const int rate = 22050;
-        const float duration = 2f;
-        int samples = (int)(rate * duration);
-        AudioClip clip = AudioClip.Create("proc_klaxon", samples, 1, rate, false);
-        float[] data = new float[samples];
-        float phase = 0f;
-        for (int i = 0; i < samples; i++)
-        {
-            float t = i / (float)rate;
-            float seg = Mathf.Repeat(t, 1f);
-            float f = seg < 0.5f ? 520f : 700f;
-            phase += f / rate;
-            float segT = Mathf.Repeat(seg, 0.5f);
-            float fade = Mathf.Clamp01(Mathf.Min(segT, 0.5f - segT) / 0.01f);
-            float v = Mathf.Sin(phase * Mathf.PI * 2f) * 0.55f + Mathf.Sin(phase * Mathf.PI * 4f) * 0.2f;
-            data[i] = v * fade * 0.8f;
-        }
-        clip.SetData(data, 0);
-        return clip;
-    }
-
     public enum StingKind { Trip, Relief, SecondaryRelief, Alarm, Chaos }
 
     private readonly System.Collections.Generic.Dictionary<StingKind, AudioClip> stings =
@@ -248,99 +223,40 @@ public class ProceduralPlantAudio : MonoBehaviour
         return clip;
     }
 
-    // Continuous loops have short edge fades instead of a full-second decay and restart.
-    private AudioClip MakeLoopClip(int frequency, bool noise)
+    /// <summary>The per-move rod clunk, one shared cached clip: playing it any number of times allocates no clip.</summary>
+    public void PlayRodClunk()
     {
-        const int rate = 22050, count = rate * 2;
-        var data = new float[count];
-        var rng = new System.Random(177 + frequency);
-        float filtered = 0f;
-        for (int i = 0; i < count; i++)
-        {
-            float t = i / (float)rate;
-            float sample;
-            if (noise)
-            {
-                float n = (float)(rng.NextDouble() * 2 - 1);
-                filtered += (n - filtered) * 0.35f;
-                sample = filtered * 0.55f;
-            }
-            else sample = Mathf.Sin(2f * Mathf.PI * frequency * t) * 0.4f
-                + Mathf.Sin(4f * Mathf.PI * frequency * t) * 0.1f;
-            float fade = Mathf.Min(1f, Mathf.Min(i, count - 1 - i) / (rate * 0.008f));
-            data[i] = sample * fade;
-        }
-        var clip = AudioClip.Create("reactor_loop_" + frequency, count, 1, rate, false);
-        clip.SetData(data, 0);
-        return clip;
-    }
-
-    private void GenerateClips()
-    {
-        if (rcpLoop != null && rcpLoop.clip == null)
-        {
-            rcpLoop.clip = MakeLoopClip(85, false);
-            if (!rcpLoop.isPlaying) rcpLoop.Play();
-        }
-        if (steamLoop != null && steamLoop.clip == null)
-        {
-            steamLoop.clip = MakeLoopClip(0, true);
-            if (!steamLoop.isPlaying) steamLoop.Play();
-        }
-        if (scramKlaxon != null && scramKlaxon.clip == null)
-        {
-            // Two-tone klaxon whoop (loops cleanly: 2 s, four alternating half-second tones).
-            scramKlaxon.clip = MakeKlaxon();
-        }
+        if (rodSource == null) return;
+        rodSource.PlayOneShot(ClipBank.Get(PlantSynth.Keys.RodClunk), PlantAudioModel.RodClunkLevel);
     }
 
     private void Update()
     {
         if (!built) return;
-        // Levels reach the speakers through the mixer only, applied whenever the settings change.
         if (appliedVersion != UserSettings.Version)
         {
             appliedVersion = UserSettings.Version;
             MixerBus.Apply(UserSettings.Audio);
         }
-        if (bridge == null || bridge.Sim == null) return;
-        PlantSnapshot s = bridge.GetSnapshot();
+        if (!hallPlaced)
+        {
+            var hall = HallVisibility.FindHall();
+            if (hall != null) PlaceHall(hall.transform);
+        }
+        PlantSnapshot s = bridge != null && bridge.Sim != null ? bridge.GetSnapshot() : null;
+        float dt = Time.unscaledDeltaTime;
+        foreach (var v in voices) v.Drive(s, dt);
+        if (s == null) return;
 
-        if (rcpLoop != null)
-        {
-            rcpLoop.volume = Mathf.Clamp01((float)s.PrimaryFlowFrac) * 0.8f;
-            rcpLoop.pitch = 0.6f + Mathf.Clamp01((float)s.PrimaryFlowFrac) * 0.8f;
-        }
-        if (steamLoop != null)
-        {
-            // Follow steam delivered to the turbine, not the throttle command: a trip closes its stop valve.
-            float steam = ReactorSoundMix.From(s).TurbineSteam;
-            steamLoop.volume = steam * 0.7f;
-            steamLoop.pitch = 0.7f + steam * 0.6f;
-        }
-        if (turbineLoop != null)
-        {
-            // A hum that rises with turbine speed (rpm 0..3000 and beyond).
-            if (turbineLoop.clip == null)
-            {
-                turbineLoop.clip = MakeLoopClip(110, false);
-                turbineLoop.Play();
-            }
-            float rpmFrac = Mathf.Clamp01((float)s.TurbineRpm / 3000f);
-            turbineLoop.volume = rpmFrac * 0.28f;
-            turbineLoop.pitch = 0.5f + rpmFrac * 0.9f;
-        }
-        if (scramKlaxon != null)
-        {
-            // Acknowledge / silence (AcknowledgeAlarms) quiets the conditions raised so far; a new one sounds again.
-            hornSnap = s;
-            if (hornRaised == null) hornRaised = HornConditionRaised;
-            hornTracker.Update(AudioPriority.HornAlarms, hornRaised, s.AlarmAckSeq);
-            bool sound = hornTracker.AnyUnacked;
-            scramKlaxon.volume = 1f;
-            if (sound && !scramKlaxon.isPlaying) scramKlaxon.Play();
-            if (!sound && scramKlaxon.isPlaying) scramKlaxon.Stop();
-        }
+        // Acknowledge / silence (AcknowledgeAlarms) quiets the conditions raised so far; a new one sounds again.
+        hornSnap = s;
+        if (hornRaised == null) hornRaised = HornConditionRaised;
+        hornTracker.Update(AudioPriority.HornAlarms, hornRaised, s.AlarmAckSeq);
+        bool sound = hornTracker.AnyUnacked;
+        scramKlaxon.volume = 1f;
+        if (sound && !scramKlaxon.isPlaying) scramKlaxon.Play();
+        if (!sound && scramKlaxon.isPlaying) scramKlaxon.Stop();
+
         // Rod clunk when any bank moves.
         rodMoveCooldown -= Time.deltaTime;
         if (s.BankInsertion != null && rodMoveCooldown <= 0f)
@@ -351,12 +267,11 @@ public class ProceduralPlantAudio : MonoBehaviour
                 if (System.Math.Abs(s.BankInsertion[i] - lastRodInsertion[i]) > 0.001) moved = true;
                 lastRodInsertion[i] = s.BankInsertion[i];
             }
-            if (moved && sfxSource != null)
+            if (moved)
             {
-                sfxSource.PlayOneShot(MakeTone(140f, 0.09f, 0.8f), 1f);
+                PlayRodClunk();
                 rodMoveCooldown = 0.15f;
             }
         }
     }
 }
-
