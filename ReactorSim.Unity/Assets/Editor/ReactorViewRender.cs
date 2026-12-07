@@ -61,6 +61,7 @@ internal static class ReactorViewRender
     {
         var bridge = Bridge();
         activeBridge = bridge;
+        PlantEquipmentBinder.RenderHold = true;
         var sim = bridge.Sim;
         lock (bridge.SimLock)
         {
@@ -104,6 +105,7 @@ internal static class ReactorViewRender
     private static void Exit(Held held)
     {
         activeState = null;
+        PlantEquipmentBinder.RenderHold = false;
         if (activeMotion == null && activeBinder == null && activePlates == null) ResolveTargets();
         var bridge = UnityEngine.Object.FindAnyObjectByType<PlantBridge>();
         if (bridge != null && bridge.Sim != null)

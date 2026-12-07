@@ -63,7 +63,7 @@ The window is an underwater pane into the reactor pool. In current renders, half
 
 ### Acceptance Examples
 
-- AE1. Given cold shutdown, the window render shows a dark core, rods fully inserted, no flow streams and the plate reading SHUTDOWN. Covers R3, R4, R5, R9.
+- AE1. Given cold shutdown, the window render shows a dark core, rods fully inserted and the plate reading SHUTDOWN. The cold-shutdown preset keeps primary flow at 1.0 (shutdown power is not stopped flow), so flow streams still show; absent streams are verified with an explicit zero-flow input. Covers R3, R4, R5, R9.
 - AE2. Given half power, the window render shows a lit core, visibly brighter blue water near the core, rods partly withdrawn, moving flow streams and the plate reading AT POWER with about 50%. Covers R3, R4, R5, R7.
 - AE3. Given a SCRAM from full power, the render taken shortly after shows the flash, rods inserted and the plate reading SCRAM. Covers R6, R9.
 - AE4. Given a snapshot with a non-finite coolant temperature, the plate shows N/M for that field. Covers R9.
@@ -226,7 +226,7 @@ flowchart TB
 - **Test scenarios:**
   - Flow rate and speed are zero at zero flow, rise with flow and are capped.
   - Non-finite flow gives zero.
-- **Verification:** the power render shows streams; the shutdown render shows none.
+- **Verification:** the power render shows streams; the shutdown render also shows them, because the cold-shutdown preset keeps primary flow at 1.0 (shutdown power is not stopped flow). No streams at zero flow is verified with an explicit zero-flow input (ReactorViewModelTests).
 
 ### U6. Status plates
 

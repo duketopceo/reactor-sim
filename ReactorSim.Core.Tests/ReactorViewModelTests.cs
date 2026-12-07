@@ -198,5 +198,31 @@ namespace ReactorSim.Core.Tests
             Assert.Equal(ReactorViewModel.FlowMaxRate, ReactorViewModel.FlowRate(3.0), 12);
             Assert.Equal(ReactorViewModel.FlowMaxSpeed, ReactorViewModel.FlowSpeed(3.0), 12);
         }
+
+        [Theory]
+        [InlineData(1.5, 0.0)]
+        [InlineData(0.3, -1.0)]
+        [InlineData(1.5, double.NaN)]
+        public void FlowVelocityScaleClearsWhenNewSpeedIsNotPositive(double oldSpeed, double newSpeed)
+        {
+            Assert.Equal(0.0, ReactorViewModel.FlowVelocityScale(oldSpeed, newSpeed), 12);
+        }
+
+        [Fact]
+        public void FlowVelocityScaleIsTheSpeedRatioForLiveParticles()
+        {
+            Assert.Equal(0.5, ReactorViewModel.FlowVelocityScale(1.5, 0.75), 12);
+            Assert.Equal(2.0, ReactorViewModel.FlowVelocityScale(0.75, 1.5), 12);
+            Assert.Equal(1.0, ReactorViewModel.FlowVelocityScale(1.5, 1.5), 12);
+        }
+
+        [Theory]
+        [InlineData(0.0)]
+        [InlineData(-1.0)]
+        [InlineData(double.NaN)]
+        public void FlowVelocityScaleLeavesParticlesAloneWhenThereWasNoFlowBefore(double oldSpeed)
+        {
+            Assert.Equal(1.0, ReactorViewModel.FlowVelocityScale(oldSpeed, 1.5), 12);
+        }
     }
 }

@@ -276,7 +276,7 @@ public static class RoomRender
     {
         foreach (var def in RenderViewCatalog.Views)
         {
-            if (def.RoutePointId == null) continue;
+            if (def.RoutePointId == null || def.State != null) continue;
             var v = new View
             {
                 pos = new Vector3(def.UnityX, def.UnityY, def.UnityZ),

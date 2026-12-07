@@ -21,6 +21,8 @@ public sealed class ReactorFlowStreams
     private Texture2D texture;
     private bool frozen;
     private double lastFlow = double.NaN;
+    private float lastSpeed;
+    private ParticleSystem.Particle[] scratch = new ParticleSystem.Particle[120];
     private readonly ParticleSystem[] systems;
 
     public ReactorFlowStreams(Transform parent, int layer)
@@ -89,11 +91,14 @@ public sealed class ReactorFlowStreams
         lastFlow = flow;
         float rate = (float)ReactorViewModel.FlowRate(flow);
         float speed = (float)ReactorViewModel.FlowSpeed(flow);
-        SetStream(riser, rate, speed, 1f, changed);
-        SetStream(downcomer, rate, speed, 0.8f, changed);
+        float velocityScale = changed ? (float)ReactorViewModel.FlowVelocityScale(lastSpeed, speed) : 1f;
+        SetStream(riser, rate, speed, 1f, changed, velocityScale);
+        SetStream(downcomer, rate, speed, 0.8f, changed, velocityScale);
+        if (changed) lastSpeed = speed;
     }
 
-    private void SetStream(ParticleSystem ps, float rate, float speed, float scale, bool write)
+    // Live particles keep the velocity they were born with, so a flow change also rescales them (zero flow clears them: no streaks).
+    private void SetStream(ParticleSystem ps, float rate, float speed, float scale, bool write, float velocityScale)
     {
         if (ps == null) return;
         if (write)
@@ -102,8 +107,20 @@ public sealed class ReactorFlowStreams
             emission.rateOverTime = rate * scale;
             var main = ps.main;
             main.startSpeed = speed;
+            if (velocityScale == 0f) ps.Clear(true);
+            else if (velocityScale != 1f) RescaleLive(ps, velocityScale);
         }
         if (!frozen && !ps.isPlaying) ps.Play();
+    }
+
+    private void RescaleLive(ParticleSystem ps, float velocityScale)
+    {
+        int cap = ps.main.maxParticles;
+        if (scratch.Length < cap) scratch = new ParticleSystem.Particle[cap];
+        int count = ps.GetParticles(scratch);
+        if (count == 0) return;
+        for (int i = 0; i < count; i++) scratch[i].velocity *= velocityScale;
+        ps.SetParticles(scratch, count);
     }
 
     /// <summary>
@@ -114,6 +131,7 @@ public sealed class ReactorFlowStreams
     {
         frozen = true;
         lastFlow = double.NaN;
+        lastSpeed = 0f;
         foreach (var ps in systems)
         {
             if (ps == null) continue;
@@ -127,6 +145,7 @@ public sealed class ReactorFlowStreams
     {
         frozen = false;
         lastFlow = double.NaN;
+        lastSpeed = 0f;
         foreach (var ps in systems)
         {
             if (ps == null) continue;

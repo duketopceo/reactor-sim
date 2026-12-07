@@ -52,6 +52,17 @@ namespace ReactorSim.Instruments
         /// <summary>Flow stream particle speed for a primary flow fraction (1 = full): 0 at zero, negative or non-finite flow, linear, capped at full flow.</summary>
         public static double FlowSpeed(double flowFrac) { return FlowMaxSpeed * FlowFraction(flowFrac); }
 
+        /// <summary>
+        /// Factor applied to the velocity of particles already in flight when stream speed changes: 0 means clear them (new speed is zero,
+        /// negative or non-finite), 1 means leave them (no flow before, or no change), otherwise newSpeed / oldSpeed.
+        /// </summary>
+        public static double FlowVelocityScale(double oldSpeed, double newSpeed)
+        {
+            if (double.IsNaN(newSpeed) || double.IsInfinity(newSpeed) || newSpeed <= 0.0) return 0.0;
+            if (double.IsNaN(oldSpeed) || double.IsInfinity(oldSpeed) || oldSpeed <= 0.0) return 1.0;
+            return newSpeed / oldSpeed;
+        }
+
         private static double FlowFraction(double v)
         {
             return double.IsNaN(v) || double.IsInfinity(v) ? 0.0 : Clamp01(v);

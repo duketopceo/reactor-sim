@@ -195,12 +195,15 @@ public class PlantEquipmentBinder : MonoBehaviour
 
     private void OnEnable() { needsPrime = true; }
 
+    /// <summary>Set by the render tools for the duration of a held state view: rotors and flywheels stop advancing with frame time, so the pose is the state pose.</summary>
+    public static bool RenderHold;
+
     private void Update()
     {
         if (bridge == null || bridge.Sim == null) return;
         PlantSnapshot s = bridge.GetSnapshot();
 
-        if (flywheel != null)
+        if (flywheel != null && !RenderHold)
         {
             float speed = (float)PlantWallMapModel.RotorSpeed(false, s) * 360f;   // Clamp01 passes NaN through, which would poison the transform
             flywheel.Rotate(0f, 0f, -speed * Time.deltaTime);
@@ -210,10 +213,10 @@ public class PlantEquipmentBinder : MonoBehaviour
         if (needsPrime) { scramFlash.Prime(s.Scrammed); needsPrime = false; }
         scramFlash.Update(s.Scrammed, Time.unscaledTime);
         float flash = (float)scramFlash.Intensity(Time.unscaledTime);
-        if (reactorMotion != null) reactorMotion.Apply(s, power, GlowOff, Time.deltaTime, flash);
+        if (reactorMotion != null) reactorMotion.Apply(s, power, GlowOff, RenderHold ? 0f : Time.deltaTime, flash);
         waterGlow.Apply(gameObject, power, GlowOff, flash);
         ApplyCoreHalo(power, GlowOff, flash);
-        ApplyFlowStreams(s, Time.deltaTime);
+        ApplyFlowStreams(s, RenderHold ? 0f : Time.deltaTime);
         float shimmer = GlowOff ? 0f : 0.94f + 0.06f * Mathf.Sin(Time.time * 2.3f);
         if (rackCellMat != null && rackCellMat.HasProperty("_EmissionColor"))
             rackCellMat.SetColor("_EmissionColor", RackCellColour * ((float)GlowMapping.RackEmission(power) * shimmer));
