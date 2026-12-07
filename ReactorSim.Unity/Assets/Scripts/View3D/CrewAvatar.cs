@@ -5,7 +5,6 @@ using UnityEngine;
 // material; skin and boots get fixed colours). Used for remote crew and for the local operator body.
 public class CrewAvatar : MonoBehaviour
 {
-    private static readonly int ColorId = Shader.PropertyToID("_Color");
     private static readonly Color Skin = new Color(0.80f, 0.62f, 0.50f, 1f);
     private static readonly Color Boot = new Color(0.12f, 0.12f, 0.13f, 1f);
 
@@ -120,7 +119,7 @@ public class CrewAvatar : MonoBehaviour
     {
         if (block == null) block = new MaterialPropertyBlock();
         block.Clear();
-        block.SetColor(ColorId, c);
+        MaterialTint.Set(block, c);
         foreach (var r in list) r.SetPropertyBlock(block);
     }
 

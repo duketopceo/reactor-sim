@@ -106,7 +106,7 @@ public class ControlRoom3DBinder : MonoBehaviour
     private float readoutOverrideUntil;
     private MaterialPropertyBlock mpb;
     private readonly List<LampTile> lampList = new List<LampTile>();
-    private static int colorId, emissionColorId;
+    private static int emissionColorId;
 
     private PlantSnapshot prevSnap;
     private PlantSnapshot curSnap;
@@ -120,7 +120,6 @@ public class ControlRoom3DBinder : MonoBehaviour
     private void Awake()
     {
         mpb = new MaterialPropertyBlock();
-        colorId = Shader.PropertyToID("_Color");
         emissionColorId = Shader.PropertyToID("_EmissionColor");
         if (bridge == null)
             bridge = FindAnyObjectByType<PlantBridge>();
@@ -423,7 +422,7 @@ public class ControlRoom3DBinder : MonoBehaviour
             var r = list[i];
             if (r == null) continue;
             r.GetPropertyBlock(mpb);
-            mpb.SetColor(colorId, c);
+            MaterialTint.Set(mpb, c);
             mpb.SetColor(emissionColorId, emission);
             r.SetPropertyBlock(mpb);
         }
@@ -659,9 +658,9 @@ public class ControlRoom3DBinder : MonoBehaviour
         {
             var r = highlightRenderers[i];
             var m = r.sharedMaterial;
-            if (m == null || !m.HasProperty(colorId)) continue;
+            if (!MaterialTint.Has(m)) continue;
             r.GetPropertyBlock(mpb);
-            mpb.SetColor(colorId, Color.Lerp(m.GetColor(colorId), ThemeColors.HighlightPulse, 0.45f));
+            MaterialTint.Set(mpb, Color.Lerp(MaterialTint.Get(m, ThemeColors.TextBody), ThemeColors.HighlightPulse, 0.45f));
             r.SetPropertyBlock(mpb);
         }
     }

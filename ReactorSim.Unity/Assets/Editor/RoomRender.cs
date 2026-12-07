@@ -416,15 +416,39 @@ public static class RoomRender
     // A view fails when more than this share of its pixels is the pipeline's error magenta (a material whose shader cannot draw).
     internal const double MaxPinkFraction = 0.001;
 
-    // Share of pixels near pure magenta (255,0,255): red and blue high, green low. Lit scene colours never reach this combination.
+    // Share of pixels near pure magenta (255,0,255); the pure test lives in ErrorColourScan so xUnit covers it too.
     internal static double PinkFraction(Texture2D tex)
     {
-        var px = tex.GetPixels32();
-        if (px.Length == 0) return 0.0;
-        int pink = 0;
-        for (int i = 0; i < px.Length; i++)
-            if (px[i].r >= 200 && px[i].b >= 200 && px[i].g <= 60) pink++;
-        return (double)pink / px.Length;
+        return ReactorSim.Instruments.ErrorColourScan.Fraction(tex.GetRawTextureData(), tex.format == TextureFormat.RGB24 ? 3 : 4);
+    }
+
+    // Negative control for the scan (ci.sh runs it): a synthetic all-magenta frame must FAIL the limit, a normal frame must pass.
+    public static void PinkSelfTest()
+    {
+        int rc = 0;
+        try
+        {
+            var bad = new Texture2D(32, 32, TextureFormat.RGB24, false);
+            var good = new Texture2D(32, 32, TextureFormat.RGB24, false);
+            for (int y = 0; y < 32; y++)
+                for (int x = 0; x < 32; x++)
+                {
+                    bad.SetPixel(x, y, new Color(1f, 0f, 1f));
+                    good.SetPixel(x, y, new Color(x / 31f, 0.5f, 0.2f));
+                }
+            bad.Apply(); good.Apply();
+            double badFrac = PinkFraction(bad), goodFrac = PinkFraction(good);
+            Debug.Log("[PinkSelfTest] magenta fraction=" + badFrac.ToString("F5") + " normal fraction=" + goodFrac.ToString("F5") + " limit=" + MaxPinkFraction.ToString("F5"));
+            if (!(badFrac > MaxPinkFraction)) { Debug.LogError("[PinkSelfTest] FAIL: a magenta frame was not flagged"); rc = 1; }
+            if (goodFrac > MaxPinkFraction) { Debug.LogError("[PinkSelfTest] FAIL: a normal frame was flagged"); rc = 1; }
+            if (rc == 0) Debug.Log("[PinkSelfTest] OK magenta frame fails the scan, normal frame passes");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("[PinkSelfTest] FAIL " + e);
+            rc = 1;
+        }
+        EditorApplication.Exit(rc);
     }
 
     private static bool RenderView(View v, string path, string label, int cullingMask, bool occlusion = true)

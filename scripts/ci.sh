@@ -116,6 +116,8 @@ if [ -n "${UNITY_EXE:-}" ]; then
   scene_guard
   say "Unity: no renderer on Standard, error or missing shaders (census)"
   unity UrpProbe.CheckNoStandard
+  say "Unity: pink scan negative control (magenta frame must fail, normal frame must pass)"
+  unity RoomRender.PinkSelfTest
   say "Unity: trim-sheet binding"
   unity BlenderAssetPostprocessor.VerifyTrimSheets
   say "Unity: control map"
