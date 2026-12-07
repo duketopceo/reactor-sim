@@ -41,6 +41,22 @@ namespace ReactorSim.Instruments
             return ShadeMax * (1.0 - level) * (1.0 - Clamp01(flash));
         }
 
+        /// <summary>Coolant flow streams: particles per second, per stream, at full primary flow.</summary>
+        public const double FlowMaxRate = 14.0;
+        /// <summary>Coolant flow streams: particle speed (metres per second) at full primary flow.</summary>
+        public const double FlowMaxSpeed = 1.5;
+
+        /// <summary>Flow stream emission rate for a primary flow fraction (1 = full): 0 at zero, negative or non-finite flow, linear, capped at full flow.</summary>
+        public static double FlowRate(double flowFrac) { return FlowMaxRate * FlowFraction(flowFrac); }
+
+        /// <summary>Flow stream particle speed for a primary flow fraction (1 = full): 0 at zero, negative or non-finite flow, linear, capped at full flow.</summary>
+        public static double FlowSpeed(double flowFrac) { return FlowMaxSpeed * FlowFraction(flowFrac); }
+
+        private static double FlowFraction(double v)
+        {
+            return double.IsNaN(v) || double.IsInfinity(v) ? 0.0 : Clamp01(v);
+        }
+
         private static double Clamp01(double v)
         {
             if (double.IsNaN(v) || v <= 0.0) return 0.0;

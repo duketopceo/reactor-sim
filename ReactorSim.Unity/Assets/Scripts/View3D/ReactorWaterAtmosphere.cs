@@ -15,6 +15,7 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
     private Mesh haloMesh;
     private Material shadeMaterial;
     private Mesh shadeMesh;
+    private ReactorFlowStreams flowStreams;
 
     // Faint, sparse bubble streams rise at the sides of the pane, clear of the fuel array in the middle of the window.
     // Offsets are hall-space x and z from the anchor: x clear of the fuel footprint, z a little either side of it. Rate scales per stream.
@@ -77,6 +78,7 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
         foreach (var stream in streams) stream.Play();
         BuildHalo(shader);
         BuildShade();
+        flowStreams = new ReactorFlowStreams(transform, gameObject.layer);
     }
 
     private static ParticleSystem ConfigureStream(GameObject host, int seed)
@@ -209,6 +211,24 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
             shadeMaterial.color = ThemeColors.WithAlpha(ThemeColors.SurfaceScreen * 0.3f, glowOff ? 0f : (float)ReactorViewModel.ShadeAlpha(power, pulse));
     }
 
+    /// <summary>Coolant flow streams for one snapshot (rate and speed from PrimaryFlowFrac); PlantEquipmentBinder.Update and the render prepare call this.</summary>
+    public void ApplyFlow(PlantSnapshot snapshot, float deltaTime)
+    {
+        if (flowStreams != null) flowStreams.Apply(snapshot, deltaTime);
+    }
+
+    /// <summary>Render hook: seeded fast-forward of the flow streams, held paused until ReleaseFlow.</summary>
+    public void PreWarmFlow(float seconds)
+    {
+        if (flowStreams != null) flowStreams.PreWarm(seconds);
+    }
+
+    /// <summary>Render hook: ends the hold and lets the flow streams run live.</summary>
+    public void ReleaseFlow()
+    {
+        if (flowStreams != null) flowStreams.Release();
+    }
+
     private void SetHalo(float power) { SetGlow(power, false, 0f); }
 
     private void SetEmission(float power)
@@ -233,6 +253,7 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (flowStreams != null) flowStreams.Destroy();
         if (particleMaterial != null) Destroy(particleMaterial);
         if (particleTexture != null) Destroy(particleTexture);
         if (shadeMaterial != null) Destroy(shadeMaterial);

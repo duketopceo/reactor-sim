@@ -199,6 +199,7 @@ public class PlantEquipmentBinder : MonoBehaviour
         if (reactorMotion != null) reactorMotion.Apply(s, power, GlowOff, Time.deltaTime, flash);
         waterGlow.Apply(gameObject, power, GlowOff, flash);
         ApplyCoreHalo(power, GlowOff, flash);
+        ApplyFlowStreams(s, Time.deltaTime);
         float shimmer = GlowOff ? 0f : 0.94f + 0.06f * Mathf.Sin(Time.time * 2.3f);
         if (rackCellMat != null && rackCellMat.HasProperty("_EmissionColor"))
             rackCellMat.SetColor("_EmissionColor", RackCellColour * ((float)GlowMapping.RackEmission(power) * shimmer));
@@ -223,6 +224,26 @@ public class PlantEquipmentBinder : MonoBehaviour
         float flash = (float)scramFlash.Intensity(0.0);
         waterGlow.Apply(gameObject, power, glowOff, flash);
         ApplyCoreHalo(power, glowOff, flash);
+    }
+
+    /// <summary>Coolant flow streams for one snapshot; the render prepare calls this with a fresh snapshot.</summary>
+    public void ApplyFlowStreams(PlantSnapshot snapshot, float deltaTime)
+    {
+        if (atmosphere == null) atmosphere = GetComponent<ReactorWaterAtmosphere>();
+        if (atmosphere != null) atmosphere.ApplyFlow(snapshot, deltaTime);
+    }
+
+    /// <summary>Render hooks: seeded pre-warm of the flow streams, and the end of that hold.</summary>
+    public void PreWarmFlowStreams(float seconds)
+    {
+        if (atmosphere == null) atmosphere = GetComponent<ReactorWaterAtmosphere>();
+        if (atmosphere != null) atmosphere.PreWarmFlow(seconds);
+    }
+
+    public void ReleaseFlowStreams()
+    {
+        if (atmosphere == null) atmosphere = GetComponent<ReactorWaterAtmosphere>();
+        if (atmosphere != null) atmosphere.ReleaseFlow();
     }
 
     private void ApplyCoreHalo(double power, bool glowOff, float flash)

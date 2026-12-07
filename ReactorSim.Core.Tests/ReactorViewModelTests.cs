@@ -143,5 +143,29 @@ namespace ReactorSim.Core.Tests
             flash.Update(true, 7.0);
             Assert.Equal(ScramFlash.Peak, flash.Intensity(7.0), 12);
         }
+
+        [Theory]
+        [InlineData(0.0)]
+        [InlineData(-0.5)]
+        [InlineData(double.NaN)]
+        [InlineData(double.PositiveInfinity)]
+        [InlineData(double.NegativeInfinity)]
+        public void FlowIsZeroForNoNegativeOrNonFiniteFlow(double flow)
+        {
+            Assert.Equal(0.0, ReactorViewModel.FlowRate(flow), 12);
+            Assert.Equal(0.0, ReactorViewModel.FlowSpeed(flow), 12);
+        }
+
+        [Fact]
+        public void FlowRisesWithFlowAndCapsAtFullFlow()
+        {
+            Assert.True(ReactorViewModel.FlowRate(0.25) > 0.0);
+            Assert.True(ReactorViewModel.FlowRate(0.5) > ReactorViewModel.FlowRate(0.25));
+            Assert.True(ReactorViewModel.FlowSpeed(0.5) > ReactorViewModel.FlowSpeed(0.25));
+            Assert.Equal(ReactorViewModel.FlowMaxRate, ReactorViewModel.FlowRate(1.0), 12);
+            Assert.Equal(ReactorViewModel.FlowMaxSpeed, ReactorViewModel.FlowSpeed(1.0), 12);
+            Assert.Equal(ReactorViewModel.FlowMaxRate, ReactorViewModel.FlowRate(3.0), 12);
+            Assert.Equal(ReactorViewModel.FlowMaxSpeed, ReactorViewModel.FlowSpeed(3.0), 12);
+        }
     }
 }
