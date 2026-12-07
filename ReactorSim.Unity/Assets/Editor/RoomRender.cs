@@ -13,7 +13,7 @@ using ReactorSim;
 //   "<Unity.exe>" -batchmode -projectPath ReactorSim.Unity -executeMethod RoomRender.Run -logFile out/unity-RoomRender.log
 // Needs a graphics device: do NOT pass -nographics. Do NOT pass -quit either: the work finishes asynchronously
 // (play mode), and the method exits the editor itself with 0 (all PNGs good) or 1 (any failure).
-// Views come from RenderViewCatalog: seat, stand, top, window-seat, window-stand and hall-deck (route.deck_rim); a view whose chunk
+// Views come from RenderViewCatalog: seat, stand, top, window-seat, window-stand and hall-deck (route.deck_rim), plus nine plant-state views (<base>-shutdown, -half-power, -scram); a view whose chunk
 // root is missing fails the run. Anchors: CAM_Seat_A1, CAM_Stand_Center, CAM_Top. When NONE exist (today's room) fixed viewpoints computed from
 // the ControlRoom renderers' bounds are used; when some exist and one is missing the run fails naming it.
 // Log lines: "[RoomRender] OK <path> <bytes>" / "[RoomRender] FAIL ...".
@@ -171,6 +171,7 @@ public static class RoomRender
         public bool hideCeiling;
         public int cullingMask;           // 0 = the operator camera's mask (no head or torso of the local body)
         public Action prepare, cleanup;   // runs around the render of this view (the crew view places its avatars)
+        public Action hold;               // plant-state views: re-applies the state each sampled frame (RenderPerf); null otherwise
     }
 
     // The scene root a catalog view needs (ControlRoom, ReactorHall, later wing roots). Inactive roots count: HallVisibility
@@ -239,6 +240,7 @@ public static class RoomRender
         if (!AddWindowViews(baseViews, result)) ok = false;
         if (!AddRouteViews(result)) ok = false;
         if (!AddCrewView(result)) ok = false;
+        if (!AddStateViews(result)) ok = false;
         return ok;
     }
 
@@ -285,6 +287,31 @@ public static class RoomRender
             result.Add(new NamedView { name = def.Name, view = v });
         }
         return true;
+    }
+
+    // Plant-state views (KTD9): each reuses the pose of its base view already in the list and loads the plant to its state in prepare.
+    private static bool AddStateViews(List<NamedView> result)
+    {
+        bool ok = true;
+        var bases = new List<NamedView>(result);
+        foreach (var def in RenderViewCatalog.Views)
+        {
+            if (def.State == null) continue;
+            NamedView? source = null;
+            foreach (var b in bases) if (b.name == def.BaseName) source = b;
+            if (!source.HasValue)
+            {
+                Debug.LogError("[RoomRender] FAIL " + def.Name + ": base view " + def.BaseName + " was not built");
+                ok = false;
+                continue;
+            }
+            var nv = source.Value;
+            nv.name = def.Name;
+            ReactorViewRender.Attach(ref nv, def.State);
+            Debug.Log($"[RoomRender] view {def.Name} pos={nv.view.pos} forward={nv.view.rot * Vector3.forward} fov={nv.view.fov} state={def.State}");
+            result.Add(nv);
+        }
+        return ok;
     }
 
     // World rework U4: the crew view. Two avatars (tint slots 1 and 2) stand at STAND_primary and STAND_safety, turned toward a

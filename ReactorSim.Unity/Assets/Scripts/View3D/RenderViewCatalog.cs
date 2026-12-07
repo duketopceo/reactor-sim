@@ -22,11 +22,23 @@ namespace ReactorSim
             /// <summary>Name of the scene root that must exist for the view to mean anything.</summary>
             public string RootName;
             public float X, Y, H, HeadingDeg;
+            /// <summary>For a plant-state view: the name of the base view whose pose it reuses; null for every other view.</summary>
+            public string BaseName;
+            /// <summary>For a plant-state view: one of StateShutdown, StateHalfPower, StateScram; null for every other view.</summary>
+            public string State;
             public float UnityX { get { return -X; } }
             public float UnityY { get { return H; } }
             public float UnityZ { get { return -Y; } }
             public float UnityYawDeg { get { return (HeadingDeg + 180f) % 360f; } }
         }
+
+        public const string StateShutdown = "shutdown";
+        public const string StateHalfPower = "half-power";
+        public const string StateScram = "scram";
+        /// <summary>The plant states rendered for the window and deck views (KTD9), in catalog order.</summary>
+        public static readonly string[] States = { StateShutdown, StateHalfPower, StateScram };
+        /// <summary>The base views that also render at each plant state.</summary>
+        public static readonly string[] StateBaseViews = { "window-seat", "window-stand", "hall-deck" };
 
         public static readonly IList<ViewDef> Views;
 
@@ -55,6 +67,10 @@ namespace ReactorSim
             // Pump fault repair loop U4: the pump station, from the walk lane in front of feed pump A looking at it and its panel.
             list.Add(Routed("turbine-pump", "route.feed_pump_a", "Wing_TurbineHall"));
             // World rework U4: two tinted crew avatars at two STAND_ points facing the camera; the pose is derived from the scene's stand anchors.
+            // Plant-state views: the same pose as the base view, rendered with the plant loaded to a state (RoomRender prepare).
+            foreach (string baseName in StateBaseViews)
+                foreach (string state in States)
+                    list.Add(DerivedState(list, baseName, state));
             list.Add(new ViewDef { Name = "crew", AnchorName = "STAND_Center", RoomId = RouteGraph.ControlRoomId, RootName = "CrewAvatars", X = cx, Y = cy, H = eye, HeadingDeg = 0f });
             Views = list;
         }
@@ -70,6 +86,27 @@ namespace ReactorSim
                 if (p.Id == routePointId)
                     return new ViewDef { Name = name, RoutePointId = p.Id, RoomId = p.RoomId, RootName = rootName, X = p.X, Y = p.Y, H = p.FloorH + p.EyeHeight, HeadingDeg = p.HeadingDeg };
             throw new InvalidOperationException("unknown route point " + routePointId);
+        }
+
+        /// <summary>Name of the plant-state view for a base view and a state, for example "window-seat-scram".</summary>
+        public static string StateViewName(string baseName, string state)
+        {
+            return baseName + "-" + state;
+        }
+
+        // Copies every pose field of the base view already in the list; only the name, the base link and the state differ.
+        private static ViewDef DerivedState(IList<ViewDef> existing, string baseName, string state)
+        {
+            foreach (var b in existing)
+            {
+                if (b.Name != baseName) continue;
+                return new ViewDef
+                {
+                    Name = StateViewName(baseName, state), AnchorName = b.AnchorName, RoutePointId = b.RoutePointId, RoomId = b.RoomId,
+                    RootName = b.RootName, X = b.X, Y = b.Y, H = b.H, HeadingDeg = b.HeadingDeg, BaseName = baseName, State = state,
+                };
+            }
+            throw new InvalidOperationException("unknown base view " + baseName);
         }
 
         public static ViewDef Find(string name)

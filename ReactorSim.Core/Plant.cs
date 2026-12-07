@@ -738,6 +738,20 @@ namespace ReactorSim
                 Mode = OperatingMode.Maximum;
                 Assistant.SelectMission(1, this);
             }
+            else if (key == "half-power" || key == "half")
+            {
+                // At P=50%, FuelTemp=434C, PriTemp=284C => Doppler=-900 (overheat 150C), Mod=0, Xe=-2000 (equilibrium 0.833 at P=0.5, I=0.5), I=-100 => sum=-3000 pcm.
+                // Base=+4500 => +1500 pcm. Bank A=0.40 (-919.4 pcm), Boron=232.3 ppm (-580.8 pcm) => net = -0.2 pcm.
+                Banks[0].Insertion = Banks[0].InsertionTarget = 0.0;
+                Banks[1].Insertion = Banks[1].InsertionTarget = 0.0;
+                Banks[2].Insertion = Banks[2].InsertionTarget = 0.0;
+                Banks[3].Insertion = Banks[3].InsertionTarget = 0.40;
+                Chemistry.RestoreState(232.3, Physics.CoolantPhOperative, 0.0, 0.0, 0.0, 0.0);
+                Thermal.RestoreState(434.0, 284.0, 105.0, 1.0, 1.0, 60.0, 0.50, 0.60, 1.0, 0.50, 0.0, false, 0.0);
+                Core.RestoreState(0.5, 0.5, 0.833, 0.032, null, new[] { 0.0155, 0.011, 0.005 }, 1.0);
+                Mode = OperatingMode.Nominal;
+                Assistant.SelectMission(1, this);
+            }
             else if (key == "xenon-pit" || key == "pit")
             {
                 Scrammed = true;
@@ -760,7 +774,7 @@ namespace ReactorSim
             Thermal.SteamDumpFrac = 0.0;
             Thermal.TurbineStopValveOpen = true;
             Thermal.FeedwaterAvailabilityFrac = 1.0;
-            Bop.SetRunning(key == "full-power" || key == "sustained" || key == "nominal");
+            Bop.SetRunning(key == "full-power" || key == "sustained" || key == "nominal" || key == "half-power" || key == "half");
             Pumps.Reset();
             Maintenance.Reset();
             PumpMissionAckSeqStart = AlarmAckSeq;

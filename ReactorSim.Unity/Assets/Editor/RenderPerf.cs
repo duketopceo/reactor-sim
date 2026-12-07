@@ -48,7 +48,7 @@ public static class RenderPerf
     private static bool allOk = true;
 
     private static List<RoomRender.NamedView> views;
-    private static Action activeCleanup;
+    private static Action activeCleanup, activeHold;
     private static int viewIndex;
     private static GameObject camGo;
     private static RenderTexture rt;
@@ -165,6 +165,7 @@ public static class RenderPerf
         if (Time.frameCount == lastFrame) return false;   // the player loop has not produced a new frame yet
         lastFrame = Time.frameCount;
         frameCount++;
+        if (activeHold != null) activeHold();   // plant-state views keep their state through warm-up and sampling
         if (!sampling)
         {
             if (frameCount >= WarmFrames) { sampling = true; frameCount = 0; frameMs.Clear(); }
@@ -213,12 +214,13 @@ public static class RenderPerf
         // The hall gate decides from the camera it follows; a view that does not look through the window (the deck) forces the hall on.
         if (hallGate != null)
         {
-            if (nv.name == "hall-deck") { hallGate.enabled = false; if (hallRoot != null) hallRoot.SetActive(true); }
+            if (nv.name == "hall-deck" || nv.name.StartsWith("hall-deck-", StringComparison.Ordinal)) { hallGate.enabled = false; if (hallRoot != null) hallRoot.SetActive(true); }
             else hallGate.viewCamera = cam;
         }
         hiddenCeiling = nv.hideCeiling ? HideCeiling() : null;
         if (nv.prepare != null) nv.prepare();   // the crew view places its avatars so their cost is measured
         activeCleanup = nv.cleanup;
+        activeHold = nv.hold;
 
         recorders = new ProfilerRecorder[CounterNames.Length];
         counterSamples = new List<double>[CounterNames.Length];
@@ -239,6 +241,7 @@ public static class RenderPerf
         recorders = null;
         if (hiddenCeiling != null) foreach (var r in hiddenCeiling) if (r != null) r.enabled = true;
         hiddenCeiling = null;
+        activeHold = null;
         if (activeCleanup != null) { activeCleanup(); activeCleanup = null; }
         if (hallGate != null)
         {
