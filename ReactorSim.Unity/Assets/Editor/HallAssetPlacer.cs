@@ -22,6 +22,7 @@ public static class HallAssetPlacer
             instance.transform.localRotation = Quaternion.Euler(0, 180, 0);
             var levels = new List<Renderer>[] { new List<Renderer>(), new List<Renderer>(), new List<Renderer>() };
             Material glowMaterial = null;
+            Material tipMaterial = null;
             foreach (var renderer in instance.GetComponentsInChildren<MeshRenderer>(true))
             {
                 for (int i = 0; i < 3; i++)
@@ -38,6 +39,18 @@ public static class HallAssetPlacer
                         glowMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
                     }
                     renderer.sharedMaterial = glowMaterial;
+                }
+                else if (renderer.name.StartsWith("RS_ROD_AbsorberTip_", StringComparison.Ordinal))
+                {
+                    if (tipMaterial == null)
+                    {
+                        tipMaterial = new Material(Shader.Find("Standard")) { name = "M_RodTip" };
+                        tipMaterial.color = new Color(0.5f, 0.2f, 0.02f);
+                        tipMaterial.EnableKeyword("_EMISSION");
+                        tipMaterial.SetColor("_EmissionColor", new Color(1.0f, 0.42f, 0.04f) * 0.9f);
+                        tipMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                    }
+                    renderer.sharedMaterial = tipMaterial;
                 }
             }
             var lod = instance.GetComponent<LODGroup>();
