@@ -18,6 +18,35 @@ namespace ReactorSim.Instruments
         /// <summary>Extra core light scale (added to GlowMapping.LightScale) at full flash intensity.</summary>
         public const double CoreLightFlashGain = 2.5;
 
+        /// <summary>Core halo brightness (additive colour scale) at zero power: a faint cold trace.</summary>
+        public const double HaloFloor = 0.05;
+        /// <summary>Extra core halo brightness from zero to rated power.</summary>
+        public const double HaloSpan = 0.60;
+        /// <summary>Extra core halo brightness at full flash intensity.</summary>
+        public const double HaloFlashGain = 0.80;
+        /// <summary>Opacity of the dark cold-shutdown shade in front of the core at zero power; it lifts as the core lights up.</summary>
+        public const double ShadeMax = 0.50;
+
+        /// <summary>Additive core halo scale: HaloFloor at zero, negative or non-finite power, rising with GlowMapping.Level, plus the flash (clamped to 0..1).</summary>
+        public static double HaloIntensity(double power, double flash)
+        {
+            double level = double.IsNaN(power) || double.IsInfinity(power) ? 0.0 : GlowMapping.Level(power);
+            return HaloFloor + HaloSpan * level + HaloFlashGain * Clamp01(flash);
+        }
+
+        /// <summary>Alpha of the shutdown shade: ShadeMax at zero or non-finite power, falling to 0 at rated power, and cleared by the flash.</summary>
+        public static double ShadeAlpha(double power, double flash)
+        {
+            double level = double.IsNaN(power) || double.IsInfinity(power) ? 0.0 : GlowMapping.Level(power);
+            return ShadeMax * (1.0 - level) * (1.0 - Clamp01(flash));
+        }
+
+        private static double Clamp01(double v)
+        {
+            if (double.IsNaN(v) || v <= 0.0) return 0.0;
+            return v >= 1.0 ? 1.0 : v;
+        }
+
         /// <summary>
         /// Power is normalised (1.0 = rated). WaterGlowFloor at zero, negative or non-finite power, rising with GlowMapping.Level
         /// (the same square-root curve as the core glow) to WaterGlowMax at rated power; never above WaterGlowMax.

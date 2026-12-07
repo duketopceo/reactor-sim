@@ -13,6 +13,8 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
     private Material haloMaterial;
     private Texture2D haloTexture;
     private Mesh haloMesh;
+    private Material shadeMaterial;
+    private Mesh shadeMesh;
 
     // Faint, sparse bubble streams rise at the sides of the pane, clear of the fuel array in the middle of the window.
     // Offsets are hall-space x and z from the anchor: x clear of the fuel footprint, z a little either side of it. Rate scales per stream.
@@ -74,6 +76,7 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
         }
         foreach (var stream in streams) stream.Play();
         BuildHalo(shader);
+        BuildShade();
     }
 
     private static ParticleSystem ConfigureStream(GameObject host, int seed)
@@ -161,17 +164,52 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
         SetHalo(0f);
     }
 
-    private void SetHalo(float power)
+    // Cold-shutdown shade: a dark sheet between the glass and the module that lifts as the core lights up, so the window reads dark and
+    // cold at shutdown and lit at power. Sprites/Default is alpha-blended and in every build; no real-time light.
+    private void BuildShade()
     {
-        if (haloMaterial == null) return;
-        // Quiet but not off at zero power (decay heat), clearly brighter at rated power.
-        float level = (float)GlowMapping.Level(power);
-        Color c = Color.Lerp(ThemeColors.ToColor(ReactorSim.Ui.Theme.CoreGlowCold), ThemeColors.ToColor(ReactorSim.Ui.Theme.CoreGlowHot), level)
-            * (0.05f + 0.26f * level);
-        c.a = 1f;
-        if (haloMaterial.HasProperty("_TintColor")) haloMaterial.SetColor("_TintColor", c);
-        if (haloMaterial.HasProperty("_Color")) haloMaterial.SetColor("_Color", c);
+        var shader = Shader.Find("Sprites/Default");
+        if (shader == null) return;
+        shadeMesh = new Mesh { name = "CoreShadeQuad" };
+        const float halfW = 6.5f, halfH = 5.0f;
+        shadeMesh.vertices = new[] { new Vector3(-halfW, -halfH, 0), new Vector3(halfW, -halfH, 0), new Vector3(halfW, halfH, 0), new Vector3(-halfW, halfH, 0) };
+        shadeMesh.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
+        shadeMesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+        shadeMesh.RecalculateBounds();
+        var go = new GameObject("Pool_CoreShade");
+        go.layer = gameObject.layer;
+        go.transform.SetParent(transform, false);
+        go.transform.localPosition = new Vector3(0f, HallDimensions.VesselBase + 5.0f, HallDimensions.ModuleZ - 2.0f);
+        go.AddComponent<MeshFilter>().sharedMesh = shadeMesh;
+        var r = go.AddComponent<MeshRenderer>();
+        shadeMaterial = new Material(shader) { name = "M_CoreShade" };
+        r.sharedMaterial = shadeMaterial;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        r.receiveShadows = false;
+        SetGlow(0.0, false, 0f);
     }
+
+    /// <summary>
+    /// Core halo and shutdown shade for one power and SCRAM flash (0..1), through ReactorViewModel; glowOff clears both (capture poses).
+    /// PlantEquipmentBinder.Update and the render prepare call this with the same power as the rack glow.
+    /// </summary>
+    public void SetGlow(double power, bool glowOff, float flash)
+    {
+        double pulse = float.IsNaN(flash) || float.IsInfinity(flash) ? 0.0 : Mathf.Clamp01(flash);
+        if (haloMaterial != null)
+        {
+            float level = (float)GlowMapping.Level(double.IsNaN(power) || double.IsInfinity(power) ? 0.0 : power);
+            Color c = Color.Lerp(ThemeColors.ToColor(ReactorSim.Ui.Theme.CoreGlowCold), ThemeColors.ToColor(ReactorSim.Ui.Theme.CoreGlowHot), level);
+            c = Color.Lerp(c, Color.Lerp(ThemeColors.ToColor(ReactorSim.Ui.Theme.CoreGlowHot), ThemeColors.TextBody, 0.4f), (float)pulse) * (glowOff ? 0f : (float)ReactorViewModel.HaloIntensity(power, pulse));
+            c.a = 1f;
+            if (haloMaterial.HasProperty("_TintColor")) haloMaterial.SetColor("_TintColor", c);
+            if (haloMaterial.HasProperty("_Color")) haloMaterial.SetColor("_Color", c);
+        }
+        if (shadeMaterial != null)
+            shadeMaterial.color = ThemeColors.WithAlpha(ThemeColors.SurfaceScreen * 0.3f, glowOff ? 0f : (float)ReactorViewModel.ShadeAlpha(power, pulse));
+    }
+
+    private void SetHalo(float power) { SetGlow(power, false, 0f); }
 
     private void SetEmission(float power)
     {
@@ -191,13 +229,14 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
         PlantSnapshot s = bridge != null ? bridge.GetSnapshot() : null;
         float power = s == null || double.IsNaN(s.Power) || double.IsInfinity(s.Power) ? 0f : Mathf.Clamp01((float)s.Power);
         SetEmission(power);
-        SetHalo(power);
     }
 
     private void OnDestroy()
     {
         if (particleMaterial != null) Destroy(particleMaterial);
         if (particleTexture != null) Destroy(particleTexture);
+        if (shadeMaterial != null) Destroy(shadeMaterial);
+        if (shadeMesh != null) Destroy(shadeMesh);
         if (haloMaterial != null) Destroy(haloMaterial);
         if (haloTexture != null) Destroy(haloTexture);
         if (haloMesh != null) Destroy(haloMesh);

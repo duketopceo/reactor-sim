@@ -39,6 +39,36 @@ namespace ReactorSim.Core.Tests
         }
 
         [Fact]
+        public void HaloRisesWithPowerAndFlashAndIsTheFloorWhenInvalid()
+        {
+            Assert.Equal(ReactorViewModel.HaloFloor, ReactorViewModel.HaloIntensity(0.0, 0.0), 12);
+            Assert.Equal(ReactorViewModel.HaloFloor, ReactorViewModel.HaloIntensity(double.NaN, double.NaN), 12);
+            Assert.Equal(ReactorViewModel.HaloFloor, ReactorViewModel.HaloIntensity(double.PositiveInfinity, -3.0), 12);
+            double previous = ReactorViewModel.HaloIntensity(0.0, 0.0);
+            for (int i = 1; i <= 100; i++)
+            {
+                double now = ReactorViewModel.HaloIntensity(i / 100.0, 0.0);
+                Assert.True(now >= previous);
+                previous = now;
+            }
+            Assert.Equal(ReactorViewModel.HaloFloor + ReactorViewModel.HaloSpan, ReactorViewModel.HaloIntensity(9.0, 0.0), 12);
+            Assert.True(ReactorViewModel.HaloIntensity(0.5, 0.0) > 3.0 * ReactorViewModel.HaloFloor, "half power reads clearly lit");
+            Assert.True(ReactorViewModel.HaloIntensity(0.05, 0.77) > ReactorViewModel.HaloIntensity(0.5, 0.0), "the SCRAM flash outshines half power");
+            Assert.Equal(ReactorViewModel.HaloIntensity(0.3, 1.0), ReactorViewModel.HaloIntensity(0.3, 7.0), 12);
+        }
+
+        [Fact]
+        public void ShadeIsDarkAtShutdownAndClearsWithPowerAndFlash()
+        {
+            Assert.Equal(ReactorViewModel.ShadeMax, ReactorViewModel.ShadeAlpha(0.0, 0.0), 12);
+            Assert.Equal(ReactorViewModel.ShadeMax, ReactorViewModel.ShadeAlpha(double.NaN, 0.0), 12);
+            Assert.Equal(0.0, ReactorViewModel.ShadeAlpha(1.0, 0.0), 12);
+            Assert.Equal(0.0, ReactorViewModel.ShadeAlpha(0.0, 1.0), 12);
+            Assert.True(ReactorViewModel.ShadeAlpha(0.5, 0.0) < 0.5 * ReactorViewModel.ShadeMax, "half power is mostly clear");
+            Assert.True(ReactorViewModel.ShadeAlpha(0.0, 0.77) < 0.25 * ReactorViewModel.ShadeMax, "the flash lifts the shade");
+        }
+
+        [Fact]
         public void FlashIsZeroUntilAScram()
         {
             var flash = new ScramFlash();

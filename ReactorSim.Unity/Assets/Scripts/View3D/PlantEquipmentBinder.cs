@@ -12,6 +12,7 @@ public class PlantEquipmentBinder : MonoBehaviour
     private ReactorAssetMotion reactorMotion;
     private readonly ReactorWaterGlow waterGlow = new ReactorWaterGlow();
     private readonly ScramFlash scramFlash = new ScramFlash();
+    private ReactorWaterAtmosphere atmosphere;
 
     private Transform flywheel;
     private Material rackCellMat;
@@ -197,6 +198,7 @@ public class PlantEquipmentBinder : MonoBehaviour
         float flash = (float)scramFlash.Intensity(Time.unscaledTime);
         if (reactorMotion != null) reactorMotion.Apply(s, power, GlowOff, Time.deltaTime, flash);
         waterGlow.Apply(gameObject, power, GlowOff, flash);
+        ApplyCoreHalo(power, GlowOff, flash);
         float shimmer = GlowOff ? 0f : 0.94f + 0.06f * Mathf.Sin(Time.time * 2.3f);
         if (rackCellMat != null && rackCellMat.HasProperty("_EmissionColor"))
             rackCellMat.SetColor("_EmissionColor", RackCellColour * ((float)GlowMapping.RackEmission(power) * shimmer));
@@ -218,7 +220,15 @@ public class PlantEquipmentBinder : MonoBehaviour
     public void ApplyWaterGlow(double power, bool glowOff, double flashAgeSeconds)
     {
         scramFlash.SetPhase(flashAgeSeconds);
-        waterGlow.Apply(gameObject, power, glowOff, (float)scramFlash.Intensity(0.0));
+        float flash = (float)scramFlash.Intensity(0.0);
+        waterGlow.Apply(gameObject, power, glowOff, flash);
+        ApplyCoreHalo(power, glowOff, flash);
+    }
+
+    private void ApplyCoreHalo(double power, bool glowOff, float flash)
+    {
+        if (atmosphere == null) atmosphere = GetComponent<ReactorWaterAtmosphere>();
+        if (atmosphere != null) atmosphere.SetGlow(power, glowOff, flash);
     }
 
     /// <summary>Current flash intensity (0..1), frozen or live, for the core motion call of a render.</summary>
