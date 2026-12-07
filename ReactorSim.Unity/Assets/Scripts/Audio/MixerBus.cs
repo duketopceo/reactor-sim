@@ -14,7 +14,7 @@ public static class MixerBus
 
     private static AudioMixer mixer;
     private static bool loaded;
-    private static bool warned;
+    private static readonly HashSet<string> warned = new HashSet<string>();
     private static readonly Dictionary<AudioGroup, AudioMixerGroup> groups = new Dictionary<AudioGroup, AudioMixerGroup>();
 
     /// <summary>The mixer, or null when the asset is missing.</summary>
@@ -22,7 +22,7 @@ public static class MixerBus
     {
         get
         {
-            if (loaded && mixer != null) return mixer;
+            if (loaded) return mixer;   // a missing mixer is cached too: no Resources.Load on every Route
             loaded = true;
             groups.Clear();
             try { mixer = Resources.Load<AudioMixer>(ResourcePath); }
@@ -94,8 +94,7 @@ public static class MixerBus
 
     private static void Warn(string message)
     {
-        if (warned) return;
-        warned = true;
+        if (!warned.Add(message)) return;
         Debug.LogWarning("[MixerBus] " + message);
     }
 }

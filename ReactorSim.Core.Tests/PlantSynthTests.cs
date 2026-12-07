@@ -32,11 +32,14 @@ public class PlantSynthTests
     {
         if (!PlantSynth.IsLoop(key)) return;
         float[] d = PlantSynth.Get(key);
-        float jump = Math.Abs(d[0] - d[d.Length - 1]);
-        // The fade-edged clips start and end at silence; periodic and crossfaded ones continue smoothly.
-        double step = 0;
-        for (int i = 1; i < 2000; i++) step = Math.Max(step, Math.Abs(d[i] - d[i - 1]));
-        Assert.True(jump <= Math.Max(0.35, step * 2.5), key + " jumps " + jump + " at the loop point");
+        // The step across the loop point must be no bigger than the clip's own largest ordinary step: 1.5 times the 99th-percentile
+        // adjacent-sample step. A seam that clicks is a step well outside what the waveform does everywhere else.
+        double seam = Math.Abs(d[0] - d[d.Length - 1]);
+        var steps = new double[d.Length - 1];
+        for (int i = 1; i < d.Length; i++) steps[i - 1] = Math.Abs(d[i] - d[i - 1]);
+        Array.Sort(steps);
+        double p99 = steps[(int)(steps.Length * 0.99)];
+        Assert.True(seam <= 1.5 * p99, key + " seam step " + seam + " exceeds 1.5 x p99 step " + p99);
     }
 
     [Fact]

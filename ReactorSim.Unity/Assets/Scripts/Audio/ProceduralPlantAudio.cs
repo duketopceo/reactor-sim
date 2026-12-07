@@ -254,7 +254,11 @@ public class ProceduralPlantAudio : MonoBehaviour
         PlantSnapshot s = bridge != null && bridge.Sim != null ? bridge.GetSnapshot() : null;
         float dt = Time.unscaledDeltaTime;
         foreach (var v in voices) v.Drive(s, dt);
-        if (s == null) return;
+        if (s == null)
+        {
+            if (scramKlaxon != null && scramKlaxon.isPlaying) scramKlaxon.Stop();
+            return;
+        }
 
         bool sound = hornRule.Update(s);
         scramKlaxon.volume = PlantAudioModel.KlaxonLevel;

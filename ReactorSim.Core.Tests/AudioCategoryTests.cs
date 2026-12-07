@@ -11,7 +11,6 @@ public class AudioCategoryTests
         {
             Assert.Equal(1f, c.Level(g));
             Assert.False(c.Muted(g));
-            Assert.Equal(1f, c.Gain(g));
             Assert.Equal(0f, c.Decibels(g));
         }
     }
@@ -83,14 +82,12 @@ public class AudioCategoryTests
             if (g == muted)
             {
                 Assert.Equal(AudioCategories.SilenceDb, c.Decibels(g));
-                Assert.Equal(0f, c.Gain(g));
                 Assert.Equal(0.6f, c.Level(g));
             }
             else
             {
                 Assert.Equal(0f, c.Decibels(g));
-                Assert.Equal(1f, c.Gain(g));
-            }
+                }
         }
         Assert.Equal(AudioCategories.ToDecibels(0.6f), c.WithMuted(muted, false).Decibels(muted));
     }

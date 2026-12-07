@@ -110,7 +110,12 @@ public static class AudioCheck
         audio.Build();
         soundscape.Build();
         voice.EnsureSource();
-        f += Report(!Application.isBatchMode || AudioListener.pause, "a batchmode run pauses the listener, so nothing plays and no device is needed");
+        AudioListener.pause = false;
+        MixerBus.ConfigureForAutomation();
+        if (Application.isBatchMode)
+            f += Report(AudioListener.pause, "a batchmode run pauses the listener, so nothing plays and no device is needed");
+        else
+            Debug.Log("[AudioCheck] SKIPPED listener pause check (not a batchmode run)");
 
         Transform hall = FindInactiveRoot("ReactorHall");
         f += Report(hall != null, "scene has the ReactorHall root");
@@ -266,6 +271,11 @@ public static class AudioCheck
     private static int CheckSettings()
     {
         int f = 0;
+        var saved = new Dictionary<string, float?>();
+        foreach (AudioGroup g in AudioGroups.All)
+            foreach (string key in new[] { AudioGroups.VolumeKey(g), AudioGroups.MuteKey(g) })
+                saved[key] = PlayerPrefs.HasKey(key) ? PlayerPrefs.GetFloat(key) : (float?)null;
+        AudioCategories original = UserSettings.Audio;
         try
         {
             UserSettings.SetAudioMuted(AudioGroup.Alarms, true);
@@ -277,12 +287,15 @@ public static class AudioCheck
         }
         finally
         {
-            UserSettings.SetAudioMuted(AudioGroup.Alarms, false);
-            UserSettings.SetAudioLevel(AudioGroup.Ambience, 1f);
             foreach (AudioGroup g in AudioGroups.All)
             {
-                PlayerPrefs.DeleteKey(AudioGroups.VolumeKey(g));
-                PlayerPrefs.DeleteKey(AudioGroups.MuteKey(g));
+                UserSettings.SetAudioLevel(g, original.Level(g));
+                UserSettings.SetAudioMuted(g, original.Muted(g));
+            }
+            foreach (var pair in saved)
+            {
+                if (pair.Value.HasValue) PlayerPrefs.SetFloat(pair.Key, pair.Value.Value);
+                else PlayerPrefs.DeleteKey(pair.Key);
             }
             PlayerPrefs.Save();
         }

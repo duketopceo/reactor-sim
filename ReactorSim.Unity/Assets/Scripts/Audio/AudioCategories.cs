@@ -77,12 +77,6 @@ public readonly struct AudioCategories
         return muted != null && muted[(int)group];
     }
 
-    /// <summary>The level this group actually plays at: zero while muted.</summary>
-    public float Gain(AudioGroup group)
-    {
-        return Muted(group) ? 0f : Level(group);
-    }
-
     /// <summary>The mixer volume for the group: silence while muted, else ToDecibels of the slider level.</summary>
     public float Decibels(AudioGroup group)
     {
