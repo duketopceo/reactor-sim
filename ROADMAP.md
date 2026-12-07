@@ -41,6 +41,7 @@ Plans may be designed in parallel, but a co-op or whole-plant claim is gated on 
 - Finish control-room labels, physical interaction feedback, checklists, textures, lighting, water, accessibility and performance. Validate screen and reactor views from normal player positions.
 - Audit and mix core, pump, steam, turbine, generator, cooling, water, control, alarm and voice audio. Add category volume controls, spatial placement and event priorities; audition builds in quiet, startup, full-load and emergency states.
 - The three documented physics XFAILs are fixed with regression tests (done). Still to verify: save/load, startup, transient and trip behavior without changing golden results silently.
+- Add desk mimic panels: one small line diagram per loop on the desk, with arrows for flow direction and lit symbols for each pump and valve state, driven by the same snapshot values as the status wall.
 
 **Gate:** cold startup to grid, steady operation, SCRAM and turbine trip are playable; wall/desk/hall/audio agree, numeric values are legible, and tests plus a documented visual/listening pass succeed.
 
@@ -89,6 +90,8 @@ Plans may be designed in parallel, but a co-op or whole-plant claim is gated on 
 - Add work orders, inspection, isolation/lockout, repair tools, spare parts and post-repair checks. Tie interaction permissions and consequences to the same authoritative simulation and shared world.
 - Add field equipment controls and instruments, safety interlocks and coordinated desk/field workflows. Expand water, steam, electrical and auxiliary systems as needed for the first complete repair chain.
 - Introduce fire, leaks/flooding and electrical faults one at a time with clearly modeled causes, alarms, propagation boundaries, response tools and recovery.
+- Extend wear beyond pumps to valves (sticking, seat leakage), cables (insulation ageing, ground faults) and pipes (thinning, small leaks), each with an inspection that reveals it and a repair that clears it.
+- Add alarms for secondary-side conditions the model can support, such as a low condenser hotwell level and an overheating load bank, each with a clear cause, a desk tile and a recovery action.
 
 **Progress (first slice shipped):** feed pump A fault, desk alarm and buttons, field lockout, repair and test at the turbine-hall pump station, and restart from the desk. A guided Mission 4 teaches the loop on a full-power start, and the Sandbox start seeds the same fault from a fixed schedule. A play-mode check (`PumpRepairCheck`, wired into `scripts/ci.sh`) drives the loop end to end. Plan: [pump fault repair loop](docs/plans/2026-11-29-1822-feat-pump-fault-repair-loop-plan.md).
 
@@ -116,6 +119,12 @@ Plans may be designed in parallel, but a co-op or whole-plant claim is gated on 
 - Design a transparent economy for fuel, consumables, spares and maintenance; add optional progression and upgrades only after the operational loop is fun without grinding.
 - Improve the assistant with explainable advice, step-by-step startup, state-backed control actions, clear permission boundaries and cancel/override. Consider a visible worker or remote tasks after navigation and maintenance systems exist.
 - Add save slots, replayable incident history, settings/accessibility, onboarding, documentation and scenario-selection tools.
+- Offer two difficulty modes: a forgiving sandbox (generous margins, optional automatic protection, faults off by default) and a realistic mode (tighter margins, protection that must be reset by hand, faults on).
+- Add seasons and climate: cooling-water temperature that limits condenser capacity in warm months, and grid demand that changes with the time of year and day.
+- Add a grid-instability event: frequency and voltage swings the operator must ride through by adjusting load, with a trip if they are ignored.
+- Link the startup checklist to the tutorials, so each tutorial step ticks its checklist line and the checklist can open the matching tutorial.
+- Add more save slots with names and timestamps, then optional cloud sync once local saves are versioned and stable.
+- Give the automation assistant a live view (what it is watching and about to do) and an on-demand analysis that explains the current plant state and trends in plain words.
 
 **Gate:** a player or crew can complete a multi-shift loop involving generation, a fault, field repair and safe recovery, save and resume it, and understand the outcome.
 
@@ -123,6 +132,7 @@ Plans may be designed in parallel, but a co-op or whole-plant claim is gated on 
 
 - Run sustained solo and multiplayer playtests, including reconnect, save migration, accessibility, localization, low-end performance and crash recovery. Fix the highest-impact defects before adding more content.
 - Complete soundscape and visual polish, content licensing, install/update packaging, onboarding and support diagnostics. Audit public-facing claims against tested behavior.
+- Add graphics compatibility fallbacks: a low tier without post-processing or reflections that still renders every readout, selected automatically on weak hardware. Spread reflection-probe updates across frames instead of refreshing them all at once.
 - Web build note: a browser (WebGL) build is feasible for single player. Co-op needs a WebSocket or relay transport, because `CoopSessionManager` uses `TcpListener`/`TcpClient` and threads, and `HttpApiServer` cannot run in a browser. Single player also needs a data-loading change: `PlantBridge` loads StreamingAssets `tuning.json` and `messages.json` through `Tuning.LoadFromFile` and `MessageEngine.LoadFromFile` (`File.Exists`/`File.ReadAllText`), which fail silently in WebGL. A web port must fetch them with a browser-compatible request and pass the text to the existing `Tuning.Parse` and `MessageEngine.Parse`.
 - Consider additional reactor configurations, facilities, crew sizes, advanced chemistry/fuel handling and modding only after their data model, performance and test coverage are designed.
 
