@@ -83,7 +83,7 @@ public static class CounterDisplay
                 if (!darkWindows.TryGetValue(m, out dark) || dark == null)
                 {
                     dark = new Material(m) { name = m.name + "_NumberWindow" };
-                    if (dark.HasProperty("_Color")) dark.SetColor("_Color", Color.black);
+                    MaterialTint.Set(dark, Color.black);
                     if (dark.HasProperty("_EmissionColor")) dark.SetColor("_EmissionColor", ThemeColors.SurfaceScreen);
                     if (dark.HasProperty("_EmissionMap")) dark.SetTexture("_EmissionMap", null);
                     darkWindows[m] = dark;

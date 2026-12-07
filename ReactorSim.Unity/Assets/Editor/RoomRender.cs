@@ -269,7 +269,49 @@ public static class RoomRender
                 if (nv.cleanup != null) nv.cleanup();
             }
         }
+        if (!LowTierLitCheck(views)) ok = false;
         return ok;
+    }
+
+    // Every scene light is a Point light, so a tier that disables additional lights renders ambient only. Renders the seat view at the
+    // top and the bottom quality level and fails when the bottom one is much darker. Floor is a ratio to the Ultra frame, so it tracks the
+    // scene rather than a magic number; the measured ratio is logged on every run. Measured: 1.01 to 1.03 with per-vertex lights, 0.80 with additional lights Disabled, so 0.9 separates them.
+    internal const double MinLowTierLuminanceRatio = 0.9;
+    private static double lastMeanLuminance;
+
+    private static bool LowTierLitCheck(List<NamedView> views)
+    {
+        NamedView? seat = null;
+        foreach (var nv in views) if (nv.name == "seat") { seat = nv; break; }
+        if (seat == null) { Debug.LogError("[RoomRender] FAIL low-tier lit check: no seat view"); return false; }
+        int prev = QualitySettings.GetQualityLevel();
+        int top = QualitySettings.names.Length - 1;
+        string dir = Path.Combine(DesignData.RepoRoot, "out", "render");
+        double hi, lo;
+        try
+        {
+            QualitySettings.SetQualityLevel(top, true);
+            if (!RenderView(seat.Value.view, Path.Combine(dir, "unity-seat-tier-top.png"), "seat-tier-top", seat.Value.cullingMask)) return false;
+            hi = lastMeanLuminance;
+            QualitySettings.SetQualityLevel(0, true);
+            if (!RenderView(seat.Value.view, Path.Combine(dir, "unity-seat-tier-low.png"), "seat-tier-low", seat.Value.cullingMask)) return false;
+            lo = lastMeanLuminance;
+        }
+        finally { QualitySettings.SetQualityLevel(prev, true); }
+        double ratio = hi > 0 ? lo / hi : 0;
+        bool ok = hi > 0.02 && ratio >= MinLowTierLuminanceRatio;
+        Debug.Log("[RoomRender] lowtier seat meanLuma " + QualitySettings.names[0] + "=" + lo.ToString("F4") + " " + QualitySettings.names[top] + "=" + hi.ToString("F4")
+            + " ratio=" + ratio.ToString("F3") + " min=" + MinLowTierLuminanceRatio.ToString("F2") + (ok ? " OK" : " FAIL"));
+        if (!ok) Debug.LogError("[RoomRender] FAIL lowest quality tier renders the seat view unlit (ratio " + ratio.ToString("F3") + ")");
+        return ok;
+    }
+
+    private static double MeanLuminance(Texture2D tex)
+    {
+        Color32[] px = tex.GetPixels32();
+        double sum = 0;
+        for (int i = 0; i < px.Length; i++) sum += (0.2126 * px[i].r + 0.7152 * px[i].g + 0.0722 * px[i].b) / 255.0;
+        return px.Length > 0 ? sum / px.Length : 0;
     }
 
     // Views derived from RouteGraph route points (KTD12). The scene is the room frame turned 180 degrees about the vertical axis (see RenderViewCatalog): Unity position = (-x, h, -y); yaw = heading + 180.
@@ -497,6 +539,7 @@ public static class RoomRender
                 return false;
             }
             File.WriteAllBytes(path, png);
+            lastMeanLuminance = MeanLuminance(tex);
             double pink = PinkFraction(tex);
             bool pinkOk = pink <= MaxPinkFraction;
             Debug.Log("[RoomRender] pink " + label + " fraction=" + pink.ToString("F5") + " limit=" + MaxPinkFraction.ToString("F5") + (pinkOk ? " OK" : " FAIL"));

@@ -107,8 +107,7 @@ public class ProcedureClipboard : MonoBehaviour
         var r = go.GetComponent<MeshRenderer>();
         if (shader == null) return;
         var m = new Material(shader);
-        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
-        if (m.HasProperty("_Color")) m.SetColor("_Color", color);
+        MaterialTint.Set(m, color);
         r.sharedMaterial = m;
     }
 

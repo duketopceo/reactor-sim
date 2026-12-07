@@ -197,6 +197,7 @@ flowchart TB
   - Light budgets per tier hold.
   - Every renderer under the room, hall and wing roots carries its rendering mask, including spawned crew and particles.
 - **Verification:** HallCheck and WingCheck pass; window and hall renders match the pre-migration lit regions.
+- **Review note (low tiers):** every scene light is a Point light, so a tier with additional lights Disabled renders ambient only. VeryLow and Low now use `PerVertex` with a per-object limit of 4; Medium and above stay `PerPixel` 1/2/3/3 (WingCheck ceilings: 4 per-vertex, 3 per-pixel). `WingCheck` asserts the rendering mode per tier from fixed policy (low = PerVertex, others PerPixel, never Disabled), not from the table that wrote the asset. `RoomRender` renders the seat view at the lowest and highest quality level and fails when the lowest frame's mean luminance is under 0.9 of the highest (ratio logged each run; measured 1.01 to 1.03 per-vertex, 0.80 with lights Disabled).
 
 ### U5. Post-processing
 

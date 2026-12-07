@@ -209,11 +209,10 @@ public sealed class PlantWallMapView : MonoBehaviour
         highlightApplied = selection.Selected;
         if (highlightApplied == null || !nodes.TryGetValue(highlightApplied, out now)) return;
         var m = now.sharedMaterial;
-        Color baseColor = m != null && m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : m != null && m.HasProperty("_Color") ? m.color : ThemeColors.TextBody;
+        Color baseColor = MaterialTint.Get(m, ThemeColors.TextBody);
         Color color = Color.Lerp(baseColor, ThemeColors.HighlightPulse, 0.75f);
         now.GetPropertyBlock(block);
-        block.SetColor("_Color", color);
-        block.SetColor("_BaseColor", color);
+        MaterialTint.Set(block, color);
         block.SetColor("_EmissionColor", ThemeColors.HighlightPulse * 0.6f);
         now.SetPropertyBlock(block);
     }
@@ -305,8 +304,7 @@ public sealed class PlantWallMapView : MonoBehaviour
             Color tint = available ? Color.Lerp(ThemeColors.ToColor(ReactorSim.Ui.Theme.CoreGlowCold),
                 ThemeColors.ToColor(ReactorSim.Ui.Theme.CoreGlowHot), (float)GlowMapping.FuelTemperatureLevel(s.FuelTempC)) : ThemeColors.TextDim;
             fuel.GetPropertyBlock(block);
-            block.SetColor("_Color", tint);
-            block.SetColor("_BaseColor", tint);
+            MaterialTint.Set(block, tint);
             block.SetColor("_EmissionColor", tint * (available ? (float)GlowMapping.RackEmission(s.Power) : 0f));
             fuel.SetPropertyBlock(block);
         }
@@ -316,12 +314,10 @@ public sealed class PlantWallMapView : MonoBehaviour
             var material = pair.Key.sharedMaterial;
             // Unknown routes retain their authored circuit color, including after a reading disappears.
             if (double.IsNaN(activity)) { pair.Key.SetPropertyBlock(null); continue; }
-            Color baseColor = material != null && material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor") :
-                material != null && material.HasProperty("_Color") ? material.color : ThemeColors.TextBody;
+            Color baseColor = MaterialTint.Get(material, ThemeColors.TextBody);
             Color color = baseColor * Mathf.Lerp(0.3f, 1f, (float)activity);
             pair.Key.GetPropertyBlock(block);
-            block.SetColor("_Color", color);
-            block.SetColor("_BaseColor", color);
+            MaterialTint.Set(block, color);
             block.SetColor("_EmissionColor", baseColor * ((float)activity * 0.45f));
             pair.Key.SetPropertyBlock(block);
         }
@@ -347,8 +343,7 @@ public sealed class PlantWallMapView : MonoBehaviour
                 default: color = ThemeColors.TextDim; break;
             }
             pair.Value.GetPropertyBlock(block);
-            block.SetColor("_Color", color);
-            block.SetColor("_BaseColor", color);
+            MaterialTint.Set(block, color);
             block.SetColor("_EmissionColor", color);
             pair.Value.SetPropertyBlock(block);
         }

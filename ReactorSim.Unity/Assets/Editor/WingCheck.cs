@@ -208,9 +208,10 @@ public static class WingCheck
     }
 
     // Light budget under URP (U4): every extra realtime light on an object costs a lit pass, so each quality tier's URP asset caps the
-    // additional lights per object at the plan's budget (UrpSetup: 0,0,1,2,3,3), and the hall layer carries at most MaxRealtimeLights
+    // additional lights per object at the plan's budget (UrpSetup: 4,4,1,2,3,3), and the hall layer carries at most MaxRealtimeLights
     // lights in total. URP ignores Light.renderMode (ForceVertex), so the old pixel/vertex split is no longer asserted.
-    public const int MaxAdditionalLightsPerObject = 3;
+    public const int MaxAdditionalLightsPerObject = 3;         // per-pixel tiers
+    public const int MaxVertexLightsPerObject = 4;             // per-vertex tiers: no extra pixel work, so a higher cap
     private static int CheckLightBudget()
     {
         int f = 0;
@@ -221,8 +222,13 @@ public static class WingCheck
             var asset = QualitySettings.GetRenderPipelineAssetAt(i) as UniversalRenderPipelineAsset;
             if (asset == null) { f += Report(false, $"quality level {i} ({QualitySettings.names[i]}) has a URP pipeline asset"); continue; }
             int expected = UrpSetup.ExpectedAdditionalLights(i);
-            f += Report(asset.maxAdditionalLightsCount == expected && expected <= MaxAdditionalLightsPerObject,
-                $"{QualitySettings.names[i]} allows {expected} additional lights per object (asset {asset.maxAdditionalLightsCount}, ceiling {MaxAdditionalLightsPerObject})");
+            // The mode is asserted against fixed policy, not the table that wrote the asset: low tiers per vertex, the rest per pixel, never Disabled.
+            LightRenderingMode want = i <= 1 ? LightRenderingMode.PerVertex : LightRenderingMode.PerPixel;
+            int ceiling = want == LightRenderingMode.PerVertex ? MaxVertexLightsPerObject : MaxAdditionalLightsPerObject;
+            f += Report(asset.maxAdditionalLightsCount == expected && expected <= ceiling,
+                $"{QualitySettings.names[i]} allows {expected} additional lights per object (asset {asset.maxAdditionalLightsCount}, ceiling {ceiling})");
+            f += Report(asset.additionalLightsRenderingMode == want && asset.additionalLightsRenderingMode != LightRenderingMode.Disabled,
+                $"{QualitySettings.names[i]} lights additional lights {want} (asset {asset.additionalLightsRenderingMode})");
         }
         var hall = GameObject.Find(HallBuilder.RootName);
         int total = hall != null ? hall.GetComponentsInChildren<Light>(true).Length : -1;

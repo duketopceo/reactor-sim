@@ -33,23 +33,26 @@ public static class UrpSetup
         public string Name;
         public int AdditionalLights;
         public bool Post;
-        public Tier(string name, int lights, bool post) { Name = name; AdditionalLights = lights; Post = post; }
+        public LightRenderingMode LightMode;
+        public Tier(string name, int lights, bool post, LightRenderingMode mode) { Name = name; AdditionalLights = lights; Post = post; LightMode = mode; }
     }
 
     private static readonly Tier[] Tiers =
     {
-        new Tier("VeryLow", 0, false),
-        new Tier("Low", 0, false),
-        new Tier("Medium", 1, true),
-        new Tier("High", 2, true),
-        new Tier("VeryHigh", 3, true),
-        new Tier("Ultra", 3, true),
+        new Tier("VeryLow", 4, false, LightRenderingMode.PerVertex),
+        new Tier("Low", 4, false, LightRenderingMode.PerVertex),
+        new Tier("Medium", 1, true, LightRenderingMode.PerPixel),
+        new Tier("High", 2, true, LightRenderingMode.PerPixel),
+        new Tier("VeryHigh", 3, true, LightRenderingMode.PerPixel),
+        new Tier("Ultra", 3, true, LightRenderingMode.PerPixel),
     };
 
     public static int TierCount => Tiers.Length;
     public static string TierName(int tier) => Tiers[tier].Name;
-    // The additional-lights-per-object budget WingCheck asserts against each quality tier's URP asset (0,0,1,2,3,3).
+    // The additional-lights-per-object budget WingCheck asserts against each quality tier's URP asset (4,4,1,2,3,3). The two low tiers light per
+    // vertex (cheap, and every scene light is a Point light, so Disabled would leave them ambient-only); the others light per pixel.
     public static int ExpectedAdditionalLights(int tier) => Tiers[tier].AdditionalLights;
+    public static LightRenderingMode ExpectedLightMode(int tier) => Tiers[tier].LightMode;
     public static string AssetPath(int tier) => Folder + "/URP_" + Tiers[tier].Name + ".asset";
 
     public static void Run()
@@ -170,8 +173,7 @@ public static class UrpSetup
         so.FindProperty("m_AdditionalLightShadowsSupported").boolValue = false;
         so.FindProperty("m_SoftShadowsSupported").boolValue = false;
         so.FindProperty("m_MainLightRenderingMode").intValue = (int)LightRenderingMode.PerPixel;
-        so.FindProperty("m_AdditionalLightsRenderingMode").intValue =
-            tier.AdditionalLights > 0 ? (int)LightRenderingMode.PerPixel : (int)LightRenderingMode.Disabled;
+        so.FindProperty("m_AdditionalLightsRenderingMode").intValue = (int)tier.LightMode;
         so.FindProperty("m_AdditionalLightsPerObjectLimit").intValue = tier.AdditionalLights;
         so.FindProperty("m_ColorGradingMode").intValue = (int)(tier.Post ? ColorGradingMode.HighDynamicRange : ColorGradingMode.LowDynamicRange);
         so.ApplyModifiedPropertiesWithoutUndo();
