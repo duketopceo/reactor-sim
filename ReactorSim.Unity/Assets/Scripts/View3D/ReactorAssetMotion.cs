@@ -81,8 +81,8 @@ public sealed class ReactorAssetMotion : MonoBehaviour
     /// <summary>flash is the SCRAM pulse intensity (0..1, ReactorViewModel); 0 leaves the core exactly as before.</summary>
     public void Apply(PlantSnapshot snapshot, double power, bool glowOff, float deltaTime, float flash = 0f)
     {
-        float pulse = float.IsNaN(flash) || float.IsInfinity(flash) ? 0f : Mathf.Clamp01(flash);
         if (snapshot == null) return;
+        float pulse = (float)ReactorViewModel.SanitizeFlash(flash);
         foreach (var bank in banks)
         {
             double input = PlantWallMapModel.BankInsertion(bank.name, snapshot);

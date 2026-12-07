@@ -16,6 +16,10 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
     private Material shadeMaterial;
     private Mesh shadeMesh;
     private ReactorFlowStreams flowStreams;
+    private bool haloHasTint, haloHasColor;
+    private double lastPower = double.NaN;
+    private bool lastGlowOff;
+    private float lastFlash;
 
     // Faint, sparse bubble streams rise at the sides of the pane, clear of the fuel array in the middle of the window.
     // Offsets are hall-space x and z from the anchor: x clear of the fuel footprint, z a little either side of it. Rate scales per stream.
@@ -163,7 +167,10 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
         r.sharedMaterial = haloMaterial;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         r.receiveShadows = false;
-        SetHalo(0f);
+        haloHasTint = haloMaterial.HasProperty("_TintColor");
+        haloHasColor = haloMaterial.HasProperty("_Color");
+        lastPower = double.NaN;
+        SetGlow(0.0, false, 0f);
     }
 
     // Cold-shutdown shade: a dark sheet between the glass and the module that lifts as the core lights up, so the window reads dark and
@@ -188,6 +195,7 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
         r.sharedMaterial = shadeMaterial;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         r.receiveShadows = false;
+        lastPower = double.NaN;
         SetGlow(0.0, false, 0f);
     }
 
@@ -197,15 +205,19 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
     /// </summary>
     public void SetGlow(double power, bool glowOff, float flash)
     {
-        double pulse = float.IsNaN(flash) || float.IsInfinity(flash) ? 0.0 : Mathf.Clamp01(flash);
+        if (power == lastPower && glowOff == lastGlowOff && flash == lastFlash) return;
+        lastPower = power;
+        lastGlowOff = glowOff;
+        lastFlash = flash;
+        double pulse = ReactorViewModel.SanitizeFlash(flash);
         if (haloMaterial != null)
         {
-            float level = (float)GlowMapping.Level(double.IsNaN(power) || double.IsInfinity(power) ? 0.0 : power);
+            float level = (float)ReactorViewModel.SafeLevel(power);
             Color c = Color.Lerp(ThemeColors.ToColor(ReactorSim.Ui.Theme.CoreGlowCold), ThemeColors.ToColor(ReactorSim.Ui.Theme.CoreGlowHot), level);
             c = Color.Lerp(c, Color.Lerp(ThemeColors.ToColor(ReactorSim.Ui.Theme.CoreGlowHot), ThemeColors.TextBody, 0.4f), (float)pulse) * (glowOff ? 0f : (float)ReactorViewModel.HaloIntensity(power, pulse));
             c.a = 1f;
-            if (haloMaterial.HasProperty("_TintColor")) haloMaterial.SetColor("_TintColor", c);
-            if (haloMaterial.HasProperty("_Color")) haloMaterial.SetColor("_Color", c);
+            if (haloHasTint) haloMaterial.SetColor("_TintColor", c);
+            if (haloHasColor) haloMaterial.SetColor("_Color", c);
         }
         if (shadeMaterial != null)
             shadeMaterial.color = ThemeColors.WithAlpha(ThemeColors.SurfaceScreen * 0.3f, glowOff ? 0f : (float)ReactorViewModel.ShadeAlpha(power, pulse));
@@ -229,8 +241,6 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
         if (flowStreams != null) flowStreams.Release();
     }
 
-    private void SetHalo(float power) { SetGlow(power, false, 0f); }
-
     private void SetEmission(float power)
     {
         for (int i = 0; i < streams.Count; i++)
@@ -240,8 +250,8 @@ public sealed class ReactorWaterAtmosphere : MonoBehaviour
         }
     }
 
-    /// <summary>Test and render hook: the halo brightness and bubble rate for a power fraction (the same calls Update makes).</summary>
-    public void ApplyPower(float power) { SetEmission(power); SetHalo(power); }
+    /// <summary>Test and render hook: the bubble rate plus halo and shade at zero flash for a power fraction. At runtime the halo is driven by PlantEquipmentBinder through SetGlow.</summary>
+    public void ApplyPower(float power) { SetEmission(power); SetGlow(power, false, 0f); }
 
     private void Update()
     {

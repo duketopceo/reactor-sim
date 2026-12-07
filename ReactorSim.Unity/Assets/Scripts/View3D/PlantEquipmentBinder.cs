@@ -13,6 +13,14 @@ public class PlantEquipmentBinder : MonoBehaviour
     private readonly ReactorWaterGlow waterGlow = new ReactorWaterGlow();
     private readonly ScramFlash scramFlash = new ScramFlash();
     private ReactorWaterAtmosphere atmosphere;
+    private ReactorWaterAtmosphere Atmosphere
+    {
+        get
+        {
+            if (atmosphere == null) atmosphere = GetComponent<ReactorWaterAtmosphere>();
+            return atmosphere;
+        }
+    }
 
     private Transform flywheel;
     private Material rackCellMat;
@@ -182,6 +190,11 @@ public class PlantEquipmentBinder : MonoBehaviour
         }
     }
 
+    // Set at start and on every enable: the first update after it adopts the current scram state instead of flashing for a trip seen late.
+    private bool needsPrime = true;
+
+    private void OnEnable() { needsPrime = true; }
+
     private void Update()
     {
         if (bridge == null || bridge.Sim == null) return;
@@ -194,6 +207,7 @@ public class PlantEquipmentBinder : MonoBehaviour
         }
         // Power is a fraction of rated (1.0 = rated); GlowMapping turns it into emission, haze and light, with a dim floor at 0.
         double power = PowerOverride.HasValue ? PowerOverride.Value : s.Power;
+        if (needsPrime) { scramFlash.Prime(s.Scrammed); needsPrime = false; }
         scramFlash.Update(s.Scrammed, Time.unscaledTime);
         float flash = (float)scramFlash.Intensity(Time.unscaledTime);
         if (reactorMotion != null) reactorMotion.Apply(s, power, GlowOff, Time.deltaTime, flash);
@@ -229,27 +243,27 @@ public class PlantEquipmentBinder : MonoBehaviour
     /// <summary>Coolant flow streams for one snapshot; the render prepare calls this with a fresh snapshot.</summary>
     public void ApplyFlowStreams(PlantSnapshot snapshot, float deltaTime)
     {
-        if (atmosphere == null) atmosphere = GetComponent<ReactorWaterAtmosphere>();
-        if (atmosphere != null) atmosphere.ApplyFlow(snapshot, deltaTime);
+        var a = Atmosphere;
+        if (a != null) a.ApplyFlow(snapshot, deltaTime);
     }
 
     /// <summary>Render hooks: seeded pre-warm of the flow streams, and the end of that hold.</summary>
     public void PreWarmFlowStreams(float seconds)
     {
-        if (atmosphere == null) atmosphere = GetComponent<ReactorWaterAtmosphere>();
-        if (atmosphere != null) atmosphere.PreWarmFlow(seconds);
+        var a = Atmosphere;
+        if (a != null) a.PreWarmFlow(seconds);
     }
 
     public void ReleaseFlowStreams()
     {
-        if (atmosphere == null) atmosphere = GetComponent<ReactorWaterAtmosphere>();
-        if (atmosphere != null) atmosphere.ReleaseFlow();
+        var a = Atmosphere;
+        if (a != null) a.ReleaseFlow();
     }
 
     private void ApplyCoreHalo(double power, bool glowOff, float flash)
     {
-        if (atmosphere == null) atmosphere = GetComponent<ReactorWaterAtmosphere>();
-        if (atmosphere != null) atmosphere.SetGlow(power, glowOff, flash);
+        var a = Atmosphere;
+        if (a != null) a.SetGlow(power, glowOff, flash);
     }
 
     /// <summary>Current flash intensity (0..1), frozen or live, for the core motion call of a render.</summary>

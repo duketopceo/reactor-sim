@@ -128,6 +128,37 @@ namespace ReactorSim.Core.Tests
         }
 
         [Fact]
+        public void PrimedScrammedStateDoesNotPulse()
+        {
+            var flash = new ScramFlash();
+            flash.Prime(true);
+            flash.Update(true, 10.0);
+            Assert.Equal(0.0, flash.Intensity(10.0), 12);
+            flash.Update(false, 11.0);
+            flash.Update(true, 12.0);
+            Assert.Equal(ScramFlash.Peak, flash.Intensity(12.0), 12);
+        }
+
+        [Fact]
+        public void PrimedRunningStatePulsesOnTheNextScram()
+        {
+            var flash = new ScramFlash();
+            flash.Prime(false);
+            flash.Update(true, 10.0);
+            Assert.Equal(ScramFlash.Peak, flash.Intensity(10.0), 12);
+        }
+
+        [Fact]
+        public void PrimeDoesNotClearAFrozenPhase()
+        {
+            var flash = new ScramFlash();
+            flash.SetPhase(0.3);
+            double held = flash.Intensity(0.0);
+            flash.Prime(true);
+            Assert.Equal(held, flash.Intensity(50.0), 12);
+        }
+
+        [Fact]
         public void FrozenPhaseHoldsTheFlashForRenders()
         {
             var flash = new ScramFlash();

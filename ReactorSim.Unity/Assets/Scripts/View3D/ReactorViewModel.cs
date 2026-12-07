@@ -30,14 +30,14 @@ namespace ReactorSim.Instruments
         /// <summary>Additive core halo scale: HaloFloor at zero, negative or non-finite power, rising with GlowMapping.Level, plus the flash (clamped to 0..1).</summary>
         public static double HaloIntensity(double power, double flash)
         {
-            double level = double.IsNaN(power) || double.IsInfinity(power) ? 0.0 : GlowMapping.Level(power);
+            double level = SafeLevel(power);
             return HaloFloor + HaloSpan * level + HaloFlashGain * Clamp01(flash);
         }
 
         /// <summary>Alpha of the shutdown shade: ShadeMax at zero or non-finite power, falling to 0 at rated power, and cleared by the flash.</summary>
         public static double ShadeAlpha(double power, double flash)
         {
-            double level = double.IsNaN(power) || double.IsInfinity(power) ? 0.0 : GlowMapping.Level(power);
+            double level = SafeLevel(power);
             return ShadeMax * (1.0 - level) * (1.0 - Clamp01(flash));
         }
 
@@ -55,6 +55,18 @@ namespace ReactorSim.Instruments
         private static double FlowFraction(double v)
         {
             return double.IsNaN(v) || double.IsInfinity(v) ? 0.0 : Clamp01(v);
+        }
+
+        /// <summary>Flash intensity clamped to 0..1; NaN and either infinity read as no flash (0).</summary>
+        public static double SanitizeFlash(double flash)
+        {
+            return double.IsNaN(flash) || double.IsInfinity(flash) ? 0.0 : Clamp01(flash);
+        }
+
+        /// <summary>GlowMapping.Level of the power; 0 for non-finite power.</summary>
+        public static double SafeLevel(double power)
+        {
+            return double.IsNaN(power) || double.IsInfinity(power) ? 0.0 : GlowMapping.Level(power);
         }
 
         private static double Clamp01(double v)
@@ -90,6 +102,13 @@ namespace ReactorSim.Instruments
         private double start = double.NaN;
         private double frozenAge = double.NaN;
         private bool frozen;
+
+        /// <summary>Sets the remembered scram state without starting a pulse, so an already-scrammed state seen for the first time does not flash.</summary>
+        public void Prime(bool scrammed)
+        {
+            wasScrammed = scrammed;
+            start = double.NaN;
+        }
 
         public void Update(bool scrammed, double realTimeSeconds)
         {

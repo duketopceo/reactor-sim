@@ -15,7 +15,9 @@ public sealed class ReactorWaterGlow
 
     private readonly List<Material> materials = new List<Material>();
     private readonly List<Color> baseEmission = new List<Color>();
+    private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
     private bool bound;
+    private float lastScale = float.NaN;
 
     /// <summary>Number of water materials found under the hall (0 until the first Apply).</summary>
     public int Count { get { return materials.Count; } }
@@ -25,6 +27,7 @@ public sealed class ReactorWaterGlow
         materials.Clear();
         baseEmission.Clear();
         bound = true;
+        lastScale = float.NaN;
         if (hall == null) return;
         var seen = new HashSet<Material>();
         foreach (var r in hall.GetComponentsInChildren<Renderer>(true))
@@ -42,12 +45,14 @@ public sealed class ReactorWaterGlow
     public void Apply(GameObject hall, double power, bool glowOff, float flash)
     {
         if (!bound) Bind(hall);
-        float pulse = float.IsNaN(flash) || float.IsInfinity(flash) ? 0f : Mathf.Clamp01(flash);
+        float pulse = (float)ReactorViewModel.SanitizeFlash(flash);
         float scale = glowOff ? 0f : (float)(ReactorViewModel.WaterGlowMultiplier(power) + ReactorViewModel.WaterFlashGain * pulse);
+        if (scale == lastScale) return;
+        lastScale = scale;
         for (int i = 0; i < materials.Count; i++)
         {
             if (materials[i] == null) continue;
-            materials[i].SetColor("_EmissionColor", baseEmission[i] * scale);
+            materials[i].SetColor(EmissionColorId, baseEmission[i] * scale);
         }
     }
 }

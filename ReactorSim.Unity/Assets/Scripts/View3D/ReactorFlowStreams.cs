@@ -20,6 +20,8 @@ public sealed class ReactorFlowStreams
     private Material material;
     private Texture2D texture;
     private bool frozen;
+    private double lastFlow = double.NaN;
+    private readonly ParticleSystem[] systems;
 
     public ReactorFlowStreams(Transform parent, int layer)
     {
@@ -29,6 +31,7 @@ public sealed class ReactorFlowStreams
         // Cone shapes emit along local +z: pitch the host up for the riser and down for the downcomer.
         riser = Build(parent, layer, "Pool_FlowRiser", new Vector3(0f, HallDimensions.VesselBase + RiseStartY, z - 0.6f), -90f, RiserRadius, 1.0f, 360f, 4417);
         downcomer = Build(parent, layer, "Pool_FlowDowncomer", new Vector3(0f, HallDimensions.VesselBase + FallStartY, z), 90f, DowncomerRadius, 0.12f, 180f, 4423);
+        systems = new[] { riser, downcomer };
         Apply(null, 0f);
         riser.Play();
         downcomer.Play();
@@ -82,19 +85,24 @@ public sealed class ReactorFlowStreams
     public void Apply(PlantSnapshot snapshot, float deltaTime)
     {
         double flow = snapshot == null ? 0.0 : snapshot.PrimaryFlowFrac;
+        bool changed = flow != lastFlow;
+        lastFlow = flow;
         float rate = (float)ReactorViewModel.FlowRate(flow);
         float speed = (float)ReactorViewModel.FlowSpeed(flow);
-        SetStream(riser, rate, speed, 1f);
-        SetStream(downcomer, rate, speed, 0.8f);
+        SetStream(riser, rate, speed, 1f, changed);
+        SetStream(downcomer, rate, speed, 0.8f, changed);
     }
 
-    private void SetStream(ParticleSystem ps, float rate, float speed, float scale)
+    private void SetStream(ParticleSystem ps, float rate, float speed, float scale, bool write)
     {
         if (ps == null) return;
-        var emission = ps.emission;
-        emission.rateOverTime = rate * scale;
-        var main = ps.main;
-        main.startSpeed = speed;
+        if (write)
+        {
+            var emission = ps.emission;
+            emission.rateOverTime = rate * scale;
+            var main = ps.main;
+            main.startSpeed = speed;
+        }
         if (!frozen && !ps.isPlaying) ps.Play();
     }
 
@@ -105,7 +113,8 @@ public sealed class ReactorFlowStreams
     public void PreWarm(float seconds)
     {
         frozen = true;
-        foreach (var ps in new[] { riser, downcomer })
+        lastFlow = double.NaN;
+        foreach (var ps in systems)
         {
             if (ps == null) continue;
             ps.Clear(true);
@@ -117,7 +126,8 @@ public sealed class ReactorFlowStreams
     public void Release()
     {
         frozen = false;
-        foreach (var ps in new[] { riser, downcomer })
+        lastFlow = double.NaN;
+        foreach (var ps in systems)
         {
             if (ps == null) continue;
             ps.Clear(true);

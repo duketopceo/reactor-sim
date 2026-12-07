@@ -12,6 +12,22 @@ public class ReactorStatusModelTests
         return s;
     }
 
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void NonFinitePowerReadsNotMeasuredAndUnavailable(double power)
+    {
+        var s = Snap(x => x.Power = power);
+        Assert.Equal("N/M", ReactorStatusModel.StateWord(s));
+        Assert.Equal(PlantWallMapModel.Status.Unavailable, ReactorStatusModel.WordStatus(s));
+    }
+
+    [Fact]
+    public void ScramBeatsNonFinitePower()
+    {
+        Assert.Equal("SCRAM", ReactorStatusModel.StateWord(Snap(x => { x.Scrammed = true; x.Power = double.NaN; })));
+    }
+
     [Fact]
     public void ColdShutdownReadsShutdownWithRodsFullyIn()
     {

@@ -6,8 +6,8 @@ using ReactorSim;
 // Plant-state support for the render and perf tools (view-legibility plan KTD9). A state view loads the plant to a fixed state through
 // the simulation API with the clock paused, takes a fresh snapshot straight from the simulation (PlantBridge.GetSnapshot caches per
 // frame and every view renders in one frame), activates the hall root and drives the visuals explicitly through ApplyState.
-// ApplyState is the single extension point: later units add their Apply calls (water glow, flow streams, status plates, flash phase)
-// there, so RoomRender and RenderPerf pick them up without further wiring.
+// ApplyState is the single extension point: it drives motion, water glow, halo, flow streams and status plates from one snapshot,
+// so RoomRender and RenderPerf pick them up without further wiring.
 internal static class ReactorViewRender
 {
     /// <summary>Fixed delta time (seconds) for the one explicit motion step of a render.</summary>
@@ -27,6 +27,12 @@ internal static class ReactorViewRender
     internal const double ScramFlashPhase = 0.3;
     // Set for the duration of a state view, so the per-frame hold re-applies the same frozen flash phase (null = not rendering a state).
     private static string activeState;
+    private const string ColdShutdownPreset = "cold-shutdown";
+    // Resolved once in Enter and reused by every ApplyState of the view; cleared in Exit.
+    private static PlantBridge activeBridge;
+    private static ReactorAssetMotion activeMotion;
+    private static PlantEquipmentBinder activeBinder;
+    private static ReactorStatusPlates activePlates;
 
     /// <summary>Prepare and cleanup actions plus the per-frame hold for a plant-state view (RenderViewCatalog.State).</summary>
     internal static void Attach(ref RoomRender.NamedView nv, string state)
@@ -47,13 +53,14 @@ internal static class ReactorViewRender
     // A snapshot taken now, under the sim lock, never the per-frame cached one.
     internal static PlantSnapshot FreshSnapshot()
     {
-        var bridge = Bridge();
+        var bridge = activeBridge != null ? activeBridge : Bridge();
         lock (bridge.SimLock) { return bridge.Sim.CaptureSnapshot(); }
     }
 
     private static void Enter(Held held, string state)
     {
         var bridge = Bridge();
+        activeBridge = bridge;
         var sim = bridge.Sim;
         lock (bridge.SimLock)
         {
@@ -63,7 +70,7 @@ internal static class ReactorViewRender
             switch (state)
             {
                 case RenderViewCatalog.StateShutdown:
-                    sim.LoadScenarioPreset("cold-shutdown");
+                    sim.LoadScenarioPreset(ColdShutdownPreset);
                     break;
                 case RenderViewCatalog.StateHalfPower:
                     sim.LoadScenarioPreset("half-power");
@@ -83,37 +90,53 @@ internal static class ReactorViewRender
             held.hallWasActive = held.hall.activeSelf;
             held.hall.SetActive(true);
         }
+        ResolveTargets();
         ApplyState(FreshSnapshot(), FixedDeltaTime);
+    }
+
+    private static void ResolveTargets()
+    {
+        activeMotion = UnityEngine.Object.FindAnyObjectByType<ReactorAssetMotion>(FindObjectsInactive.Include);
+        activeBinder = UnityEngine.Object.FindAnyObjectByType<PlantEquipmentBinder>(FindObjectsInactive.Include);
+        activePlates = UnityEngine.Object.FindAnyObjectByType<ReactorStatusPlates>(FindObjectsInactive.Include);
     }
 
     private static void Exit(Held held)
     {
         activeState = null;
+        if (activeMotion == null && activeBinder == null && activePlates == null) ResolveTargets();
         var bridge = UnityEngine.Object.FindAnyObjectByType<PlantBridge>();
         if (bridge != null && bridge.Sim != null)
         {
             lock (bridge.SimLock)
             {
-                bridge.Sim.LoadScenarioPreset("cold-shutdown");
-                if (!held.pausedBefore) bridge.Sim.EnqueueIntent(PlantIntent.ResumeClock("render"));
+                bridge.Sim.LoadScenarioPreset(ColdShutdownPreset);
+                if (!held.pausedBefore)
+                {
+                    bridge.Sim.EnqueueIntent(PlantIntent.ResumeClock("render"));
+                    bridge.Sim.Advance(0.0);   // applies the queued clock intent now, so the next state view records the true pre-render clock
+                }
             }
             ApplyState(FreshSnapshot(), 0f);
         }
-        var binder = UnityEngine.Object.FindAnyObjectByType<PlantEquipmentBinder>(FindObjectsInactive.Include);
-        if (binder != null) { binder.ClearFlashPhase(); binder.ReleaseFlowStreams(); }
+        if (activeBinder != null) { activeBinder.ClearFlashPhase(); activeBinder.ReleaseFlowStreams(); }
         if (held.hall != null) held.hall.SetActive(held.hallWasActive);
+        activeBridge = null;
+        activeMotion = null;
+        activeBinder = null;
+        activePlates = null;
     }
 
     /// <summary>
-    /// Drives every plant-driven visual of the hall from one snapshot: rods, flywheels and core glow through ReactorAssetMotion, with the
+    /// Drives every plant-driven visual of the hall from one snapshot: motion, water glow, halo, flow streams and status plates, with the
     /// power PlantEquipmentBinder.Update uses (PowerOverride when set, else the snapshot power) and its GlowOff. The hall root must be active.
     /// </summary>
     internal static void ApplyState(PlantSnapshot snapshot, float deltaTime)
     {
         if (snapshot == null) return;
-        var motion = UnityEngine.Object.FindAnyObjectByType<ReactorAssetMotion>(FindObjectsInactive.Include);
+        var motion = activeMotion;
         double power = PlantEquipmentBinder.PowerOverride.HasValue ? PlantEquipmentBinder.PowerOverride.Value : snapshot.Power;
-        var binder = UnityEngine.Object.FindAnyObjectByType<PlantEquipmentBinder>(FindObjectsInactive.Include);
+        var binder = activeBinder;
         // Shutdown and half power show no flash; a scram view holds the flash at a fixed phase; frozen for the whole render and perf hold.
         double flashAge = activeState == RenderViewCatalog.StateScram ? ScramFlashPhase : -1.0;
         if (binder != null) binder.ApplyWaterGlow(power, PlantEquipmentBinder.GlowOff, flashAge);
@@ -125,8 +148,7 @@ internal static class ReactorViewRender
         }
         float flash = binder != null ? binder.FlashIntensity : 0f;
         if (motion != null) motion.Apply(snapshot, power, PlantEquipmentBinder.GlowOff, deltaTime, flash);
-        var plates = UnityEngine.Object.FindAnyObjectByType<ReactorStatusPlates>(FindObjectsInactive.Include);
-        if (plates != null) plates.Apply(snapshot);
+        if (activePlates != null) activePlates.Apply(snapshot);
     }
 }
 #endif

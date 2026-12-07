@@ -47,26 +47,23 @@ public static class HallBuilder
         // The submerged wall and the pool basin are what the window sees past the module. They are a dim, textured pool wall (the
         // concrete map, tinted dark teal, with a low emissive floor), not a flat glowing slab: the water layers carry the blue, the wall
         // only has to read as a surface far behind them.
-        Material underwaterWall = makeMaterial("M_HallUnderwater", ConcreteTint(new[] { 0.025f, 0.075f, 0.095f }, concreteMap != null), false, false);
-        underwaterWall.EnableKeyword("_EMISSION");
-        underwaterWall.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-        if (underwaterWall.HasProperty("_EmissionColor")) underwaterWall.SetColor("_EmissionColor", Glow(0.06f));
-        if (concreteMap != null) underwaterWall.mainTexture = concreteMap;
-        Material basin = makeMaterial("M_PoolBasin", ConcreteTint(new[] { 0.035f, 0.085f, 0.105f }, concreteMap != null), false, false);
-        basin.EnableKeyword("_EMISSION");
-        basin.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-        if (basin.HasProperty("_EmissionColor")) basin.SetColor("_EmissionColor", Glow(0.05f));
-        if (concreteMap != null) basin.mainTexture = concreteMap;
+        Material DimTextured(string name, float[] albedo, float glowShare)
+        {
+            Material m = makeMaterial(name, ConcreteTint(albedo, concreteMap != null), false, false);
+            m.EnableKeyword("_EMISSION");
+            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Glow(glowShare));
+            if (concreteMap != null) m.mainTexture = concreteMap;
+            return m;
+        }
+        Material underwaterWall = DimTextured("M_HallUnderwater", new[] { 0.025f, 0.075f, 0.095f }, 0.06f);
+        Material basin = DimTextured("M_PoolBasin", new[] { 0.035f, 0.085f, 0.105f }, 0.05f);
         Material deck = makeMaterial("M_HallDeck", ConcreteTint(HallPalette.Deck, concreteMap != null), false, false);
         if (concreteMap != null) { concrete.mainTexture = concreteMap; deck.mainTexture = concreteMap; }
         Tune(deck, 0f, 0.12f);
         // The rack ledge face is the tallest flat wall the window sees, so it takes the same dim textured treatment as the basin, a shade
         // lighter so the racks standing on it keep their contrast.
-        Material ledgeTile = makeMaterial("M_PoolLedge", ConcreteTint(new[] { HallPalette.PoolTile[0] * 0.5f, HallPalette.PoolTile[1] * 0.5f, HallPalette.PoolTile[2] * 0.5f }, concreteMap != null), false, false);
-        ledgeTile.EnableKeyword("_EMISSION");
-        ledgeTile.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-        if (ledgeTile.HasProperty("_EmissionColor")) ledgeTile.SetColor("_EmissionColor", Glow(0.08f));
-        if (concreteMap != null) ledgeTile.mainTexture = concreteMap;
+        Material ledgeTile = DimTextured("M_PoolLedge", new[] { HallPalette.PoolTile[0] * 0.5f, HallPalette.PoolTile[1] * 0.5f, HallPalette.PoolTile[2] * 0.5f }, 0.08f);
         Material steel = makeMaterial("M_HallSteel", Rgb(HallPalette.Stainless), false, false);
         Material dark = makeMaterial("M_HallSteelDark", Rgb(HallPalette.DarkSteel), false, false);
         Material paint = makeMaterial("M_ContainmentPaint", Rgb(HallPalette.ContainmentPaint), false, false);

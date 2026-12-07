@@ -218,8 +218,8 @@ public static class RenderPerf
             else hallGate.viewCamera = cam;
         }
         hiddenCeiling = nv.hideCeiling ? HideCeiling() : null;
+        activeCleanup = nv.cleanup;   // assigned first so a prepare that throws part-way still gets its cleanup
         if (nv.prepare != null) nv.prepare();   // the crew view places its avatars so their cost is measured
-        activeCleanup = nv.cleanup;
         activeHold = nv.hold;
 
         recorders = new ProfilerRecorder[CounterNames.Length];

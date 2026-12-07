@@ -774,7 +774,8 @@ namespace ReactorSim
             Thermal.SteamDumpFrac = 0.0;
             Thermal.TurbineStopValveOpen = true;
             Thermal.FeedwaterAvailabilityFrac = 1.0;
-            Bop.SetRunning(key == "full-power" || key == "sustained" || key == "nominal" || key == "half-power" || key == "half");
+            bool runsBop = key == "full-power" || key == "sustained" || key == "nominal" || key == "half-power" || key == "half";
+            Bop.SetRunning(runsBop);
             Pumps.Reset();
             Maintenance.Reset();
             PumpMissionAckSeqStart = AlarmAckSeq;

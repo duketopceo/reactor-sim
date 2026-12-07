@@ -24,6 +24,7 @@ public sealed class ReactorStatusPlates : MonoBehaviour
     private const string FontPath = "Fonts & Materials/Inter Bold SDF";
     private TextMeshPro windowText, deckText;
     private string windowShown, deckShown;
+    private string plainShown, richShown;
     private PlantWallMapModel.Status windowStatus = (PlantWallMapModel.Status)(-1), deckStatus = (PlantWallMapModel.Status)(-1);
 
     public string WindowPlateText { get { return windowText != null ? windowText.text : null; } }
@@ -43,6 +44,7 @@ public sealed class ReactorStatusPlates : MonoBehaviour
         if (windowText != null) Destroy(windowText.gameObject);
         if (deckText != null) Destroy(deckText.gameObject);
         windowShown = deckShown = null;
+        plainShown = richShown = null;
         windowStatus = deckStatus = (PlantWallMapModel.Status)(-1);
         windowText = MakeText(windowAnchor, WindowTextWidthM, WindowTextHeightM);
         deckText = MakeText(deckAnchor, DeckTextWidthM, DeckTextHeightM);
@@ -78,10 +80,15 @@ public sealed class ReactorStatusPlates : MonoBehaviour
     public void Apply(PlantSnapshot s)
     {
         if (windowText == null || deckText == null) throw new InvalidOperationException("ReactorStatusPlates.Apply before Bind");
-        string line = Rich(ReactorStatusModel.PlateText(s));
+        string plain = ReactorStatusModel.PlateText(s);
         PlantWallMapModel.Status status = ReactorStatusModel.WordStatus(s);
-        Write(windowText, line, status, ref windowShown, ref windowStatus);
-        Write(deckText, line, status, ref deckShown, ref deckStatus);
+        if (plain != plainShown)
+        {
+            plainShown = plain;
+            richShown = Rich(plain);
+        }
+        Write(windowText, richShown, status, ref windowShown, ref windowStatus);
+        Write(deckText, richShown, status, ref deckShown, ref deckStatus);
     }
 
     private static void Write(TextMeshPro text, string line, PlantWallMapModel.Status status, ref string shown, ref PlantWallMapModel.Status shownStatus)

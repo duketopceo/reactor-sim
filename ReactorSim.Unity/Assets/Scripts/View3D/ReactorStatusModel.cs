@@ -19,6 +19,7 @@ public static class ReactorStatusModel
     {
         if (s == null) return NotMeasured;
         if (s.Scrammed) return Scram;
+        if (double.IsNaN(s.Power) || double.IsInfinity(s.Power)) return NotMeasured;
         if (s.Power >= AtPowerThreshold) return AtPower;
         if (s.IsCritical) return Critical;
         return Shutdown;
