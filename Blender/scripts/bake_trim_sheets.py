@@ -10,6 +10,11 @@
 # by ControlRoomSceneBuilder with RoomLighting.FloorTileM tiling). Output: Blender/exports/Textures/.
 # and T_HallConcrete_BaseColor.png (poured concrete with formwork seams and tie holes for the reactor hall walls and deck, tinted by
 # HallBuilder; mean albedo HallPalette.ConcreteTextureMean).
+# Detail maps (KTD7/KTD8, all original procedural patterns, fixed seeds, byte-stable): for every master plus the speckle and the hall concrete
+#   T_<set>_Normal.png      tangent-space normal (OpenGL, +Y up), derived from a procedural height field
+#   T_<set>_Occlusion.png   ambient occlusion in RGB (cavity darkening of the same height field), opaque
+# Surface masters and the concrete are 1024 or 512 px by design; small props (CRT, gauge, annunciator, glass) and the floor are 512.
+# Only the detail maps: blender -b --python Blender/scripts/bake_trim_sheets.py -- --detail-only
 # Only the speckle: blender -b --python Blender/scripts/bake_trim_sheets.py -- --speckle-only
 # Only the hall concrete: blender -b --python Blender/scripts/bake_trim_sheets.py -- --hall-concrete-only
 # Blends are opened read-only in memory and never saved.
@@ -224,6 +229,10 @@ def make_floor_speckle():
     rgba[:, :, 3] = 255
     out = os.path.join(EXPORT_DIR, "T_FloorSpeckle_BaseColor.png")
     write_png(out, rgba)
+    hrng = np.random.default_rng(20261207)
+    height = np.kron(fft_noise(hrng, n, 0.6), np.ones((cell, cell)))
+    height += np.kron(light.astype(np.float64) * 2.0 - dark.astype(np.float64) * 2.0, np.ones((cell, cell)))
+    write_detail_set("FloorSpeckle", height, 0.10, 0.18, 3.0)
     print("SPECKLE_OK", out, "mean", tuple(round(float(v), 3) for v in tone.reshape(-1, 3).mean(axis=0)))
 
 
@@ -264,11 +273,124 @@ def make_hall_concrete():
     rgba[:, :, 3] = 255
     out = os.path.join(EXPORT_DIR, "T_HallConcrete_BaseColor.png")
     write_png(out, rgba)
+    hrng = np.random.default_rng(20261208)
+    height = fft_noise(hrng, size, 1.2) * 0.35 + fft_noise(hrng, size, 9.0) * 0.5
+    height -= pits * 2.5
+    height[:seam, :] -= 3.0
+    height[:, :seam] -= 3.0
+    for cx, cy in ((size * 0.25, size * 0.25), (size * 0.75, size * 0.25), (size * 0.25, size * 0.75), (size * 0.75, size * 0.75)):
+        d = np.hypot(xx - cx, yy - cy)
+        height[d < 7] -= 6.0
+        height[(d >= 7) & (d < 10)] += 1.0
+    write_detail_set("HallConcrete", blur(height, 0.8), 0.28, 0.55, 5.0)
     print("HALL_CONCRETE_OK", out, "mean", round(float(tone.mean()), 3))
+
+
+# ---- detail maps: normal + occlusion from procedural height fields ----
+
+def fft_noise(rng, size, sx, sy=None):
+    """Tileable gaussian-filtered white noise, unit standard deviation. sx and sy are the blur sigmas in pixels (0 keeps the axis sharp)."""
+    sy = sx if sy is None else sy
+    white = rng.standard_normal((size, size))
+    fy = np.fft.fftfreq(size)[:, None]
+    fx = np.fft.fftfreq(size)[None, :]
+    gain = np.exp(-2.0 * np.pi ** 2 * ((sx * fx) ** 2 + (sy * fy) ** 2))
+    out = np.real(np.fft.ifft2(np.fft.fft2(white) * gain))
+    return out / max(float(out.std()), 1e-9)
+
+
+def blur(field, sigma):
+    size = field.shape[0]
+    fy = np.fft.fftfreq(size)[:, None]
+    fx = np.fft.fftfreq(size)[None, :]
+    gain = np.exp(-2.0 * np.pi ** 2 * sigma ** 2 * (fx ** 2 + fy ** 2))
+    return np.real(np.fft.ifft2(np.fft.fft2(field) * gain))
+
+
+def normal_from_height(height, slope_std):
+    """Tangent-space normal map (OpenGL: +Y is up the image, +V). slope_std is the standard deviation of the surface slope."""
+    gx = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 0.5
+    gy = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 0.5   # per image row; +V runs up the image
+    scale = slope_std / max(float(np.sqrt((gx ** 2 + gy ** 2).mean() / 2.0)), 1e-9)
+    nx, ny, nz = -gx * scale, gy * scale, np.ones_like(height)
+    inv = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz)
+    rgba = np.empty(height.shape + (4,), dtype=np.uint8)
+    for i, c in enumerate((nx * inv, ny * inv, nz * inv)):
+        rgba[:, :, i] = np.clip(np.round((c * 0.5 + 0.5) * 255.0), 0, 255).astype(np.uint8)
+    rgba[:, :, 3] = 255
+    return rgba
+
+
+def occlusion_from_height(height, amount, radius):
+    """Cavity occlusion: where the surface sits below its blurred neighbourhood it darkens by up to `amount`."""
+    cavity = np.clip(blur(height, radius) - height, 0.0, None)
+    ao = 1.0 - amount * np.clip(cavity / max(3.0 * float(cavity.std()), 1e-9), 0.0, 1.0)
+    grey = np.clip(np.round(ao * 255.0), 0, 255).astype(np.uint8)
+    rgba = np.empty(height.shape + (4,), dtype=np.uint8)
+    rgba[:, :, :3] = grey[:, :, None]
+    rgba[:, :, 3] = 255
+    return rgba
+
+
+def write_detail_set(name, height, slope_std, ao_amount, ao_radius):
+    size = height.shape[0]
+    write_png(os.path.join(EXPORT_DIR, f"T_{name}_Normal.png"), normal_from_height(height, slope_std))
+    write_png(os.path.join(EXPORT_DIR, f"T_{name}_Occlusion.png"), occlusion_from_height(height, ao_amount, ao_radius))
+    print(f"DETAIL_OK {name} {size}px")
+
+
+def master_height(name, size, rng):
+    """Original surface pattern per master material (the base colours are flat bakes; the relief carries the surface)."""
+    if name == "M_PanelSlate":      # powder-coat grain with a faint hammered undulation
+        return fft_noise(rng, size, 0.8) * 0.6 + fft_noise(rng, size, 5.0) * 0.9 + fft_noise(rng, size, 18.0) * 0.5
+    if name == "M_ConsoleBeige":    # orange-peel texture of a moulded plastic shell
+        return fft_noise(rng, size, 2.2) * 0.8 + fft_noise(rng, size, 7.0) * 0.6
+    if name == "M_BrushedSteel":    # long horizontal brush marks plus sparse fine scratches
+        h = fft_noise(rng, size, 40.0, 0.7) * 1.0 + fft_noise(rng, size, 90.0, 0.5) * 0.5
+        scratches = rng.random((size, size)) > 0.9990
+        return h - np.clip(blur(scratches.astype(np.float64), 1.2) * 12.0, 0.0, 2.0)
+    if name == "M_DarkRubber":      # pebbled rubber grain
+        return fft_noise(rng, size, 1.6) * 1.0 + fft_noise(rng, size, 4.5) * 0.5
+    if name == "M_CrtScreen":       # faint phosphor shadow-mask: a soft triad grid under a trace of glass grain
+        yy, xx = np.mgrid[0:size, 0:size]
+        mask = np.sin(xx * 2.0 * np.pi / 4.0) * 0.5 + np.sin(yy * 2.0 * np.pi / 8.0) * 0.25
+        return mask + fft_noise(rng, size, 1.0) * 0.15
+    if name == "M_GaugeFace":       # fine paper-like grain
+        return fft_noise(rng, size, 1.0) * 0.8 + fft_noise(rng, size, 6.0) * 0.3
+    if name == "M_AnnunciatorEmissive":   # frosted lens
+        return fft_noise(rng, size, 1.4) * 0.9 + fft_noise(rng, size, 8.0) * 0.3
+    if name == "M_ContainmentGlass":      # float-glass waviness, almost flat
+        return fft_noise(rng, size, 24.0) * 1.0 + fft_noise(rng, size, 3.0) * 0.1
+    raise KeyError(name)
+
+
+# name -> (size, slope_std, occlusion amount, occlusion blur radius). Surface masters at 1024, small props at 512.
+MASTER_DETAIL = {
+    "M_PanelSlate":          (1024, 0.20, 0.30, 6.0),
+    "M_ConsoleBeige":        (1024, 0.14, 0.18, 6.0),
+    "M_BrushedSteel":        (1024, 0.16, 0.14, 4.0),
+    "M_DarkRubber":          (1024, 0.30, 0.45, 5.0),
+    "M_CrtScreen":           (512, 0.06, 0.05, 3.0),
+    "M_GaugeFace":           (512, 0.08, 0.10, 3.0),
+    "M_AnnunciatorEmissive": (512, 0.10, 0.12, 3.0),
+    "M_ContainmentGlass":    (512, 0.03, 0.00, 3.0),
+}
+
+
+def make_master_details():
+    for i, name in enumerate(MATERIALS):
+        size, slope, ao_amount, ao_radius = MASTER_DETAIL[name]
+        rng = np.random.default_rng(20261201 + i)
+        write_detail_set(name, master_height(name, size, rng), slope, ao_amount, ao_radius)
 
 
 def main():
     os.makedirs(EXPORT_DIR, exist_ok=True)
+    if "--detail-only" in args:
+        make_master_details()
+        make_floor_speckle()
+        make_hall_concrete()
+        return
     if "--speckle-only" in args:
         make_floor_speckle()
         return
@@ -305,6 +427,7 @@ def main():
             if bake_material(built[name]):
                 remaining.remove(name)
     make_annunciator_atlas()
+    make_master_details()
     make_floor_speckle()
     make_hall_concrete()
     baked = len(MATERIALS) - len(remaining)

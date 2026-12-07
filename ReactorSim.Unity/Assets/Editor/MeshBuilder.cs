@@ -240,6 +240,7 @@ public sealed class MeshBuilder
         if (UvTile > 0f) m.SetUVs(0, BuildUvs());
         m.SetTriangles(t, 0);
         m.RecalculateBounds();
+        if (UvTile > 0f) m.RecalculateTangents();   // the normal-mapped concrete needs tangents (U8)
         return m;
     }
 

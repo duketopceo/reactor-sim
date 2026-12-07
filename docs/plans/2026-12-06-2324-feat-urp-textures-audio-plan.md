@@ -246,6 +246,8 @@ flowchart TB
   - VerifyTrimSheets finds every map on every master material.
   - Texture memory stays under the budget.
 - **Verification:** renders show surface detail; all gates pass; perf re-measured per KTD16.
+- **Measured (U7/U8, Unity 6000.6.11f1, StandaloneOSX, `Profiler.GetRuntimeMemorySizeLong`):** new normal and occlusion maps total 11.02 MB of the 64 MB budget. Four surface masters (PanelSlate, ConsoleBeige, BrushedSteel, DarkRubber) at 1024: normal DXT5 1366 KB and occlusion DXT1 684 KB each; four small-prop masters (CrtScreen, GaugeFace, AnnunciatorEmissive, ContainmentGlass) plus FloorSpeckle and HallConcrete at 512: 342 KB and 172 KB each. `VerifyTrimSheets` asserts the budget, the import types (normal map type, occlusion linear, mipmaps) and every map plus keyword on every master material. Perf re-measured after binding: every gated view stayed inside its tolerance, so the baseline did not move.
+
 
 ### U13. Linear colour space
 

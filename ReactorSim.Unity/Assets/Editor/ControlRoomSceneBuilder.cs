@@ -894,6 +894,7 @@ public static class ControlRoomSceneBuilder
             }
             SetBaseColour(copy, copy.color);
             SetMetalGloss(copy, 0f, 0.25f);
+            if (speckle != null) BlenderAssetPostprocessor.BindDetailMaps(copy, "FloorSpeckle");
             mats[i] = copy;
         }
         r.sharedMaterials = mats;
