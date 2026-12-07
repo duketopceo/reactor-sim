@@ -43,4 +43,7 @@ TagManager:
     locked: 0
   m_RenderingLayers:
   - Default
+  - Room
+  - Hall
+  - Wing
   m_MigratedRenderPipelines: []
