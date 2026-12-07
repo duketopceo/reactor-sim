@@ -102,10 +102,10 @@ public class PlantAudioModelTests
     [Fact]
     public void TurbineWhineGrowsLouderAsTheListenerWalksToIt()
     {
-        var atPower = new PlantSnapshot { TurbineRpm = 3000 };
+        var atPower = OfflineSoundscape.AtPower();
         float level = PlantAudioModel.TurbineLevel(atPower);
         AudioAnchor turbine = PlantAudioModel.TurbineAnchor;
-        AudioAnchor controlRoom = PlantAudioModel.FromRoute(6f, 5f, 1.6f);   // the middle of the control room
+        AudioAnchor controlRoom = PlantAudioModel.ControlRoomVentAnchor;
         double far = controlRoom.DistanceTo(turbine);
         Assert.True(far > 25.0);                                      // the control room is a long way from the turbine
         float previous = PlantAudioModel.Heard(level, far);
@@ -130,8 +130,8 @@ public class PlantAudioModelTests
             Assert.NotNull(v.Level);
             Assert.NotNull(v.Pitch);
         }
-        foreach (var expected in new[] { "Turbine", "FeedPumpA", "FeedPumpB", "FeedPumpC", "PrimaryPumps", "TurbineSteamInlet",
-            "ReactorCoreHum", "PoolWater", "PrimaryReliefSteam", "SecondaryReliefSteam", "BypassSteam", "CoolingMachinery", "GeneratorElectrical" })
+        foreach (var expected in new[] { "Turbine", "FeedPumpA", "FeedPumpB", "FeedPumpC", "PrimaryPumps", "TurbineSteamInlet", "ControlRoomHvac",
+            "HallWaterAmbience", "ReactorCoreHum", "PoolWater", "PrimaryReliefSteam", "SecondaryReliefSteam", "BypassSteam", "CoolingMachinery", "GeneratorElectrical" })
             Assert.Contains(expected, names);
     }
 
@@ -163,6 +163,16 @@ public class PlantAudioModelTests
         Inside(PlantAudioModel.TurbineSteamAnchor, TurbineHallModel.Turbine);
         Inside(PlantAudioModel.GeneratorAnchor, TurbineHallModel.Generator);
         Inside(PlantAudioModel.CondenserAnchor, TurbineHallModel.Condenser);
+    }
+
+    [Fact]
+    public void ControlRoomVentSitsUnderTheControlRoomCeiling()
+    {
+        var room = RouteGraph.Rooms[0].Interior;
+        AudioAnchor a = PlantAudioModel.ControlRoomVentAnchor;
+        Assert.InRange(-a.X, room.MinX, room.MaxX);
+        Assert.InRange(-a.Z, room.MinY, room.MaxY);
+        Assert.InRange(a.Y, room.MinH, room.MaxH);
     }
 
     [Fact]

@@ -55,7 +55,7 @@ public static class PlantAudioModel
     /// <summary>How fast a source volume follows its target level, per second (about 0.8 s from silence to full).</summary>
     public const float VoiceFadePerSecond = 1.2f;
 
-    public const float RodClunkLevel = 1f;
+    public const float KlaxonLevel = 0.8f, ChimeLevel = 0.7f, RodDropLevel = 1f, RodClunkLevel = 1f, HvacLevel = 0.12f, HallWaterLevel = 0.5f;
 
     /// <summary>
     /// Gain at a distance for a logarithmic rolloff (the Unity curve): 1 inside the minimum distance, minimum / distance
@@ -149,6 +149,16 @@ public static class PlantAudioModel
         return FromRoute(x, 0.5f * (b.MinY + b.MaxY), 0.9f);
     }
 
+    /// <summary>The control-room ceiling centre, where the air handling sits.</summary>
+    public static AudioAnchor ControlRoomVentAnchor
+    {
+        get
+        {
+            RouteGraph.Box b = RouteGraph.Rooms[0].Interior;
+            return FromRoute(0.5f * (b.MinX + b.MaxX), 0.5f * (b.MinY + b.MaxY), b.MaxH - 0.3f);
+        }
+    }
+
     private static AudioAnchor HallPoint(double[] p) { return new AudioAnchor((float)p[0], (float)p[1], (float)p[2]); }
 
     public static AudioAnchor CoreAnchor { get { return new AudioAnchor(0f, HallDimensions.VesselBase + 5.2f, HallDimensions.ModuleZ); } }
@@ -164,6 +174,8 @@ public static class PlantAudioModel
     public static AudioAnchor PrimaryPumpsAnchor { get { return new AudioAnchor(2.5f, HallDimensions.VesselBase + 3f, HallDimensions.ModuleZ); } }
     /// <summary>The control-rod drives, on the vessel head.</summary>
     public static AudioAnchor RodDriveAnchor { get { return new AudioAnchor(0f, HallDimensions.VesselTop, HallDimensions.ModuleZ); } }
+    /// <summary>The pool surface towards the rim, where water laps the wall.</summary>
+    public static AudioAnchor PoolRimAnchor { get { return new AudioAnchor(HallDimensions.PoolRadius - 1.5f, HallDimensions.WaterDepth, 0f); } }
 
     // ---- the voice table ----
 
@@ -175,6 +187,7 @@ public static class PlantAudioModel
     {
         var v = new List<PlantVoiceDef>();
         Func<PlantSnapshot, float> one = s => 1f;
+        Func<float, Func<PlantSnapshot, float>> constant = c => s => c;
 
         v.Add(new PlantVoiceDef { Name = "PrimaryPumps", ClipKey = PlantSynth.Keys.RcpHum, Group = AudioGroup.Plant, Space = AnchorSpace.Hall,
             Anchor = PrimaryPumpsAnchor, Owner = VoiceOwner.Machinery, Level = PrimaryPumpLevel, Pitch = PrimaryPumpPitch });
@@ -189,11 +202,15 @@ public static class PlantAudioModel
                 Space = AnchorSpace.World, Anchor = FeedPumpAnchor(i), Owner = VoiceOwner.Machinery,
                 Level = s => FeedPumpLevel(s, index), Pitch = s => FeedPumpPitch(s, index) });
         }
+        v.Add(new PlantVoiceDef { Name = "ControlRoomHvac", ClipKey = PlantSynth.Keys.Hvac, Group = AudioGroup.Ambience, Space = AnchorSpace.World,
+            Anchor = ControlRoomVentAnchor, Owner = VoiceOwner.Machinery, InControlRoom = true, Level = constant(HvacLevel), Pitch = one });
 
         v.Add(new PlantVoiceDef { Name = "ReactorCoreHum", ClipKey = PlantSynth.Keys.Core, Group = AudioGroup.Ambience, Space = AnchorSpace.Hall,
             Anchor = CoreAnchor, Owner = VoiceOwner.Soundscape, Level = s => Clamp01(ReactorSoundMix.From(s).Core * HallMakeup), Pitch = one });
         v.Add(new PlantVoiceDef { Name = "PoolWater", ClipKey = PlantSynth.Keys.Pool, Group = AudioGroup.Ambience, Space = AnchorSpace.Hall,
             Anchor = PoolWaterAnchor, Owner = VoiceOwner.Soundscape, Level = s => Clamp01(ReactorSoundMix.From(s).Water * HallMakeup), Pitch = one });
+        v.Add(new PlantVoiceDef { Name = "HallWaterAmbience", ClipKey = PlantSynth.Keys.HallWater, Group = AudioGroup.Ambience, Space = AnchorSpace.Hall,
+            Anchor = PoolRimAnchor, Owner = VoiceOwner.Soundscape, Level = constant(HallWaterLevel), Pitch = one });
         v.Add(new PlantVoiceDef { Name = "PrimaryReliefSteam", ClipKey = PlantSynth.Keys.Relief, Group = AudioGroup.Plant, Space = AnchorSpace.Hall,
             Anchor = HallPoint(ReliefAnchors.SpargerPrimary()), Owner = VoiceOwner.Soundscape,
             Level = s => Clamp01(ReactorSoundMix.From(s).PrimaryRelief * HallMakeup), Pitch = one });

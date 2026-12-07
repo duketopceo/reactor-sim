@@ -2,7 +2,8 @@ using System.Collections.Generic;
 using ReactorSim;
 using UnityEngine;
 
-// The spatial layers that complement the pump, turbine, control, voice and alarm audio: the reactor core hum, pool water, the relief and bypass steam at their spargers, the condenser cooling machinery and the generator hum
+// The spatial layers that complement the pump, turbine, control, voice and alarm audio: the reactor core hum, pool water and the
+// hall water ambience, the relief and bypass steam at their spargers, the condenser cooling machinery and the generator hum
 // in the turbine hall. Each is a 3D source from the voice table (PlantAudioModel.Voices, anchors from the hall dimensions, the relief
 // anchors and the turbine hall footprints), routed to its mixer group; the flux detector tick is a 2D desk sound. Clips are
 // synthesised once (PlantSynth) and shared. Levels reach the speakers through the AudioMixer only.

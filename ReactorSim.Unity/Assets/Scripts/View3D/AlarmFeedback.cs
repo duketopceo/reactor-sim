@@ -7,12 +7,15 @@ using ReactorSim;
 //  - PORV lift (own sting) and secondary relief lift (own sting), new high-pressure or high-fuel-temp alarm: shorter sting + smaller shake
 //  - Chaos-class intents landing in the intent log: short sting + small shake
 //  - while any alarm holds: klaxon beacons pulse red and the room lights tint and flicker toward red
+//  - a new unacknowledged annunciator alarm: the chime (ChimeRule watches the binder's alarm tracker)
 // The klaxon loop itself lives in ProceduralPlantAudio.
 public class AlarmFeedback : MonoBehaviour
 {
     public PlantBridge bridge;
     public CameraShake shake;
     public ProceduralPlantAudio audioFx;
+    private ControlRoom3DBinder binder;
+    private readonly ChimeRule chimeRule = new ChimeRule();
 
     private sealed class RoomLight
     {
@@ -41,6 +44,7 @@ public class AlarmFeedback : MonoBehaviour
         mpb = new MaterialPropertyBlock();
         if (bridge == null) bridge = FindAnyObjectByType<PlantBridge>();
         if (audioFx == null) audioFx = FindAnyObjectByType<ProceduralPlantAudio>();
+        if (binder == null) binder = FindAnyObjectByType<ControlRoom3DBinder>();
         if (shake == null && Camera.main != null) shake = Camera.main.GetComponent<CameraShake>();
         if (shake == null) shake = FindAnyObjectByType<CameraShake>();
 
@@ -86,6 +90,8 @@ public class AlarmFeedback : MonoBehaviour
         prevSecondaryRelief = s.SecondaryReliefOpen;
         prevHot = hot;
         primed = true;
+
+        if (binder != null && audioFx != null && chimeRule.Update(binder.AlarmsSeeded, binder.AlarmRaiseCount)) audioFx.PlayChime();
 
         PollChaos();
         UpdateLighting(s.Scrammed || s.BopTripMask != 0 || hot);

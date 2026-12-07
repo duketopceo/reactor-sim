@@ -3,7 +3,7 @@ using ReactorSim;
 using ReactorSim.Controls;
 
 // Procedural plant audio: every clip is synthesised in code (PlantSynth, cached once; no audio files). The machinery loops
-// (primary pumps, turbine steam, turbine, feed pumps A/B/C) are 3D sources standing at their equipment
+// (primary pumps, turbine steam, turbine whine, feed pumps A/B/C, control-room HVAC) are 3D sources standing at their equipment
 // (PlantAudioModel.Voices), routed to the mixer by group; the klaxon and the stings are 2D alarm sounds. Levels reach the speakers only
 // through the AudioMixer (MixerBus): no source or listener volume carries a slider value.
 public class ProceduralPlantAudio : MonoBehaviour
@@ -18,9 +18,9 @@ public class ProceduralPlantAudio : MonoBehaviour
     private AudioSource alarmSfx;
     private AudioSource rodSource;
 
-    /// <summary>2D one-shots in the Alarms group: stings.</summary>
+    /// <summary>2D one-shots in the Alarms group: stings and the annunciator chime.</summary>
     public AudioSource AlarmSfx { get { return alarmSfx; } }
-    /// <summary>3D one-shots at the control-rod drives: the per-move clunk.</summary>
+    /// <summary>3D one-shots at the control-rod drives: the per-move clunk and the SCRAM rod drop.</summary>
     public AudioSource RodSource { get { return rodSource; } }
 
     /// <summary>The scene's audio, for control sounds (ControlRoom3DBinder plays them through PlayControl).</summary>
@@ -30,9 +30,8 @@ public class ProceduralPlantAudio : MonoBehaviour
     public System.Collections.Generic.IList<SpatialVoice> Voices { get { return voices; } }
 
     // The klaxon sounds while any AudioPriority.HornAlarms condition is raised and not yet acknowledged (tracked per condition).
-    private readonly ReactorSim.Instruments.AlarmTracker hornTracker = new ReactorSim.Instruments.AlarmTracker();
-    private PlantSnapshot hornSnap;
-    private System.Func<string, bool> hornRaised;
+    private readonly HornRule hornRule = new HornRule();
+    private readonly ScramEdgeRule rodDropRule = new ScramEdgeRule();
     private readonly System.Collections.Generic.List<SpatialVoice> voices = new System.Collections.Generic.List<SpatialVoice>();
     private bool built;
     private bool hallPlaced;
@@ -40,11 +39,6 @@ public class ProceduralPlantAudio : MonoBehaviour
 
     private double[] lastRodInsertion = new double[4] { 1, 1, 1, 1 };
     private float rodMoveCooldown;
-
-    private bool HornConditionRaised(string name)
-    {
-        return AudioPriority.HornConditionRaised(name, hornSnap);
-    }
 
     private void Awake()
     {
@@ -230,6 +224,20 @@ public class ProceduralPlantAudio : MonoBehaviour
         rodSource.PlayOneShot(ClipBank.Get(PlantSynth.Keys.RodClunk), PlantAudioModel.RodClunkLevel);
     }
 
+    /// <summary>The rods dropping on a SCRAM; the caller plays it on the SCRAM rising edge only.</summary>
+    public void PlayRodDrop()
+    {
+        if (rodSource == null) return;
+        rodSource.PlayOneShot(ClipBank.Get(PlantSynth.Keys.RodDrop), PlantAudioModel.RodDropLevel);
+    }
+
+    /// <summary>The annunciator chime for a new unacknowledged alarm (AlarmFeedback decides when).</summary>
+    public void PlayChime()
+    {
+        if (alarmSfx == null) return;
+        alarmSfx.PlayOneShot(ClipBank.Get(PlantSynth.Keys.Chime), PlantAudioModel.ChimeLevel);
+    }
+
     private void Update()
     {
         if (!built) return;
@@ -248,16 +256,14 @@ public class ProceduralPlantAudio : MonoBehaviour
         foreach (var v in voices) v.Drive(s, dt);
         if (s == null) return;
 
-        // Acknowledge / silence (AcknowledgeAlarms) quiets the conditions raised so far; a new one sounds again.
-        hornSnap = s;
-        if (hornRaised == null) hornRaised = HornConditionRaised;
-        hornTracker.Update(AudioPriority.HornAlarms, hornRaised, s.AlarmAckSeq);
-        bool sound = hornTracker.AnyUnacked;
-        scramKlaxon.volume = 1f;
+        bool sound = hornRule.Update(s);
+        scramKlaxon.volume = PlantAudioModel.KlaxonLevel;
         if (sound && !scramKlaxon.isPlaying) scramKlaxon.Play();
         if (!sound && scramKlaxon.isPlaying) scramKlaxon.Stop();
 
-        // Rod clunk when any bank moves.
+        if (rodDropRule.Update(s.Scrammed)) PlayRodDrop();
+
+        // Rod clunk when any bank moves; a SCRAM drops every bank at once and has its own sound.
         rodMoveCooldown -= Time.deltaTime;
         if (s.BankInsertion != null && rodMoveCooldown <= 0f)
         {
@@ -267,7 +273,7 @@ public class ProceduralPlantAudio : MonoBehaviour
                 if (System.Math.Abs(s.BankInsertion[i] - lastRodInsertion[i]) > 0.001) moved = true;
                 lastRodInsertion[i] = s.BankInsertion[i];
             }
-            if (moved)
+            if (moved && !s.Scrammed)
             {
                 PlayRodClunk();
                 rodMoveCooldown = 0.15f;

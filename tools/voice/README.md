@@ -15,4 +15,7 @@ high-pass, 5 kHz low-pass, compressor.
    `~/Downloads/reactor-voice/`.
 4. Copy the WAVs into `ReactorSim.Unity/Assets/Audio/Voice/`.
 
-The lines are not wired into the game yet; that is part of the assistant and autopilot work in `ROADMAP.md`.
+The lines are wired into the game. The scene builder assigns every clip under `Assets/Audio/Voice` to `VoiceAnnouncer`
+(`ReactorSim.Unity/Assets/Scripts/Audio/VoiceAnnouncer.cs`), which plays the line for each plant event, assistant advisory and
+start-up procedure step through the mixer's Voice group (pause-menu Voice slider and mute). Adding a line needs both the WAV and a
+trigger in `VoiceAnnouncer`.

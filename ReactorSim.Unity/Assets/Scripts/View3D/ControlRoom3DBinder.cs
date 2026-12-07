@@ -391,6 +391,12 @@ public class ControlRoom3DBinder : MonoBehaviour
     /// <summary>True while any alarm is raised and unacknowledged.</summary>
     public bool AnyAlarmUnacked { get { return alarms.AnyUnacked; } }
 
+    /// <summary>Running count of annunciator alarms that became new and unacknowledged (the chime watches it).</summary>
+    public int AlarmRaiseCount { get { return alarms.RaisedCount; } }
+
+    /// <summary>True once the annunciator has run its first update (alarms already showing then are not new).</summary>
+    public bool AlarmsSeeded { get { return alarms.Seeded; } }
+
     // flash: the tile pulses (every colour, so a flashing amber tile is not just a lit one); otherwise it holds steady.
     // The colours are a pure function of (tile style, state code), so a tile whose code did not change since the
     // last write keeps its property block untouched. Codes: off, on steady, on at the low flash phase, find-it phases.

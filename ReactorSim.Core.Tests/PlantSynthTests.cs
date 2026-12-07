@@ -65,8 +65,21 @@ public class PlantSynthTests
     public void OneShotsAreMarkedAndLoopsAreLongEnough()
     {
         Assert.False(PlantSynth.IsLoop(PlantSynth.Keys.RodClunk));
+        Assert.False(PlantSynth.IsLoop(PlantSynth.Keys.RodDrop));
+        Assert.False(PlantSynth.IsLoop(PlantSynth.Keys.Chime));
         Assert.True(PlantSynth.IsLoop(PlantSynth.Keys.Turbine));
         Assert.True(PlantSynth.IsLoop(PlantSynth.Keys.Klaxon));
-        Assert.True(PlantSynth.Get(PlantSynth.Keys.Core).Length >= PlantSynth.Rate * 3);
+        Assert.True(PlantSynth.Get(PlantSynth.Keys.Hvac).Length >= PlantSynth.Rate * 4);
+        Assert.True(PlantSynth.Get(PlantSynth.Keys.RodDrop).Length > PlantSynth.Get(PlantSynth.Keys.RodClunk).Length * 4);
+    }
+
+    [Fact]
+    public void TurbineClipCarriesBrightWhineEnergy()
+    {
+        float[] d = PlantSynth.Get(PlantSynth.Keys.Turbine);
+        // First difference emphasises high frequencies. A pure 110 Hz hum scores about 0.03 on this ratio; the whine lifts it past 0.08.
+        double diff = 0, level = 0;
+        for (int i = 1; i < d.Length; i++) { diff += Math.Abs(d[i] - d[i - 1]); level += Math.Abs(d[i]); }
+        Assert.True(diff / level > 0.08, "turbine clip is too dull to carry a whine: " + diff / level);
     }
 }

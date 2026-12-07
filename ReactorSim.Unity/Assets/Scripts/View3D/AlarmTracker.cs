@@ -44,6 +44,12 @@ namespace ReactorSim.Instruments
         /// <summary>Alarms that became Unacked in the latest Update (a new alarm to announce).</summary>
         public int NewlyRaised { get; private set; }
 
+        /// <summary>Running total of alarms that became Unacked; a reader compares it with its last value, so no Update is missed.</summary>
+        public int RaisedCount { get; private set; }
+
+        /// <summary>True once Update has run (the first Update only learns the acknowledge count).</summary>
+        public bool Seeded { get { return seeded; } }
+
         /// <summary>
         /// Advances the tracker. isRaised answers for each alarm name in `alarms` (indexed, no enumerator); ackSeq is the
         /// plant's acknowledge count.
@@ -72,6 +78,7 @@ namespace ReactorSim.Instruments
                     {
                         states[name] = AlarmState.Unacked;
                         NewlyRaised++;
+                        RaisedCount++;
                     }
                 }
                 else if (st != AlarmState.Clear)

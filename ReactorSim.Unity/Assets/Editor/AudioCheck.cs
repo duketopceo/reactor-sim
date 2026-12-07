@@ -146,11 +146,7 @@ public static class AudioCheck
 
     private static PlantSnapshot LoudPlant()
     {
-        PlantSnapshot s = new PlantSnapshot
-        {
-            Power = 1.0, PrimaryFlowFrac = 1.0, TurbineRpm = 3000, TurbineSteamKW = ReactorSim.Physics.RatedThermalKW * 0.95,
-            FeedwaterDeliveredFrac = 0.9, VacuumPumpFrac = 1.0, CoolingWaterFrac = 1.0, GeneratorSynced = true, GridOutputFrac = 0.9
-        };
+        PlantSnapshot s = OfflineSoundscape.AtPower();
         s.ReliefOpen = true;
         s.SecondaryReliefOpen = true;
         s.DumpSteamKW = ReactorSim.Physics.RatedThermalKW * 0.5;
