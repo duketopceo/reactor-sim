@@ -53,7 +53,7 @@ public static class HallBuilder
             m.EnableKeyword("_EMISSION");
             m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Glow(glowShare));
-            if (concreteMap != null) { m.mainTexture = concreteMap; BlenderAssetPostprocessor.BindDetailMaps(m, "HallConcrete"); }
+            if (concreteMap != null) { m.mainTexture = concreteMap; BlenderAssetPostprocessor.RequireDetailMaps(m, "HallConcrete", "HallBuilder"); }
             ControlRoomSceneBuilder.SetNoReflections(m); ControlRoomSceneBuilder.SetMetalGloss(m, 0f, 0f);   // a dim pool wall must not mirror the room: in Linear the grazing sheen washed the teal water to grey
             return m;
         }
@@ -63,7 +63,7 @@ public static class HallBuilder
         if (concreteMap != null)
         {
             concrete.mainTexture = concreteMap; deck.mainTexture = concreteMap;
-            BlenderAssetPostprocessor.BindDetailMaps(concrete, "HallConcrete"); BlenderAssetPostprocessor.BindDetailMaps(deck, "HallConcrete");
+            BlenderAssetPostprocessor.RequireDetailMaps(concrete, "HallConcrete", "HallBuilder"); BlenderAssetPostprocessor.RequireDetailMaps(deck, "HallConcrete", "HallBuilder");
         }
         Tune(deck, 0f, 0.12f);
         // The rack ledge face is the tallest flat wall the window sees, so it takes the same dim textured treatment as the basin, a shade

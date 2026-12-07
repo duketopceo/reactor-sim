@@ -46,6 +46,15 @@ public class BlenderAssetPostprocessor : AssetPostprocessor
         return normal != null && occlusion != null;
     }
 
+    // The builders must not leave a surface without its maps: a false from BindDetailMaps (a material that is not URP Lit, or a missing map)
+    // fails the scene build, so a skipped bind cannot leave CI green.
+    internal static void RequireDetailMaps(Material material, string set, string caller)
+    {
+        if (!BindDetailMaps(material, set))
+            throw new System.InvalidOperationException("[" + caller + "] detail maps (" + set + ") not bound on " + (material != null ? material.name : "null")
+                + ": the material is not URP Lit or T_" + set + "_Normal / T_" + set + "_Occlusion is missing");
+    }
+
     public void OnPreprocessModel()
     {
         // 1 Blender unit = 1 meter; FBX already authored so scale factor stays 1.
@@ -182,6 +191,23 @@ public class BlenderAssetPostprocessor : AssetPostprocessor
         return sets.ToArray();
     }
 
+    // Bake table (Blender/scripts/bake_trim_sheets.py): the four surface masters are 1024 px, every other set is 512 px.
+    static int ExpectedSourceSize(string set)
+    {
+        return set == "M_PanelSlate" || set == "M_ConsoleBeige" || set == "M_BrushedSteel" || set == "M_DarkRubber" ? 1024 : 512;
+    }
+
+    // Width of the PNG on disk (IHDR bytes 16..19, big endian), or -1 when the file is missing or not a PNG.
+    static int SourceWidth(string assetPath)
+    {
+        string full = System.IO.Path.GetFullPath(assetPath);
+        if (!System.IO.File.Exists(full)) return -1;
+        byte[] head = new byte[24];
+        using (var fs = System.IO.File.OpenRead(full))
+            if (fs.Read(head, 0, 24) < 24 || head[1] != (byte)'P' || head[2] != (byte)'N' || head[3] != (byte)'G') return -1;
+        return (head[16] << 24) | (head[17] << 16) | (head[18] << 8) | head[19];
+    }
+
     static int VerifyDetailImports()
     {
         int bad = 0;
@@ -189,17 +215,23 @@ public class BlenderAssetPostprocessor : AssetPostprocessor
         {
             var n = AssetImporter.GetAtPath(TexPath(set, "_Normal")) as TextureImporter;
             var o = AssetImporter.GetAtPath(TexPath(set, "_Occlusion")) as TextureImporter;
+            int want = ExpectedSourceSize(set);
+            int nw = SourceWidth(TexPath(set, "_Normal")), ow = SourceWidth(TexPath(set, "_Occlusion"));
             bool ok = n != null && o != null
                 && n.textureType == TextureImporterType.NormalMap && n.mipmapEnabled && n.maxTextureSize <= 1024
-                && o.textureType == TextureImporterType.Default && !o.sRGBTexture && o.mipmapEnabled && o.maxTextureSize <= 1024;
+                && o.textureType == TextureImporterType.Default && !o.sRGBTexture && o.mipmapEnabled && o.maxTextureSize <= 1024
+                && n.textureCompression == TextureImporterCompression.Compressed && o.textureCompression == TextureImporterCompression.Compressed
+                && nw == want && ow == want;
             if (!ok) bad++;
-            Debug.Log($"[VerifyTrimSheets] {(ok ? "OK  " : "FAIL")} import {set} normal={(n != null ? n.textureType.ToString() : "missing")} occlusion={(o != null ? (o.sRGBTexture ? "sRGB" : "linear") : "missing")}");
+            Debug.Log($"[VerifyTrimSheets] {(ok ? "OK  " : "FAIL")} import {set} normal={(n != null ? n.textureType + "/" + n.textureCompression : "missing")} occlusion={(o != null ? (o.sRGBTexture ? "sRGB" : "linear") + "/" + o.textureCompression : "missing")} source={nw}/{ow} expected={want}");
         }
         return bad;
     }
 
-    // KTD8: total new texture memory (the normal and occlusion maps, at the size the importer produced) stays under 64 MB.
-    const long DetailBudgetBytes = 64L * 1024 * 1024;
+    // KTD8: total new texture memory (the normal and occlusion maps, at the size the importer produced) stays under 64 MB. The plan ceiling is
+    // 64 MB; the gate holds the measured 11.02 MB plus margin, so a regression to uncompressed or oversized maps fails it.
+    const long PlanCeilingBytes = 64L * 1024 * 1024;
+    const long DetailBudgetBytes = 16L * 1024 * 1024;
 
     static int VerifyTextureBudget()
     {
@@ -214,7 +246,7 @@ public class BlenderAssetPostprocessor : AssetPostprocessor
                 Debug.Log($"[VerifyTrimSheets] texture {tex.name} {tex.width}x{tex.height} {tex.format} {bytes / 1024.0:F0} KB");
             }
         bool ok = total > 0 && total < DetailBudgetBytes;
-        Debug.Log($"[VerifyTrimSheets] {(ok ? "OK  " : "FAIL")} new texture memory {total / 1048576.0:F2} MB of {DetailBudgetBytes / 1048576} MB budget");
+        Debug.Log($"[VerifyTrimSheets] {(ok ? "OK  " : "FAIL")} new texture memory {total / 1048576.0:F2} MB of {DetailBudgetBytes / 1048576} MB budget (plan ceiling {PlanCeilingBytes / 1048576} MB)");
         return ok ? 0 : 1;
     }
 }

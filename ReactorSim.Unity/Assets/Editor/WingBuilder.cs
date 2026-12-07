@@ -178,7 +178,7 @@ public static class WingBuilder
         {
             look.floorVinyl.mainTexture = speckle;
             look.floorVinyl.mainTextureScale = new Vector2(1f / RoomLighting.FloorTileM, 1f / RoomLighting.FloorTileM);
-            BlenderAssetPostprocessor.BindDetailMaps(look.floorVinyl, "FloorSpeckle");
+            BlenderAssetPostprocessor.RequireDetailMaps(look.floorVinyl, "FloorSpeckle", "WingBuilder");
         }
         look.wall = Make("M_WingWall", ThemeColors.ToColor(RoomLighting.WallAlbedo), 0f, 0.15f, RoomLighting.WallFill);
         look.carWall = Make("M_WingCarWall", ThemeColors.ToColor(RoomLighting.PanelFaceAlbedo) * new Color(1.15f, 1.15f, 1.15f, 1f), 0.1f, 0.3f, 0.18f);
@@ -194,7 +194,7 @@ public static class WingBuilder
             {
                 m.mainTexture = concreteMap;
                 m.mainTextureScale = new Vector2(1f / HallBuilder.HallConcreteTileM, 1f / HallBuilder.HallConcreteTileM);
-                BlenderAssetPostprocessor.BindDetailMaps(m, "HallConcrete");
+                BlenderAssetPostprocessor.RequireDetailMaps(m, "HallConcrete", "WingBuilder");
             }
         }
         foreach (var m in new[] { look.turbineWall, look.turbineCeiling }) SetEmission(m, m.color * 0.12f);
