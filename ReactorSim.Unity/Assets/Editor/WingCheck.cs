@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using ReactorSim;
 
 // Batchmode check for the east wing (World rework U5), read from the BUILT objects: one root per RouteGraph space, every wing space inside
@@ -24,7 +25,7 @@ public static class WingCheck
             failures += CheckNegativeControl();
             failures += CheckMovingNotStatic();
             failures += CheckOcclusionFlags();
-            failures += CheckPixelLightBudget();
+            failures += CheckLightBudget();
             failures += CheckNoTransparentOccluders();
             failures += CheckSeeThroughNeverOccluder();
 
@@ -206,28 +207,27 @@ public static class WingCheck
         return f;
     }
 
-    // World rework U9 (KTD11 light tuning): every forward pixel light adds a draw pass to each object it reaches and splits static batches,
-    // so the shipped quality level lights each object with at most three pixel lights; the dimmest influence falls back to a vertex light.
-    public const int MaxPixelLights = 3;
-    private static int CheckPixelLightBudget()
+    // Light budget under URP (U4): every extra realtime light on an object costs a lit pass, so each quality tier's URP asset caps the
+    // additional lights per object at the plan's budget (UrpSetup: 0,0,1,2,3,3), and the hall layer carries at most MaxRealtimeLights
+    // lights in total. URP ignores Light.renderMode (ForceVertex), so the old pixel/vertex split is no longer asserted.
+    public const int MaxAdditionalLightsPerObject = 3;
+    private static int CheckLightBudget()
     {
-        int worst = 0, original = QualitySettings.GetQualityLevel();
-        for (int i = 0; i < QualitySettings.names.Length; i++)
+        int f = 0;
+        int tiers = QualitySettings.names.Length;
+        f += Report(tiers == UrpSetup.TierCount, $"one quality level per URP tier ({tiers} levels, {UrpSetup.TierCount} tiers)");
+        for (int i = 0; i < tiers && i < UrpSetup.TierCount; i++)
         {
-            QualitySettings.SetQualityLevel(i, false);
-            worst = Mathf.Max(worst, QualitySettings.pixelLightCount);
+            var asset = QualitySettings.GetRenderPipelineAssetAt(i) as UniversalRenderPipelineAsset;
+            if (asset == null) { f += Report(false, $"quality level {i} ({QualitySettings.names[i]}) has a URP pipeline asset"); continue; }
+            int expected = UrpSetup.ExpectedAdditionalLights(i);
+            f += Report(asset.maxAdditionalLightsCount == expected && expected <= MaxAdditionalLightsPerObject,
+                $"{QualitySettings.names[i]} allows {expected} additional lights per object (asset {asset.maxAdditionalLightsCount}, ceiling {MaxAdditionalLightsPerObject})");
         }
-        QualitySettings.SetQualityLevel(original, false);
-        int f = Report(worst <= MaxPixelLights, $"no quality level allows more than {MaxPixelLights} pixel lights (highest {worst})");
-        // The hall's second high-bay lamp and the core light are per-vertex lights: with the other two they would add up to four passes on every hall object.
         var hall = GameObject.Find(HallBuilder.RootName);
-        int vertexLights = 0, pixelLights = 0;
-        if (hall != null)
-            foreach (var l in hall.GetComponentsInChildren<Light>(true))
-            {
-                if (l.renderMode == LightRenderMode.ForceVertex) vertexLights++; else pixelLights++;
-            }
-        return f + Report(hall != null && vertexLights == 2 && pixelLights == 2, $"the hall keeps 2 pixel lights and 2 vertex lights (pixel {pixelLights}, vertex {vertexLights})");
+        int total = hall != null ? hall.GetComponentsInChildren<Light>(true).Length : -1;
+        f += Report(hall != null && total <= HallDimensions.MaxRealtimeLights, $"the hall keeps at most {HallDimensions.MaxRealtimeLights} realtime lights in total ({total})");
+        return f;
     }
 
     // World rework U9: a see-through surface (render queue 2450 or more, or a material whose URP surface type or Standard rendering mode is not opaque) must never occlude: water, glass,

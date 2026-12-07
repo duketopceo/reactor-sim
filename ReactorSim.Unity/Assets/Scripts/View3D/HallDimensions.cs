@@ -88,7 +88,7 @@ namespace ReactorSim
         public static readonly float HallCeilingAboveDeck = 10.0f;   // hall ceiling over the deck: clears the trolley and motor on the crane
 
         // ---- budgets (KTD9). The graded copies live in scripts/check-captures.sh; these are the build-time sanity limits ----
-        public static readonly int MaxRealtimeLights = 4;            // realtime lights on the hall layer: 2 pixel lights plus 2 vertex lights (WingCheck pins the split; QualitySettings caps pixel lights at 3)
+        public static readonly int MaxRealtimeLights = 4;            // realtime lights on the hall layer: four in total; under URP each tier's pipeline asset caps additional lights per object (WingCheck pins the budget)
         public static readonly int RackLights = 1;                   // one shared real light for all rack arrays; the glow cue is emissive first
         public static readonly int MaxHallTriangles = 120000;
 

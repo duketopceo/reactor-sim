@@ -37,6 +37,10 @@ public static class UrpSetup
         new Tier("Ultra", 3, true),
     };
 
+    public static int TierCount => Tiers.Length;
+    public static string TierName(int tier) => Tiers[tier].Name;
+    // The additional-lights-per-object budget WingCheck asserts against each quality tier's URP asset (0,0,1,2,3,3).
+    public static int ExpectedAdditionalLights(int tier) => Tiers[tier].AdditionalLights;
     public static string AssetPath(int tier) => Folder + "/URP_" + Tiers[tier].Name + ".asset";
 
     public static void Run()
