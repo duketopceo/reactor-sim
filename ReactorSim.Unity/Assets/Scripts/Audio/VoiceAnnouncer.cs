@@ -10,8 +10,8 @@ using ReactorSim.Instruments;
 // cold-start-to-grid procedure checklist (the step_* / heatup / power_ascension lines follow the current step).
 // One line at a time on a dedicated source. Lines that fire in the same tick are collected and AudioPriority picks the
 // one to speak (SCRAM highest); a higher-ranked alarm line interrupts a lower-ranked one that is speaking. A short
-// global gap and a per-line cooldown keep repeated state from machine-gunning the voice. The Voice category gain from
-// UserSettings scales the source every frame.
+// global gap and a per-line cooldown keep repeated state from machine-gunning the voice. The source is routed to the
+// mixer's Voice group, which carries the Voice slider and mute.
 public class VoiceAnnouncer : MonoBehaviour
 {
     public PlantBridge bridge;
@@ -37,12 +37,25 @@ public class VoiceAnnouncer : MonoBehaviour
     private int prevAssist = -1;
     private bool prevFluxHi, prevPressHi;
 
-    private void Awake()
+    /// <summary>The 2D voice source (null before Awake or EnsureSource), for the audio check.</summary>
+    public AudioSource Source { get { return voice; } }
+
+    /// <summary>Creates the voice source once and routes it to the Voice group; Awake calls it, the audio check calls it in edit mode.</summary>
+    public AudioSource EnsureSource()
     {
+        if (voice != null) return voice;
         voice = gameObject.AddComponent<AudioSource>();
         voice.playOnAwake = false;
         voice.spatialBlend = 0f;
         voice.volume = volume;
+        MixerBus.Route(voice, AudioGroup.Voice);
+        return voice;
+    }
+
+    private void Awake()
+    {
+        MixerBus.ConfigureForAutomation();
+        EnsureSource();
         if (clips != null)
             foreach (var c in clips)
                 if (c != null) bank[c.name] = c;
@@ -91,7 +104,6 @@ public class VoiceAnnouncer : MonoBehaviour
 
     private void Update()
     {
-        voice.volume = volume * UserSettings.Audio.VoiceGain;
         if (bridge == null) bridge = FindAnyObjectByType<PlantBridge>();
         if (bridge == null || bridge.Sim == null || Time.timeScale <= 0f) return;
         PlantSnapshot s = bridge.GetSnapshot();

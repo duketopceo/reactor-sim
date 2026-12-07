@@ -1,10 +1,11 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 using ReactorSim.Ui;
 
 /// <summary>
-/// U11 escape menu for the control room: resume, reset sandbox, master and category volumes, alarm mute, quit to menu.
+/// U11 escape menu for the control room: resume, reset sandbox, a volume slider and a mute for each audio group (Master, Plant, Alarms, Ambience, Voice), quit to menu.
 /// Opening pauses the sim clock through the Player-class PauseClock intent (it restores the prior state on
 /// close, so an already-paused sim stays paused). While open, the 3D room's mouse look and control clicks
 /// are switched off so clicks on this menu do not also reach the controls behind it.
@@ -75,11 +76,7 @@ public class PauseMenu : MonoBehaviour
         RuntimeUi.MakeButton(col, "Resume", Close);
         RuntimeUi.MakeButton(col, sandbox ? "Reset sandbox (cold shutdown)" : "Restart mission", ResetSession);
         RuntimeUi.MakeDivider(col);
-        AddVolume(col, "Master", UserSettings.MasterVolume, v => { UserSettings.MasterVolume = v; AudioListener.volume = v; });
-        AddVolume(col, "Plant", UserSettings.PlantVolume, v => UserSettings.PlantVolume = v);
-        AddVolume(col, "Alarms", UserSettings.AlarmVolume, v => UserSettings.AlarmVolume = v);
-        AddVolume(col, "Voice", UserSettings.VoiceVolume, v => UserSettings.VoiceVolume = v);
-        RuntimeUi.MakeToggle(col, "Mute alarm sounds (overrides Alarms)", UserSettings.AlarmMuted, v => UserSettings.AlarmMuted = v);
+        foreach (AudioGroup group in AudioGroups.All) AddVolume(col, group);
         RuntimeUi.MakeDivider(col);
         if (sandbox)
             RuntimeUi.MakeToggle(col, "Hide startup checklist panel", UserSettings.ChecklistHidden, v => UserSettings.ChecklistHidden = v);
@@ -99,11 +96,26 @@ public class PauseMenu : MonoBehaviour
         root.SetActive(false);
     }
 
-    // A labelled 0-1 volume slider; the level is saved and applied live (UserSettings, read by each audio source).
-    private static void AddVolume(Transform col, string label, float value, System.Action<float> apply)
+    // A labelled 0-1 volume slider with its mute toggle on the same row. Both are saved and reach the speakers through the mixer
+    // (ProceduralPlantAudio applies UserSettings.Audio whenever the settings change), so nothing multiplies the level a second time.
+    private static void AddVolume(Transform col, AudioGroup group)
     {
-        RuntimeUi.MakeLabel(col, label + " volume", TextRole.Body, TextAnchor.MiddleLeft, ThemeColors.TextBody);
-        RuntimeUi.MakeSlider(col, value, apply);
+        RuntimeUi.MakeLabel(col, AudioGroups.Name(group) + " volume", TextRole.Body, TextAnchor.MiddleLeft, ThemeColors.TextBody);
+        var row = new GameObject("VolumeRow_" + group, typeof(RectTransform), typeof(HorizontalLayoutGroup));
+        row.transform.SetParent(col, false);
+        var layout = row.GetComponent<HorizontalLayoutGroup>();
+        layout.childControlWidth = true;
+        layout.childControlHeight = true;
+        layout.childForceExpandWidth = false;
+        layout.childForceExpandHeight = false;
+        layout.spacing = 16f;
+        var slider = RuntimeUi.MakeSlider(row.transform, UserSettings.Audio.Level(group), v => UserSettings.SetAudioLevel(group, v));
+        slider.GetComponent<LayoutElement>().flexibleWidth = 1f;
+        var mute = RuntimeUi.MakeToggle(row.transform, "Mute", UserSettings.Audio.Muted(group), v => UserSettings.SetAudioMuted(group, v));
+        var le = mute.GetComponent<LayoutElement>();
+        le.minWidth = 150f;
+        le.preferredWidth = 150f;
+        le.flexibleWidth = 0f;
     }
 
     // A labelled slider over [lo, hi]; the setting is saved and applied live (UserSettings).

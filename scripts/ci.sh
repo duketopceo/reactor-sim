@@ -5,7 +5,7 @@
 # Any failure exits nonzero. Runs on Linux (dotnet 8+) and Git Bash on Windows.
 #   bash scripts/ci.sh
 #   UNITY_EXE="/Applications/Unity/Hub/Editor/6000.6.11f1/Unity.app/Contents/MacOS/Unity" bash scripts/ci.sh
-#   (UNITY_EXE also runs RoundTripCheck.Run, WalkRouteCheck.Run and PumpRepairCheck.Run: play mode, no graphics; the RunNegative controls are run by hand.)
+#   (UNITY_EXE also runs AudioCheck.Run (edit mode, no audio device), RoundTripCheck.Run, WalkRouteCheck.Run and PumpRepairCheck.Run: play mode, no graphics; the RunNegative controls are run by hand.)
 #   ROOM_RENDER=1 UNITY_EXE=... bash scripts/ci.sh   # + play-mode room render of every catalog view (needs a GPU session; writes out/render/unity-*.png)
 #   PERF=1 UNITY_EXE=... bash scripts/ci.sh          # + render-cost probe per view (RenderPerf.Run; needs a GPU session; writes out/perf/perf-<view>.json)
 #                                                    #   then PerfBudgetCheck.Run: batches/SetPass/triangles against design/perf-baseline.json and the wing targets
@@ -124,6 +124,8 @@ if [ -n "${UNITY_EXE:-}" ]; then
   unity ControlMapCheck.Run
   say "Unity: instruments"
   unity InstrumentCheck.Run
+  say "Unity: audio (mixer, 3D sources at their anchors, routing, rod clunk leak; nothing is played)"
+  unity AudioCheck.Run
   say "Unity: reactor hall (module scale, layers, budgets, rebuild)"
   unity HallCheck.Run
   say "Unity: east wing (caps, layers, lights, rebuild)"

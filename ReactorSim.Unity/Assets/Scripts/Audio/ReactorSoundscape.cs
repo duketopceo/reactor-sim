@@ -4,7 +4,8 @@ using ReactorSim;
 using UnityEngine;
 
 // Additional spatial layers complement the existing pump, turbine, control, voice and alarm audio.
-// These are synthesized locally and follow the plant snapshot; master volume is AudioListener.volume and the Plant category gain is multiplied into every source here.
+// These are synthesized locally and follow the plant snapshot. Each source is routed to its AudioMixer group (core hum and pool water to Ambience,
+// the machinery and steam layers to Plant); slider levels and mutes reach the speakers through the mixer only.
 public sealed class ReactorSoundscape : MonoBehaviour
 {
     public PlantBridge bridge;
@@ -14,24 +15,35 @@ public sealed class ReactorSoundscape : MonoBehaviour
     private float tickCountdown = 1f;
     private readonly System.Random random = new System.Random(8127);
 
+    private bool built;
+
     private void Awake()
     {
         if (bridge == null) bridge = FindAnyObjectByType<PlantBridge>();
-        core = MakeSource("ReactorCoreHum", MakeLoop("core", 60, 0.06f, 21), true);
-        water = MakeSource("PoolWater", MakeLoop("water", 13, 0.13f, 22), true);
-        primaryRelief = MakeSource("PrimaryReliefSteam", MakeLoop("relief", 0, 0.65f, 23), true);
-        secondaryRelief = MakeSource("SecondaryReliefSteam", MakeLoop("relief", 0, 0.65f, 26), true);
-        bypass = MakeSource("BypassSteam", MakeLoop("bypass", 0, 0.5f, 27), true);
-        cooling = MakeSource("CoolingMachinery", MakeLoop("cooling", 42, 0.09f, 24), true);
-        generator = MakeSource("GeneratorElectrical", MakeLoop("generator", 60, 0.02f, 25), true);
-        detector = MakeSource("FluxDetector", MakeTick(), false);
+        Build();
+    }
+
+    /// <summary>Creates and routes the sources once (Awake calls it; the audio check calls it in edit mode).</summary>
+    public void Build()
+    {
+        if (built) return;
+        built = true;
+        MixerBus.ConfigureForAutomation();
+        core = MakeSource("ReactorCoreHum", MakeLoop("core", 60, 0.06f, 21), true, AudioGroup.Ambience);
+        water = MakeSource("PoolWater", MakeLoop("water", 13, 0.13f, 22), true, AudioGroup.Ambience);
+        primaryRelief = MakeSource("PrimaryReliefSteam", MakeLoop("relief", 0, 0.65f, 23), true, AudioGroup.Plant);
+        secondaryRelief = MakeSource("SecondaryReliefSteam", MakeLoop("relief", 0, 0.65f, 26), true, AudioGroup.Plant);
+        bypass = MakeSource("BypassSteam", MakeLoop("bypass", 0, 0.5f, 27), true, AudioGroup.Plant);
+        cooling = MakeSource("CoolingMachinery", MakeLoop("cooling", 42, 0.09f, 24), true, AudioGroup.Plant);
+        generator = MakeSource("GeneratorElectrical", MakeLoop("generator", 60, 0.02f, 25), true, AudioGroup.Plant);
+        detector = MakeSource("FluxDetector", MakeTick(), false, AudioGroup.Plant);
         detector.spatialBlend = 0f;
         detector.volume = 0.35f;
     }
 
     private static Vector3 HallPoint(double[] p) { return new Vector3((float)p[0], (float)p[1], (float)p[2]); }
 
-    private AudioSource MakeSource(string name, AudioClip clip, bool spatial)
+    private AudioSource MakeSource(string name, AudioClip clip, bool spatial, AudioGroup group)
     {
         var go = new GameObject(name);
         go.transform.SetParent(transform, false);
@@ -44,6 +56,7 @@ public sealed class ReactorSoundscape : MonoBehaviour
         source.rolloffMode = AudioRolloffMode.Logarithmic;
         source.minDistance = 4f;
         source.maxDistance = 45f;
+        MixerBus.Route(source, group);
         if (source.loop) source.Play();
         return source;
     }
@@ -88,7 +101,7 @@ public sealed class ReactorSoundscape : MonoBehaviour
 
     private void Update()
     {
-        if (bridge == null || bridge.Sim == null) return;
+        if (!built || bridge == null || bridge.Sim == null) return;
         if (!positioned)
         {
             var hall = HallVisibility.FindHall();
@@ -107,18 +120,17 @@ public sealed class ReactorSoundscape : MonoBehaviour
         }
         var mix = ReactorSoundMix.From(bridge.GetSnapshot());
         float step = Time.unscaledDeltaTime * 0.8f;
-        float gain = UserSettings.Audio.PlantGain;
-        core.volume = Mathf.MoveTowards(core.volume, positioned ? mix.Core * gain : 0, step);
-        water.volume = Mathf.MoveTowards(water.volume, positioned ? mix.Water * gain : 0, step);
-        primaryRelief.volume = Mathf.MoveTowards(primaryRelief.volume, positioned ? mix.PrimaryRelief * gain : 0, step);
-        secondaryRelief.volume = Mathf.MoveTowards(secondaryRelief.volume, positioned ? mix.SecondaryRelief * gain : 0, step);
-        bypass.volume = Mathf.MoveTowards(bypass.volume, positioned ? mix.DumpSteam * gain : 0, step);
-        cooling.volume = Mathf.MoveTowards(cooling.volume, positioned ? mix.Cooling * gain : 0, step);
-        generator.volume = Mathf.MoveTowards(generator.volume, positioned ? mix.Generator * gain : 0, step);
+        core.volume = Mathf.MoveTowards(core.volume, positioned ? mix.Core : 0, step);
+        water.volume = Mathf.MoveTowards(water.volume, positioned ? mix.Water : 0, step);
+        primaryRelief.volume = Mathf.MoveTowards(primaryRelief.volume, positioned ? mix.PrimaryRelief : 0, step);
+        secondaryRelief.volume = Mathf.MoveTowards(secondaryRelief.volume, positioned ? mix.SecondaryRelief : 0, step);
+        bypass.volume = Mathf.MoveTowards(bypass.volume, positioned ? mix.DumpSteam : 0, step);
+        cooling.volume = Mathf.MoveTowards(cooling.volume, positioned ? mix.Cooling : 0, step);
+        generator.volume = Mathf.MoveTowards(generator.volume, positioned ? mix.Generator : 0, step);
         tickCountdown -= Time.deltaTime;
         if (!bridge.Paused && mix.DetectorRate > 0 && tickCountdown <= 0)
         {
-            detector.PlayOneShot(detector.clip, 0.10f * gain);
+            detector.PlayOneShot(detector.clip, 0.10f);
             tickCountdown = (0.75f + (float)random.NextDouble() * 0.5f) / mix.DetectorRate;
         }
     }

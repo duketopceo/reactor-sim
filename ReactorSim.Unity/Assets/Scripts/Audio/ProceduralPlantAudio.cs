@@ -2,7 +2,8 @@ using UnityEngine;
 using ReactorSim;
 using ReactorSim.Controls;
 
-// Phase 2 procedural plant audio: generates all SFX clips in code (no audio assets shipped).
+// Phase 2 procedural plant audio: generates all SFX clips in code (no audio assets shipped). Every source is routed to its
+// AudioMixer group (MixerBus); slider levels and mutes reach the speakers only through the mixer, never through a source volume.
 // rcp hum (flow), steam hiss (steam demand), rod clunks (bank movement), button clicks,
 // klaxon (SCRAM/high-temp), geiger (flux) — synthesized oscillators, zero external files.
 public class ProceduralPlantAudio : MonoBehaviour
@@ -13,6 +14,11 @@ public class ProceduralPlantAudio : MonoBehaviour
     public AudioSource scramKlaxon;
     public AudioSource sfxSource;
     public AudioSource turbineLoop;
+    // Not serialized into the scene: created at runtime. 2D one-shots in the Alarms group (stings).
+    private AudioSource alarmSfx;
+
+    /// <summary>The Alarms-group one-shot source (stings).</summary>
+    public AudioSource AlarmSfx { get { return alarmSfx; } }
 
     /// <summary>The scene's audio, for control sounds (ControlRoom3DBinder plays them through PlayControl).</summary>
     public static ProceduralPlantAudio Instance { get; private set; }
@@ -24,6 +30,8 @@ public class ProceduralPlantAudio : MonoBehaviour
 
     private double[] lastRodInsertion = new double[4] { 1, 1, 1, 1 };
     private float rodMoveCooldown;
+    private bool built;
+    private int appliedVersion = -1;
 
     private bool HornConditionRaised(string name)
     {
@@ -35,8 +43,18 @@ public class ProceduralPlantAudio : MonoBehaviour
         Instance = this;
         if (bridge == null)
             bridge = FindAnyObjectByType<PlantBridge>();
+        Build();
+    }
+
+    /// <summary>Creates the sources and clips once and routes them to the mixer (Awake calls it; the audio check calls it in edit mode).</summary>
+    public void Build()
+    {
+        if (built) return;
+        built = true;
+        MixerBus.ConfigureForAutomation();
         EnsureSources();
         GenerateClips();
+        MixerBus.Apply(UserSettings.Audio);
     }
 
     private void EnsureSources()
@@ -66,6 +84,13 @@ public class ProceduralPlantAudio : MonoBehaviour
             turbineLoop.loop = true;
             turbineLoop.volume = 0f;
         }
+        if (alarmSfx == null) alarmSfx = gameObject.AddComponent<AudioSource>();
+        MixerBus.Route(rcpLoop, AudioGroup.Plant);
+        MixerBus.Route(steamLoop, AudioGroup.Plant);
+        MixerBus.Route(turbineLoop, AudioGroup.Plant);
+        MixerBus.Route(sfxSource, AudioGroup.Plant);
+        MixerBus.Route(scramKlaxon, AudioGroup.Alarms);
+        MixerBus.Route(alarmSfx, AudioGroup.Alarms);
     }
 
     private void OnDestroy()
@@ -89,7 +114,7 @@ public class ProceduralPlantAudio : MonoBehaviour
             controlClips[kind] = clip;
         }
         float scale = kind == ControlSound.Breaker ? 1f : (kind == ControlSound.Tick ? 0.35f : (kind == ControlSound.Reject ? 0.5f : 0.6f));
-        sfxSource.PlayOneShot(clip, scale * UserSettings.Audio.PlantGain);
+        sfxSource.PlayOneShot(clip, scale);
     }
 
     // Tick: a 4 ms click. Clunk: a short low thump with a noisy edge. Breaker: a deep, longer thud with a metallic ring.
@@ -182,17 +207,17 @@ public class ProceduralPlantAudio : MonoBehaviour
     private readonly System.Collections.Generic.Dictionary<StingKind, AudioClip> stings =
         new System.Collections.Generic.Dictionary<StingKind, AudioClip>();
 
-    /// <summary>One-shot stinger for a trip, a primary or secondary relief lift, new alarm or chaos event (clips built on first use). Alarm category volume.</summary>
+    /// <summary>One-shot stinger for a trip, a primary or secondary relief lift, new alarm or chaos event (clips built on first use). Alarms group.</summary>
     public void PlaySting(StingKind kind)
     {
-        if (sfxSource == null) return;
+        if (alarmSfx == null) return;
         AudioClip clip;
         if (!stings.TryGetValue(kind, out clip) || clip == null)
         {
             clip = MakeSting(kind);
             stings[kind] = clip;
         }
-        sfxSource.PlayOneShot(clip, (kind == StingKind.Trip ? 1f : 0.7f) * UserSettings.Audio.AlarmGain);
+        alarmSfx.PlayOneShot(clip, kind == StingKind.Trip ? 1f : 0.7f);
     }
 
     private AudioClip MakeSting(StingKind kind)
@@ -271,22 +296,26 @@ public class ProceduralPlantAudio : MonoBehaviour
 
     private void Update()
     {
-        // Master volume is applied once, to the listener; the categories are multiplied into each source below.
-        AudioListener.volume = UserSettings.Audio.Master;
+        if (!built) return;
+        // Levels reach the speakers through the mixer only, applied whenever the settings change.
+        if (appliedVersion != UserSettings.Version)
+        {
+            appliedVersion = UserSettings.Version;
+            MixerBus.Apply(UserSettings.Audio);
+        }
         if (bridge == null || bridge.Sim == null) return;
         PlantSnapshot s = bridge.GetSnapshot();
-        var cats = UserSettings.Audio;
 
         if (rcpLoop != null)
         {
-            rcpLoop.volume = Mathf.Clamp01((float)s.PrimaryFlowFrac) * 0.8f * cats.PlantGain;
+            rcpLoop.volume = Mathf.Clamp01((float)s.PrimaryFlowFrac) * 0.8f;
             rcpLoop.pitch = 0.6f + Mathf.Clamp01((float)s.PrimaryFlowFrac) * 0.8f;
         }
         if (steamLoop != null)
         {
             // Follow steam delivered to the turbine, not the throttle command: a trip closes its stop valve.
             float steam = ReactorSoundMix.From(s).TurbineSteam;
-            steamLoop.volume = steam * 0.7f * cats.PlantGain;
+            steamLoop.volume = steam * 0.7f;
             steamLoop.pitch = 0.7f + steam * 0.6f;
         }
         if (turbineLoop != null)
@@ -298,7 +327,7 @@ public class ProceduralPlantAudio : MonoBehaviour
                 turbineLoop.Play();
             }
             float rpmFrac = Mathf.Clamp01((float)s.TurbineRpm / 3000f);
-            turbineLoop.volume = rpmFrac * 0.28f * cats.PlantGain;
+            turbineLoop.volume = rpmFrac * 0.28f;
             turbineLoop.pitch = 0.5f + rpmFrac * 0.9f;
         }
         if (scramKlaxon != null)
@@ -308,7 +337,7 @@ public class ProceduralPlantAudio : MonoBehaviour
             if (hornRaised == null) hornRaised = HornConditionRaised;
             hornTracker.Update(AudioPriority.HornAlarms, hornRaised, s.AlarmAckSeq);
             bool sound = hornTracker.AnyUnacked;
-            scramKlaxon.volume = cats.AlarmGain;
+            scramKlaxon.volume = 1f;
             if (sound && !scramKlaxon.isPlaying) scramKlaxon.Play();
             if (!sound && scramKlaxon.isPlaying) scramKlaxon.Stop();
         }
@@ -324,7 +353,7 @@ public class ProceduralPlantAudio : MonoBehaviour
             }
             if (moved && sfxSource != null)
             {
-                sfxSource.PlayOneShot(MakeTone(140f, 0.09f, 0.8f), cats.PlantGain);
+                sfxSource.PlayOneShot(MakeTone(140f, 0.09f, 0.8f), 1f);
                 rodMoveCooldown = 0.15f;
             }
         }
