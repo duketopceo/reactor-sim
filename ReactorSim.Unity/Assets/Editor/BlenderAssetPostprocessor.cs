@@ -5,7 +5,7 @@ using UnityEngine;
 // Phase 2 import pipeline for Blender FBX: BTD2 axis -Z/Y up, 1BU=1m, materials
 // auto-named M_* map by name. Baked trim sheets (Blender/scripts/bake_trim_sheets.py,
 // synced to Assets/Blender/Textures/) are bound onto the matching imported materials:
-//   T_<mat>_BaseColor -> _MainTex, T_<mat>_MetallicSmoothness -> _MetallicGlossMap,
+//   T_<mat>_BaseColor -> _BaseMap (and _MainTex when present), T_<mat>_MetallicSmoothness -> _MetallicGlossMap (smoothness in its alpha),
 //   T_<mat>_Emission -> _EmissionMap. Missing textures leave the FBX constants in place.
 public class BlenderAssetPostprocessor : AssetPostprocessor
 {
@@ -74,18 +74,23 @@ public class BlenderAssetPostprocessor : AssetPostprocessor
         var baseColor = AssetDatabase.LoadAssetAtPath<Texture2D>(TexPath(name, "_BaseColor"));
         if (baseColor != null)
         {
-            material.SetTexture("_MainTex", baseColor);
+            if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", baseColor);
+            if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", baseColor);
             // The map carries the albedo; keep the tint neutral but preserve alpha (glass).
-            material.color = new Color(1f, 1f, 1f, material.color.a);
+            var neutral = new Color(1f, 1f, 1f, material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor").a : material.color.a);
+            if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", neutral);
+            if (material.HasProperty("_Color")) material.SetColor("_Color", neutral);
         }
 
         var metalSmooth = AssetDatabase.LoadAssetAtPath<Texture2D>(TexPath(name, "_MetallicSmoothness"));
         if (metalSmooth != null && material.HasProperty("_MetallicGlossMap"))
         {
             material.SetTexture("_MetallicGlossMap", metalSmooth);
-            material.SetFloat("_GlossMapScale", 1f);
+            if (material.HasProperty("_GlossMapScale")) material.SetFloat("_GlossMapScale", 1f);
+            if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", 1f);   // URP scales the map's smoothness by this
             material.SetFloat("_SmoothnessTextureChannel", 0f); // metallic map alpha
-            material.EnableKeyword("_METALLICGLOSSMAP");
+            material.EnableKeyword("_METALLICSPECGLOSSMAP");   // URP Lit
+            material.EnableKeyword("_METALLICGLOSSMAP");       // Standard
         }
 
         var emission = AssetDatabase.LoadAssetAtPath<Texture2D>(TexPath(name, "_Emission"));
@@ -120,7 +125,7 @@ public class BlenderAssetPostprocessor : AssetPostprocessor
             {
                 if (!(obj is Material m) || System.Array.IndexOf(MasterMaterials, m.name) < 0) continue;
                 checkedCount++;
-                var main = m.GetTexture("_MainTex");
+                var main = m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap") : m.GetTexture("_MainTex");
                 var ms = m.HasProperty("_MetallicGlossMap") ? m.GetTexture("_MetallicGlossMap") : null;
                 bool ok = main != null && ms != null;
                 if (!ok) failures++;

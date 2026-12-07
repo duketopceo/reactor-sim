@@ -413,6 +413,20 @@ public static class RoomRender
         return hidden;
     }
 
+    // A view fails when more than this share of its pixels is the pipeline's error magenta (a material whose shader cannot draw).
+    internal const double MaxPinkFraction = 0.001;
+
+    // Share of pixels near pure magenta (255,0,255): red and blue high, green low. Lit scene colours never reach this combination.
+    internal static double PinkFraction(Texture2D tex)
+    {
+        var px = tex.GetPixels32();
+        if (px.Length == 0) return 0.0;
+        int pink = 0;
+        for (int i = 0; i < px.Length; i++)
+            if (px[i].r >= 200 && px[i].b >= 200 && px[i].g <= 60) pink++;
+        return (double)pink / px.Length;
+    }
+
     private static bool RenderView(View v, string path, string label, int cullingMask, bool occlusion = true)
     {
         var go = new GameObject("RoomRender_Cam_" + label);
@@ -457,6 +471,14 @@ public static class RoomRender
                 return false;
             }
             File.WriteAllBytes(path, png);
+            double pink = PinkFraction(tex);
+            bool pinkOk = pink <= MaxPinkFraction;
+            Debug.Log("[RoomRender] pink " + label + " fraction=" + pink.ToString("F5") + " limit=" + MaxPinkFraction.ToString("F5") + (pinkOk ? " OK" : " FAIL"));
+            if (!pinkOk)
+            {
+                Debug.LogError("[RoomRender] FAIL " + label + ": " + (pink * 100.0).ToString("F3") + "% of pixels are the error colour (a pink, unsupported-shader surface)");
+                return false;
+            }
             Debug.Log("[RoomRender] OK " + path + " " + png.Length);
             return true;
         }

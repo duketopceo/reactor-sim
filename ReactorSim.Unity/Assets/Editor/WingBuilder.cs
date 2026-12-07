@@ -206,8 +206,7 @@ public static class WingBuilder
     private static Material Make(string name, Color colour, float metallic, float smoothness, float fill = 0f)
     {
         var m = ControlRoomSceneBuilder.MakeMaterial(name, colour, false, false);
-        if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
-        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smoothness);
+        ControlRoomSceneBuilder.SetMetalGloss(m, metallic, smoothness);
         if (fill > 0f) SetEmission(m, colour * fill);
         return m;
     }

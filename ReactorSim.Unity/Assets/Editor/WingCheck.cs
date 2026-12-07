@@ -230,7 +230,7 @@ public static class WingCheck
         return f + Report(hall != null && vertexLights == 2 && pixelLights == 2, $"the hall keeps 2 pixel lights and 2 vertex lights (pixel {pixelLights}, vertex {vertexLights})");
     }
 
-    // World rework U9: a see-through surface (render queue 2450 or more, or a Standard material not in Opaque mode) must never occlude: water, glass,
+    // World rework U9: a see-through surface (render queue 2450 or more, or a material whose URP surface type or Standard rendering mode is not opaque) must never occlude: water, glass,
     // glow cones and haze would hide the racks, crane and vessel behind them. The reactor hall carries no occluders at all. A negative control
     // proves a transparent occluder is counted.
     private static int CheckNoTransparentOccluders()
@@ -250,10 +250,11 @@ public static class WingCheck
         {
             var fade = ControlRoomSceneBuilder.MakeMaterial("TMP_FadeProbe", Color.white, true, false);
             probe.GetComponent<MeshRenderer>().sharedMaterial = fade;
+            f += Report(ControlRoomSceneBuilder.IsUrpLit(fade), "negative control: the fade probe is a URP Lit material");
             f += Report(!ControlRoomSceneBuilder.IsOpaque(probe.GetComponent<MeshRenderer>()), "negative control: a fade material is not opaque");
             var solid = ControlRoomSceneBuilder.MakeMaterial("TMP_SolidProbe", Color.white, false, false);
             probe.GetComponent<MeshRenderer>().sharedMaterial = solid;
-            f += Report(ControlRoomSceneBuilder.IsOpaque(probe.GetComponent<MeshRenderer>()), "negative control: an opaque Standard material is opaque");
+            f += Report(ControlRoomSceneBuilder.IsOpaque(probe.GetComponent<MeshRenderer>()), "negative control: an opaque URP Lit material is opaque");
         }
         finally { Object.DestroyImmediate(probe); }
         return f;
@@ -279,7 +280,9 @@ public static class WingCheck
             foreach (var m in r.sharedMaterials)
             {
                 if (m == null) continue;
-                if (m.renderQueue >= 2450 || (m.HasProperty("_Mode") && m.GetFloat("_Mode") != 0f)) seeThrough = true;
+                if (m.renderQueue >= 2450
+                    || (m.HasProperty("_Surface") && m.GetFloat("_Surface") != 0f)
+                    || (m.HasProperty("_Mode") && m.GetFloat("_Mode") != 0f)) seeThrough = true;
             }
             if (!seeThrough) continue;
             inspected++;

@@ -459,11 +459,10 @@ public static class HallBuilder
     // The pool's teal emission (HallPalette.PoolGlow) at a share of full strength.
     private static Color Glow(float share) { return new Color(HallPalette.PoolGlow[0] * share, HallPalette.PoolGlow[1] * share, HallPalette.PoolGlow[2] * share); }
 
-    // Standard-shader metal and gloss for a hall surface (guarded: other shaders may lack the properties).
+    // URP Lit metal and smoothness (Standard property names on a fallback) for a hall surface (guarded: other shaders may lack the properties).
     private static void Tune(Material m, float metallic, float smoothness)
     {
-        if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
-        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smoothness);
+        ControlRoomSceneBuilder.SetMetalGloss(m, metallic, smoothness);
     }
 
     // ---- boundary helpers ----

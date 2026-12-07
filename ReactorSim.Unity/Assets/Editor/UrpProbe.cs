@@ -93,6 +93,33 @@ public static class UrpProbe
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
     }
 
+    // CI gate: the built Bootstrap scene has no renderer material on Standard, a null shader or the error shader.
+    // -executeMethod UrpProbe.CheckNoStandard (no graphics needed). Exit 0 / 1.
+    public static void CheckNoStandard()
+    {
+        int bad = 0, renderers = 0;
+        try
+        {
+            EditorSceneManager.OpenScene("Assets/Scenes/Bootstrap.unity", OpenSceneMode.Single);
+            foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include))
+            {
+                renderers++;
+                foreach (var m in r.sharedMaterials)
+                {
+                    string sn = m != null && m.shader != null ? m.shader.name : "<none>";
+                    if (m == null || sn == "Standard" || sn == "Hidden/InternalErrorShader" || sn == "<none>")
+                    {
+                        bad++;
+                        Debug.LogError("[UrpProbe] FAIL renderer " + r.name + " uses " + sn);
+                    }
+                }
+            }
+            Log("census: " + renderers + " renderers, " + bad + " on Standard, error or missing shaders");
+        }
+        catch (Exception e) { Debug.LogError("[UrpProbe] FAIL " + e); bad++; }
+        EditorApplication.Exit(bad == 0 ? 0 : 1);
+    }
+
     private static void Bump(SortedDictionary<string, int> d, string k) => d[k] = d.TryGetValue(k, out int c) ? c + 1 : 1;
     private static string Join(SortedDictionary<string, int> d) { var sb = new StringBuilder(); foreach (var kv in d) sb.Append(kv.Key).Append("=").Append(kv.Value).Append("; "); return sb.ToString(); }
 

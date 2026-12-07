@@ -32,8 +32,7 @@ public static class HallAssetPlacer
                 {
                     if (glowMaterial == null)
                     {
-                        glowMaterial = new Material(Shader.Find("Standard")) { name = "M_ReactorCoreEmission" };
-                        glowMaterial.color = new Color(0.025f, 0.06f, 0.11f);
+                        glowMaterial = ControlRoomSceneBuilder.MakeMaterial("M_ReactorCoreEmission", new Color(0.025f, 0.06f, 0.11f), false, false);
                         glowMaterial.EnableKeyword("_EMISSION");
                         glowMaterial.SetColor("_EmissionColor", new Color(0.05f, 0.2f, 0.6f));
                         glowMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
@@ -44,8 +43,7 @@ public static class HallAssetPlacer
                 {
                     if (tipMaterial == null)
                     {
-                        tipMaterial = new Material(Shader.Find("Standard")) { name = "M_RodTip" };
-                        tipMaterial.color = new Color(0.5f, 0.2f, 0.02f);
+                        tipMaterial = ControlRoomSceneBuilder.MakeMaterial("M_RodTip", new Color(0.5f, 0.2f, 0.02f), false, false);
                         tipMaterial.EnableKeyword("_EMISSION");
                         tipMaterial.SetColor("_EmissionColor", new Color(1.0f, 0.42f, 0.04f) * 0.9f);
                         tipMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;

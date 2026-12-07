@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Local CI — the verification contract:
 #   Clean-room scan + scanner self-test -> Core DLL freshness -> Release build (0 warnings) -> xUnit tests -> Runner --scenario all -> Runner --verify
-#   -> [UNITY_EXE set] Unity batchmode scene build + scene drift guard + trim-sheet binding check.
+#   -> [UNITY_EXE set] Unity batchmode scene build + scene drift guard + no-Standard census + trim-sheet binding check.
 # Any failure exits nonzero. Runs on Linux (dotnet 8+) and Git Bash on Windows.
 #   bash scripts/ci.sh
 #   UNITY_EXE="/Applications/Unity/Hub/Editor/6000.6.11f1/Unity.app/Contents/MacOS/Unity" bash scripts/ci.sh
@@ -96,11 +96,26 @@ if [ -n "${UNITY_EXE:-}" ]; then
     done
     return $rc
   }
+  # RoomRender scans every view for the error magenta and logs one "[RoomRender] pink <view> ... OK|FAIL" line per view; the run itself
+  # already exits nonzero on a FAIL. This re-reads the log so a view that was never scanned (a missing line) fails too.
+  pink_scan() {
+    local log="$log_dir/unity-RoomRender.Run.log" views scanned bad
+    views="$(grep -c '^\[RoomRender\] OK ' "$log" || true)"
+    scanned="$(grep -c '^\[RoomRender\] pink .* OK$' "$log" || true)"
+    bad="$(grep -c '^\[RoomRender\] pink .* FAIL$' "$log" || true)"
+    grep '^\[RoomRender\] pink ' "$log" || true
+    if [ "$bad" != "0" ] || [ "$views" = "0" ] || [ "$views" != "$scanned" ]; then
+      echo "Pink scan failed: $views views rendered, $scanned scanned clean, $bad over the limit (log: $log)" >&2
+      return 1
+    fi
+  }
   say "Unity: Phase-2 scene build"
   unity ControlRoomSceneBuilder.BuildPhase2Scene
   unity MenuSceneBuilder.BuildMenuScene
   say "Unity: committed scenes match builder output (drift guard)"
   scene_guard
+  say "Unity: no renderer on Standard, error or missing shaders (census)"
+  unity UrpProbe.CheckNoStandard
   say "Unity: trim-sheet binding"
   unity BlenderAssetPostprocessor.VerifyTrimSheets
   say "Unity: control map"
@@ -124,6 +139,8 @@ if [ -n "${UNITY_EXE:-}" ]; then
   if [ "${ROOM_RENDER:-}" = "1" ]; then
     say "Unity: room render (play mode, with graphics)"
     unity_gfx RoomRender.Run
+    say "Unity: pink scan (no view over 0.1% error-colour pixels)"
+    pink_scan
     say "Unity: live reactor inspection"
     unity_gfx ReactorAssetPlayCheck.Run
   else
