@@ -6,14 +6,22 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from lib_common import reset_scene
+from lib_common import make_mat, reset_scene
 from lib_materials import build_materials
 from lib_reactor_parts import Geometry, assembly, empty, finish, lods
+
+FINGER_RADIUS = 0.019
+TIP_RADIUS = 0.0205
+FINGER_TIP_LEN = 0.2
+SHAFT_RADIUS = 0.035
 
 
 def build():
     reset_scene()
     mats = build_materials()
+    # Warm amber tip band: contrasts with the blue core glow and the dark rod body.
+    mats["M_RodTip"] = make_mat("M_RodTip", (0.95, 0.60, 0.08), metallic=0.0, roughness=0.45,
+                                emission_color=(1.0, 0.62, 0.10), emission_strength=2.0)
     assembly(mats, offset=(0, -0.37, 0))
     for bank in range(4):
         letter = chr(65 + bank)
@@ -25,13 +33,17 @@ def build():
         pivot = empty("ROD_BANK_%s_PIV" % letter, (0, 0, 4.15), mount)
         pivot["rs_bind"] = "plant.core.rods.bank" + letter
         rod = Geometry()
-        # Cluster-style absorber fingers, a spider hub and the long drive shaft.
-        for dx, dy in ((-0.025,-0.025), (0.025,-0.025), (-0.025,0.025), (0.025,0.025)):
-            rod.tube((dx, dy, 0), (dx, dy, 3.6), 0.007, 8)
-            rod.tube((dx, dy, -0.025), (dx, dy, 0), 0.002, 8, tip_radius=0.007)
-        rod.box((0, 0, 3.63), (0.08, 0.08, 0.04))
-        rod.tube((0, 0, 3.65), (0, 0, 7.8), 0.013, 12)
+        tip = Geometry()
+        # Cluster-style absorber fingers (0.019 m radius, 0.06 m pitch so they stay separate),
+        # an amber tip band on the lower end of each finger, a spider hub and the drive shaft.
+        for dx, dy in ((-0.03,-0.03), (0.03,-0.03), (-0.03,0.03), (0.03,0.03)):
+            rod.tube((dx, dy, FINGER_TIP_LEN), (dx, dy, 3.6), FINGER_RADIUS, 10, caps=False)
+            tip.tube((dx, dy, 0), (dx, dy, FINGER_TIP_LEN), TIP_RADIUS, 10, caps=False)
+            tip.tube((dx, dy, -0.04), (dx, dy, 0), 0.008, 10, tip_radius=TIP_RADIUS)
+        rod.box((0, 0, 3.63), (0.13, 0.13, 0.05))
+        rod.tube((0, 0, 3.65), (0, 0, 7.8), SHAFT_RADIUS, 12)
         lods(rod, "RS_ROD_AbsorberCluster_%s" % letter, mats["M_DarkRubber"], pivot)
+        lods(tip, "RS_ROD_AbsorberTip_%s" % letter, mats["M_RodTip"], pivot)
         drive = Geometry()
         drive.tube((0, 0, 7.85), (0, 0, 9.15), 0.07, 24)
         drive.tube((0, 0, 9.15), (0, 0, 12.05), 0.035, 16)

@@ -143,6 +143,8 @@ are used; when only some exist, the run fails naming the missing one.
 "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b --python-exit-code 1 --python Blender/scripts/render_room.py
 
 # Unity play-mode render (the one the checks trust) -> out/render/unity-{seat,stand,top,window-seat,window-stand,hall-deck}.png
+# plus the nine state views unity-{window-seat,window-stand,hall-deck}-{shutdown,half-power,scram}.png (plant loaded to that state)
+# The nine state views are report-only in the perf gate: they are measured and listed but never fail it.
 # (the view list is RenderViewCatalog; hall-deck is the reactor hall from the deck rim, route.deck_rim)
 # Needs a GPU session: no -nographics, and no -quit (RoomRender exits the editor itself, 0 ok / 1 fail).
 "<Unity.exe>" -batchmode -projectPath ReactorSim.Unity -executeMethod RoomRender.Run -logFile out/unity-RoomRender.log

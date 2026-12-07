@@ -343,3 +343,15 @@ more ticks of the same length, so dose follows simulation time. The ledger saves
 - Bounds: at most 16 subjects, subject IDs of 1 to 64 characters, coordinates within 1000 m, rate clamp 1e5 mSv/h, dose clamp 1e7 mSv.
 
 Not modelled: neutron, beta, skin, extremity and internal dose, contamination, ray-traced geometry and buildup factors.
+
+## 9. Observer view of the reactor
+
+The control-room window and the hall deck are built so an observer can follow the reactor at a glance (plan: `docs/plans/2026-12-06-2021-feat-reactor-view-legibility-plan.md`).
+
+- **Glow follows power.** The core halo and the pool water emission take power through `ReactorViewModel` and `GlowMapping`; a dark shade behind the core fades out as power rises. Shutdown reads cold and dark; power reads blue.
+- **SCRAM flash.** The rising edge of a SCRAM starts a short real-time pulse (`ScramFlash`) that brightens the core and water, then decays.
+- **Rods.** Absorber fingers are thick enough to see from the window, and each carries an amber emissive tip that moves with its bank.
+- **Coolant flow.** Seeded particle streams rise through the core and fall in the downcomer at a rate and speed set by primary flow; zero flow shows none.
+- **Status plates.** `ReactorStatusModel` drives a plate beside the window (outside the hall root, so the visibility gate never hides it) and one on the far hall wall: a state word (SCRAM, AT POWER, CRITICAL, SHUTDOWN) and POWER, RODS and COOLANT, with N/M for unavailable values.
+- **Renders.** `RoomRender` produces `window-seat`, `window-stand` and `hall-deck` at `-shutdown`, `-half-power` and `-scram`; these state views are report-only in the perf gate.
+- **Known limits.** A narrow strip of pool wall still shows beside the module from each window view, because moving the module closer would break the sparger clearance contract. Flow streams and rod tips are not visible from the hall deck, where the vessel hides the core.

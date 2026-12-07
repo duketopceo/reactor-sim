@@ -78,9 +78,11 @@ public sealed class ReactorAssetMotion : MonoBehaviour
         if (banks.Count != 4) throw new InvalidOperationException("Expected four authored rod banks");
     }
 
-    public void Apply(PlantSnapshot snapshot, double power, bool glowOff, float deltaTime)
+    /// <summary>flash is the SCRAM pulse intensity (0..1, ReactorViewModel); 0 leaves the core exactly as before.</summary>
+    public void Apply(PlantSnapshot snapshot, double power, bool glowOff, float deltaTime, float flash = 0f)
     {
         if (snapshot == null) return;
+        float pulse = (float)ReactorViewModel.SanitizeFlash(flash);
         foreach (var bank in banks)
         {
             double input = PlantWallMapModel.BankInsertion(bank.name, snapshot);
@@ -96,7 +98,7 @@ public sealed class ReactorAssetMotion : MonoBehaviour
         Color tint = Color.Lerp(ThemeColors.ToColor(ReactorSim.Ui.Theme.CoreGlowCold),
             ThemeColors.ToColor(ReactorSim.Ui.Theme.CoreGlowHot),
             (float)GlowMapping.FuelTemperatureLevel(snapshot.FuelTempC));
-        Color emission = tint * (glowOff ? 0f : (float)GlowMapping.RackEmission(power));
+        Color emission = tint * (glowOff ? 0f : (float)(GlowMapping.RackEmission(power) + ReactorViewModel.CoreFlashGain * pulse));
         if (coreLight != null)
         {
             // Reuse the fourth light as a neutral inspection lamp; never add another real-time light.
@@ -104,7 +106,7 @@ public sealed class ReactorAssetMotion : MonoBehaviour
             coreLight.transform.localPosition = coreLightRestPosition;
             if (inspecting) coreLight.transform.position = Camera.main.transform.position;
             coreLight.color = inspecting ? ThemeColors.TextBody : tint;
-            coreLight.intensity = glowOff ? 0f : inspecting ? 2f : 0.75f * (float)GlowMapping.LightScale(power);
+            coreLight.intensity = glowOff ? 0f : inspecting ? 2f : 0.75f * (float)(GlowMapping.LightScale(power) + ReactorViewModel.CoreLightFlashGain * pulse);
         }
         foreach (var renderer in glow)
         {

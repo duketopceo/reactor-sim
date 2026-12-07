@@ -10,6 +10,17 @@ public class PlantEquipmentBinder : MonoBehaviour
 {
     public PlantBridge bridge;
     private ReactorAssetMotion reactorMotion;
+    private readonly ReactorWaterGlow waterGlow = new ReactorWaterGlow();
+    private readonly ScramFlash scramFlash = new ScramFlash();
+    private ReactorWaterAtmosphere atmosphere;
+    private ReactorWaterAtmosphere Atmosphere
+    {
+        get
+        {
+            if (atmosphere == null) atmosphere = GetComponent<ReactorWaterAtmosphere>();
+            return atmosphere;
+        }
+    }
 
     private Transform flywheel;
     private Material rackCellMat;
@@ -179,19 +190,33 @@ public class PlantEquipmentBinder : MonoBehaviour
         }
     }
 
+    // Set at start and on every enable: the first update after it adopts the current scram state instead of flashing for a trip seen late.
+    private bool needsPrime = true;
+
+    private void OnEnable() { needsPrime = true; }
+
+    /// <summary>Set by the render tools for the duration of a held state view: rotors and flywheels stop advancing with frame time, so the pose is the state pose.</summary>
+    public static bool RenderHold;
+
     private void Update()
     {
         if (bridge == null || bridge.Sim == null) return;
         PlantSnapshot s = bridge.GetSnapshot();
 
-        if (flywheel != null)
+        if (flywheel != null && !RenderHold)
         {
             float speed = (float)PlantWallMapModel.RotorSpeed(false, s) * 360f;   // Clamp01 passes NaN through, which would poison the transform
             flywheel.Rotate(0f, 0f, -speed * Time.deltaTime);
         }
         // Power is a fraction of rated (1.0 = rated); GlowMapping turns it into emission, haze and light, with a dim floor at 0.
         double power = PowerOverride.HasValue ? PowerOverride.Value : s.Power;
-        if (reactorMotion != null) reactorMotion.Apply(s, power, GlowOff, Time.deltaTime);
+        if (needsPrime) { scramFlash.Prime(s.Scrammed); needsPrime = false; }
+        scramFlash.Update(s.Scrammed, Time.unscaledTime);
+        float flash = (float)scramFlash.Intensity(Time.unscaledTime);
+        if (reactorMotion != null) reactorMotion.Apply(s, power, GlowOff, RenderHold ? 0f : Time.deltaTime, flash);
+        waterGlow.Apply(gameObject, power, GlowOff, flash);
+        ApplyCoreHalo(power, GlowOff, flash);
+        ApplyFlowStreams(s, RenderHold ? 0f : Time.deltaTime);
         float shimmer = GlowOff ? 0f : 0.94f + 0.06f * Mathf.Sin(Time.time * 2.3f);
         if (rackCellMat != null && rackCellMat.HasProperty("_EmissionColor"))
             rackCellMat.SetColor("_EmissionColor", RackCellColour * ((float)GlowMapping.RackEmission(power) * shimmer));
@@ -208,6 +233,46 @@ public class PlantEquipmentBinder : MonoBehaviour
         ApplyReliefState(steam.PrimaryRelief, steam.SecondaryRelief);
         ApplyBypass(steam.Bypass);
     }
+
+    /// <summary>Render prepare entry: the water glow for one power, with the SCRAM flash held at a fixed age (negative = none) until ClearFlashPhase.</summary>
+    public void ApplyWaterGlow(double power, bool glowOff, double flashAgeSeconds)
+    {
+        scramFlash.SetPhase(flashAgeSeconds);
+        float flash = (float)scramFlash.Intensity(0.0);
+        waterGlow.Apply(gameObject, power, glowOff, flash);
+        ApplyCoreHalo(power, glowOff, flash);
+    }
+
+    /// <summary>Coolant flow streams for one snapshot; the render prepare calls this with a fresh snapshot.</summary>
+    public void ApplyFlowStreams(PlantSnapshot snapshot, float deltaTime)
+    {
+        var a = Atmosphere;
+        if (a != null) a.ApplyFlow(snapshot, deltaTime);
+    }
+
+    /// <summary>Render hooks: seeded pre-warm of the flow streams, and the end of that hold.</summary>
+    public void PreWarmFlowStreams(float seconds)
+    {
+        var a = Atmosphere;
+        if (a != null) a.PreWarmFlow(seconds);
+    }
+
+    public void ReleaseFlowStreams()
+    {
+        var a = Atmosphere;
+        if (a != null) a.ReleaseFlow();
+    }
+
+    private void ApplyCoreHalo(double power, bool glowOff, float flash)
+    {
+        var a = Atmosphere;
+        if (a != null) a.SetGlow(power, glowOff, flash);
+    }
+
+    /// <summary>Current flash intensity (0..1), frozen or live, for the core motion call of a render.</summary>
+    public float FlashIntensity { get { return (float)scramFlash.Intensity(Time.unscaledTime); } }
+
+    public void ClearFlashPhase() { scramFlash.ClearPhase(); }
 
     /// <summary>Bypass (steam dump) jet at 0..1 intensity from DumpSteamKW; independent of the turbine and of both reliefs.</summary>
     public void ApplyBypass(float intensity)

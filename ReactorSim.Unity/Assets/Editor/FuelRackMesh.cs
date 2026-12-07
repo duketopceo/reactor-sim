@@ -72,9 +72,9 @@ public static class FuelRackMesh
     }
 
     /// <summary>The ledge the racks stand on: a stepped band round part of the pool wall at the ledge height.</summary>
-    public static void BuildLedge(Transform parent, Material tile, float poolRadius, float ledgeHeight, float fromAngle, float toAngle, float width)
+    public static void BuildLedge(Transform parent, Material tile, float poolRadius, float ledgeHeight, float fromAngle, float toAngle, float width, float uvTile = 0f)
     {
-        var b = new MeshBuilder();
+        var b = new MeshBuilder { UvTile = uvTile };
         var outer = new List<Vector2>();
         var inner = new List<Vector2>();
         const int steps = 40;

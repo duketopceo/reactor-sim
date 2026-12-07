@@ -17,6 +17,48 @@ namespace ReactorSim.Core.Tests
         }
 
         [Fact]
+        public void NineStateViewsReuseTheirBaseViewPose()
+        {
+            int count = 0;
+            foreach (var baseName in new[] { "window-seat", "window-stand", "hall-deck" })
+            {
+                var b = RenderViewCatalog.Find(baseName);
+                Assert.NotNull(b);
+                foreach (var state in new[] { "shutdown", "half-power", "scram" })
+                {
+                    var v = RenderViewCatalog.Find(baseName + "-" + state);
+                    Assert.NotNull(v);
+                    count++;
+                    Assert.Equal(baseName, v.BaseName);
+                    Assert.Equal(state, v.State);
+                    Assert.Equal(b.AnchorName, v.AnchorName);
+                    Assert.Equal(b.RoutePointId, v.RoutePointId);
+                    Assert.Equal(b.RoomId, v.RoomId);
+                    Assert.Equal(b.RootName, v.RootName);
+                    Assert.Equal(b.X, v.X);
+                    Assert.Equal(b.Y, v.Y);
+                    Assert.Equal(b.H, v.H);
+                    Assert.Equal(b.HeadingDeg, v.HeadingDeg);
+                }
+            }
+            Assert.Equal(9, count);
+            Assert.Equal(9, RenderViewCatalog.Views.Count(v => v.State != null));
+            Assert.All(RenderViewCatalog.Views.Where(v => v.State == null), v => Assert.Null(v.BaseName));
+        }
+
+        [Fact]
+        public void EveryCatalogViewIsGatedOrExplicitlyReportOnly()
+        {
+            var gated = new HashSet<string>(PerfBudget.RoomViews.Concat(PerfBudget.WingViews));
+            var reportOnly = new HashSet<string>(PerfBudget.ReportOnlyViews);
+            Assert.Empty(gated.Intersect(reportOnly));
+            foreach (var v in RenderViewCatalog.Views)
+                Assert.True(gated.Contains(v.Name) ^ reportOnly.Contains(v.Name), v.Name + " must be exactly one of gated or report-only");
+            var names = RenderViewCatalog.Views.Select(v => v.Name).ToList();
+            foreach (var n in gated.Concat(reportOnly)) Assert.Contains(n, names);
+        }
+
+        [Fact]
         public void CrewViewIsRegisteredOnTheCrewAvatarRoot()
         {
             var v = RenderViewCatalog.Find("crew");
@@ -126,7 +168,7 @@ namespace ReactorSim.Core.Tests
         public void ResolveReturnsMissingViewNames()
         {
             var missing = RenderViewCatalog.Resolve(root => root != "ReactorHall");
-            Assert.Equal(new[] { "hall-deck" }, missing.ToArray());
+            Assert.Equal(new[] { "hall-deck", "hall-deck-shutdown", "hall-deck-half-power", "hall-deck-scram" }, missing.ToArray());
         }
 
         [Fact]
