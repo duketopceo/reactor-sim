@@ -117,6 +117,8 @@ internal static class ReactorViewRender
         if (binder != null) binder.ApplyWaterGlow(power, PlantEquipmentBinder.GlowOff, flashAge);
         float flash = binder != null ? binder.FlashIntensity : 0f;
         if (motion != null) motion.Apply(snapshot, power, PlantEquipmentBinder.GlowOff, deltaTime, flash);
+        var plates = UnityEngine.Object.FindAnyObjectByType<ReactorStatusPlates>(FindObjectsInactive.Include);
+        if (plates != null) plates.Apply(snapshot);
     }
 }
 #endif

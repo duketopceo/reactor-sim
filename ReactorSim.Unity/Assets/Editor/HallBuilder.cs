@@ -286,6 +286,7 @@ public static class HallBuilder
             AddProp(bins, src, new Vector3(Mathf.Cos(a) * wallR, deckY + (float)sg.Height, Mathf.Sin(a) * wallR),
                     Mathf.Atan2(-Mathf.Cos(a), -Mathf.Sin(a)) * Mathf.Rad2Deg, HallDressing.SignScale, null, dark);
         }
+        BuildDeckStatusPlate(group.transform, deckY, wallR, bins, dark);
         foreach (var kv in bins)
         {
             var mesh = new Mesh { name = "HallDressing_" + kv.Key.name, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
@@ -298,6 +299,38 @@ public static class HallBuilder
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
         }
+    }
+
+    /// <summary>Name of the empty the deck status plate's text hangs on; ReactorStatusPlates is wired to it by the control-room builder.</summary>
+    public const string DeckPlateAnchorName = "StatusPlate_DeckAnchor";
+    private const float DeckPlateBackingPad = 0.2f, DeckPlateBackingHeight = 1.16f, DeckPlateBackingDepth = 0.08f, DeckPlateCentreAboveDeck = 1.70f;
+    private const float DeckPlateAngleDeg = 90f, DeckPlateTextLift = 0.004f;
+
+    // The deck status plate: a dark backing baked into the hall's dark dressing mesh (no extra draw call) and an anchor for the live text.
+    // It hangs on the far wall under REACTOR HALL, above the deck rail line, centred on the axis opposite the window, facing the pool axis.
+    // The wall is round and the backing flat, so the backing stands off at the chord (its ends touch the wall) and its middle floats a little.
+    private static void BuildDeckStatusPlate(Transform group, float deckY, float wallR, Dictionary<Material, List<CombineInstance>> bins, Material dark)
+    {
+        float backingWidth = ReactorStatusPlates.DeckTextWidthM + DeckPlateBackingPad;
+        float half = backingWidth * 0.5f;
+        float sag = wallR - Mathf.Sqrt(wallR * wallR - half * half);
+        float radius = wallR - sag - 0.02f - DeckPlateBackingDepth * 0.5f;      // backing centre; its back face sits on the chord
+        float a = DeckPlateAngleDeg * Mathf.Deg2Rad;
+        Vector3 outward = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+        Quaternion rot = Quaternion.LookRotation(outward, Vector3.up);
+        Vector3 centre = new Vector3(outward.x * radius, deckY + DeckPlateCentreAboveDeck, outward.z * radius);
+
+        var box = new MeshBuilder();
+        box.AddBox(new Vector3(-half, -DeckPlateBackingHeight * 0.5f, -DeckPlateBackingDepth * 0.5f),
+                   new Vector3(half, DeckPlateBackingHeight * 0.5f, DeckPlateBackingDepth * 0.5f));
+        List<CombineInstance> list;
+        if (!bins.TryGetValue(dark, out list)) bins[dark] = list = new List<CombineInstance>();
+        list.Add(new CombineInstance { mesh = box.ToMesh("DeckStatusPlateBacking"), transform = Matrix4x4.TRS(centre, rot, Vector3.one) });
+
+        var anchor = new GameObject(DeckPlateAnchorName);
+        anchor.transform.SetParent(group, false);
+        anchor.transform.localPosition = centre - outward * (DeckPlateBackingDepth * 0.5f + DeckPlateTextLift);
+        anchor.transform.localRotation = rot;     // +Z points into the wall, so the text reads from the pool side
     }
 
     // One prop instance, as geometry only: front toward the yaw, hall-group space; steel and paint go onto hall materials (beige -> hazard yellow).

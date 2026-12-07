@@ -60,6 +60,7 @@
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\LiftCallModel.cs" Link="Unity\LiftCallModel.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\WalkRoutePlan.cs" Link="Unity\WalkRoutePlan.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\TurbineHallModel.cs" Link="Unity\TurbineHallModel.cs" />
+    <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\ReactorStatusModel.cs" Link="Unity\ReactorStatusModel.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\PumpStationLayout.cs" Link="Unity\PumpStationLayout.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\PumpStationModel.cs" Link="Unity\PumpStationModel.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\HallExposure.cs" Link="Unity\HallExposure.cs" />

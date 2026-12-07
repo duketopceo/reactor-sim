@@ -492,9 +492,61 @@ public static class ControlRoomSceneBuilder
 
         // The hall is only seen through this opening, so the frustum gate tests the opening (padded a little).
         var gateBounds = new Bounds(new Vector3(wx, 0.5f * (ySill + yHead), zMid), new Vector3(WindowWidth + 0.6f, WindowHeight + 0.6f, 1.2f));
-        HallBuilder.Build(wx + VesselShiftX, y0, zOuter, -inward, gateBounds, MakeMaterial);
+        GameObject hallRoot = HallBuilder.Build(wx + VesselShiftX, y0, zOuter, -inward, gateBounds, MakeMaterial);
+        BuildStatusPlates(crRoot, win.transform, hallRoot, wb, windowSide, xl, xr, ft, y0, zInner, inward);
         Debug.Log($"[Phase2SceneBuilder] reactor window built: opening x {xl:0.00}..{xr:0.00} (door x {doorX:0.00}), sill {WindowSill:0.00} m, "
                   + $"{WindowWidth:0.00} x {WindowHeight:0.00} m, wall z {zInner:0.00}/{zOuter:0.00}; hall built.");
+    }
+
+    // View-legibility U6: the reactor status plates. The window plate is a dark backing on the wall between the window frame and the corner
+    // (room side, under the control-room root, never under ReactorHall, so the hall visibility gate cannot hide it) and an anchor for the
+    // live text. It reuses the room's own panel-slate material so static batching merges it with the sign plates (no extra draw call).
+    // One ReactorStatusPlates on the window object drives it and the deck plate (anchor built by HallBuilder).
+    private const float StatusPlateEdgeMargin = 0.04f, StatusPlateBackingPad = 0.08f, StatusPlateBackingDepth = 0.03f, StatusPlateCentreAboveFloor = 1.80f, StatusPlateTextLift = 0.004f;
+
+    private static void BuildStatusPlates(Transform crRoot, Transform win, GameObject hallRoot, Bounds wb, float windowSide,
+                                          float xl, float xr, float frameThickness, float floorY, float zInner, float inward)
+    {
+        // The wall box includes the adjoining wall's thickness, so the corner is the room's interior edge (Unity x = -room x).
+        RouteGraph.Room control = RouteGraph.FindRoom(RouteGraph.ControlRoomId);
+        float cornerHi = control != null ? Mathf.Min(wb.max.x, -control.Interior.MinX) : wb.max.x;
+        float cornerLo = control != null ? Mathf.Max(wb.min.x, -control.Interior.MaxX) : wb.min.x;
+        float segLo = windowSide > 0f ? xr + frameThickness + StatusPlateEdgeMargin : cornerLo + StatusPlateEdgeMargin;
+        float segHi = windowSide > 0f ? cornerHi - StatusPlateEdgeMargin : xl - frameThickness - StatusPlateEdgeMargin;
+        float segWidth = segHi - segLo;
+        float width = Mathf.Min(segWidth, ReactorStatusPlates.WindowTextWidthM + StatusPlateBackingPad);
+        if (width < 0.5f) { Debug.LogError($"[Phase2SceneBuilder] no room for the window status plate: {segWidth:0.00} m of wall beside the window."); return; }
+        float cx = 0.5f * (segLo + segHi);
+        float height = ReactorStatusPlates.WindowTextHeightM + StatusPlateBackingPad;
+        float cy = floorY + StatusPlateCentreAboveFloor;
+        float zBack = zInner, zFront = zInner + inward * StatusPlateBackingDepth;
+
+        Material slate = null;
+        foreach (var r in crRoot.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            foreach (var m in r.sharedMaterials) if (m != null && m.name == "M_PanelSlate") { slate = m; break; }
+            if (slate != null) break;
+        }
+        if (slate == null)
+        {
+            Debug.LogWarning("[Phase2SceneBuilder] M_PanelSlate not found in the room; the status plate gets its own material.");
+            slate = MakeMaterial("M_StatusPlate", new Color(0.12f, 0.14f, 0.17f), false, false);
+        }
+        var plate = new GameObject("StatusPlate_Window");
+        plate.transform.SetParent(win, true);
+        WindowBox(plate.transform, "StatusPlate_WindowBacking", cx - width * 0.5f, cx + width * 0.5f, cy - height * 0.5f, cy + height * 0.5f,
+                  0.5f * (zBack + zFront), StatusPlateBackingDepth, slate, false);
+        var anchor = new GameObject("StatusPlate_WindowAnchor");
+        anchor.transform.SetParent(plate.transform, true);
+        anchor.transform.position = new Vector3(cx, cy, zFront + inward * StatusPlateTextLift);
+        anchor.transform.rotation = Quaternion.LookRotation(new Vector3(0f, 0f, -inward), Vector3.up);   // +Z into the wall: the text reads from the room
+
+        Transform deckAnchor = hallRoot != null ? FindDeep(hallRoot.transform, HallBuilder.DeckPlateAnchorName) : null;
+        if (deckAnchor == null) Debug.LogError("[Phase2SceneBuilder] deck status plate anchor missing from the hall.");
+        var plates = win.gameObject.AddComponent<ReactorStatusPlates>();
+        plates.windowAnchor = anchor.transform;
+        plates.deckAnchor = deckAnchor;
+        Debug.Log($"[Phase2SceneBuilder] status plates: window plate {width:0.00} x {height:0.00} m on {segWidth:0.00} m of wall at x {cx:0.00}; deck plate wired.");
     }
 
     // ---- World rework U5: the east doorway (RouteGraph door.control_east) ----

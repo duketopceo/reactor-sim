@@ -32,8 +32,8 @@
       "frame_ms_p95": 3.849
     },
     "window-stand": {
-      "batches": 329,
-      "setpass_calls": 325,
+      "batches": 334,
+      "setpass_calls": 333,
       "triangles": 161372,
       "frame_ms_p50": 1.892,
       "frame_ms_p95": 2.207
