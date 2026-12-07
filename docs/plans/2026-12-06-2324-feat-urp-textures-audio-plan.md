@@ -25,11 +25,11 @@ execution: code
 
 ### Summary
 
-Move the project from the built-in renderer to URP with bloom and tonemapping, keeping every room's lighting separate and every check green. Give the main surfaces original physically based textures with normal and roughness detail. Route all game audio through a mixer with master, plant, alarm, ambience and voice levels, place plant sounds in 3D at their equipment, add original synthesized sounds for the turbine, pumps, rods, SCRAM and room ambience, and fix a clip leak. Add original future features to the roadmap.
+Move the project from the built-in renderer to URP with bloom and tonemapping, keeping every room's lighting separate and every check green. Give the main surfaces original physically based textures with normal and roughness detail. Route all game audio through a mixer with master, plant, alarms, ambience and voice levels and mutes, re-anchor the existing plant sounds in 3D at their equipment, upgrade the existing turbine and SCRAM sounds and add original synthesized pump, rod-drop, chime and ambience sounds, and fix a clip leak. Add original future features to the roadmap.
 
 ### Problem Frame
 
-The project uses Unity's built-in renderer with mostly flat colours and no post-processing, so glowing parts cannot bloom and surfaces look plastic. Audio is procedural and works, but every plant sound plays flat in stereo with no sense of place, volumes are per-source multipliers rather than a mixer, and each rod move leaks a new audio clip. The owner asked to bring the game into the future: textures, technology and audio.
+The project uses Unity's built-in renderer with mostly flat colours and no post-processing, so glowing parts cannot bloom and surfaces look plastic. Audio is procedural and works, but the control-room plant sounds (pump, steam, turbine, klaxon) play flat in stereo and the hall soundscape's spatial sources are only partly placed, volumes are per-source multipliers rather than a mixer, and each rod move leaks a new audio clip. The owner asked to bring the game into the future: textures, technology and audio.
 
 ### Key Decisions
 
@@ -56,9 +56,9 @@ The project uses Unity's built-in renderer with mostly flat colours and no post-
 
 **Audio**
 
-- R10. All game audio routes through a mixer with master, plant, alarms, ambience and voice groups; the pause-menu sliders and mute control those groups and persist.
-- R11. Plant sounds come from their equipment in 3D: pumps (including feed pumps A, B and C when running), turbine, core and pool, relief valves.
-- R12. New original sounds: turbine whine that follows speed, per-pump hum, rod-drop clunk on SCRAM, a SCRAM klaxon, an annunciator chime on new alarms, control-room HVAC and hall water ambience.
+- R10. All game audio routes through a mixer with master, plant, alarms, ambience and voice groups; the pause-menu sliders and a mute per group control those groups and persist.
+- R11. Plant sounds come from their equipment in 3D: pumps (including feed pumps A, B and C when running), turbine, core and pool, relief valves. Existing sources are moved and re-anchored, not duplicated.
+- R12. Upgraded or new original sounds: the existing turbine loop and SCRAM klaxon are improved; new per-pump hum, a rod-drop clunk on SCRAM, an annunciator chime on new alarms, control-room HVAC and hall water ambience.
 - R13. Rod moves no longer allocate a new audio clip each time.
 - R14. Every sound is original synthesized audio or CC0 with provenance recorded.
 - R15. Automated runs stay silent and do not fail when audio is unavailable.
@@ -94,23 +94,24 @@ The project uses Unity's built-in renderer with mostly flat colours and no post-
 
 ### Key Technical Decisions
 
-- KTD1. **Spike before migrating.** Add URP on a throwaway copy of the settings and prove three things: which shader the FBX material-description import assigns, whether light isolation is honored, and whether editor `Camera.Render()` cameras get post-processing in batchmode. The spike's findings decide KTD3 and KTD5 details; record them in the PR.
-- KTD2. **One URP pipeline asset per quality tier, Forward rendering.** Very Low and Low: no additional lights per object beyond the main few, no post-processing. Medium and up: additional lights per object as today's pixel budget allows, HDR on, post-processing on. Shadows stay off, as today (every builder light has shadows off).
-- KTD3. **Light isolation moves to rendering layers.** URP does not rely on `Light.cullingMask` for lighting, so room, hall and wing lights get distinct `renderingLayerMask` values and their renderers matching masks, with light layers enabled in the pipeline asset. The existing culling masks stay for anything else that reads them. If the spike shows culling masks already isolate lighting, keep them and record it.
+- KTD1. **Spike first, in place.** U1 adds URP to the real project and its configuration becomes the PR A baseline. Before converting materials, prove four things: which shader the FBX material-description import assigns, whether light isolation is honored through rendering layers in Forward, whether editor `Camera.Render()` cameras get post-processing and HDR in batchmode, and whether bloom and tonemapping are acceptable in the current Gamma colour space. The findings decide KTD3, KTD5 and KTD18 details; record them in the PR.
+- KTD2. **One URP pipeline asset per quality tier, Forward rendering, two renderer data assets.** Very Low and Low use a renderer data asset with post-processing disabled and few additional lights per object. Medium, High, Very High and Ultra use a renderer data asset with post-processing enabled, HDR on and additional lights per object as today's pixel budget allows. Shadows stay off, as today (every builder light has shadows off).
+- KTD3. **Light isolation moves to rendering layers.** URP does not rely on `Light.cullingMask` for lighting, so room, hall and wing lights get distinct `renderingLayerMask` values, with light layers enabled in the pipeline asset. One helper derives a renderer's mask from its GameObject layer and is called everywhere renderers are created: the builders, `HallAssetPlacer`, crew avatar spawning, particles and editor render setups (`ReactorAssetRender` light isolation). Checks assert every renderer under the room, hall and wing roots carries its mask, including runtime-spawned ones in play-mode checks. The existing culling masks stay for anything else that reads them. If the spike shows culling masks already isolate lighting, keep them and record it.
 - KTD4. **Materials are built URP-first.** `ControlRoomSceneBuilder.MakeMaterial` tries URP Lit first and keeps Standard as a fallback for non-URP contexts. Transparent materials use URP surface type and blend settings with the shadow pass disabled, and keep render queue 3000/3001 so the "queue 2450 or above is see-through" rule still holds. Smoothness, base map and base colour use URP property names; `BlenderAssetPostprocessor` and `VerifyTrimSheets` follow.
 - KTD5. **One tint helper writes both colour names.** A shared helper sets `_BaseColor` and `_Color` (and reads whichever exists), following `PlantWallMapView`. `ControlRoom3DBinder`, `CrewAvatar` and `PlantFeedbackPlayCapture` use it. Particles keep their legacy additive shader if it renders correctly in the spike; otherwise they move to URP particle unlit with `_BaseColor`.
-- KTD6. **Post-processing is one global Volume plus per-camera enablement.** Bloom with a threshold above 1 (only HDR emission blooms), ACES or neutral tonemapping, mild colour adjustments. Every camera, including cameras the editor tools create, gets post-processing enabled so captures match play. Recalibrate `HallExposure` constants and `check-captures.sh` thresholds from new renders with the same intent (nothing blown out or black, text contrast, glow rise).
+- KTD6. **Post-processing is one global Volume plus per-camera enablement.** Bloom with a threshold above 1 (only HDR emission blooms), ACES or neutral tonemapping, mild colour adjustments. One camera helper creates or configures every camera (builders, menu scene, the `PlantBridge` fallback camera, editor render tools) and enables post-processing when the active renderer supports it, so Very Low and Low skip it and captures match play on each tier. Recalibrate `HallExposure` constants and `check-captures.sh` thresholds from new renders with the same intent (nothing blown out or black, text contrast, glow rise).
 - KTD7. **Textures come from the Blender bake script.** Extend `Blender/scripts/bake_trim_sheets.py` to write normal and occlusion maps alongside base colour and metallic-smoothness, from original procedural patterns. Add the new suffixes to the postprocessor and `VerifyTrimSheets`.
-- KTD8. **Texture budget.** 1024 maximum for surface sets, 512 for small props, standard compression, mipmaps on; total new texture memory under 64 MB on Ultra. Record measured totals.
-- KTD9. **A mixer asset fronts the existing audio.** Create an AudioMixer with Master, Plant, Alarms, Ambience and Voice groups and exposed volume parameters. `AudioCategories` stays the pure source of truth; the persisted 0-1 values map to decibels through a pure, tested function. Code tolerates a missing mixer.
+- KTD8. **Texture budget.** 1024 maximum for surface sets, 512 for small props, standard compression, mipmaps on; total new texture memory under 64 MB at the highest quality tier (Ultra, the current default). Record measured totals.
+- KTD9. **A mixer asset fronts the existing audio.** An editor script creates the AudioMixer with Master, Plant, Alarms, Ambience and Voice groups and exposed volume parameters (through the editor audio API by reflection, or a checked-in asset validated by a gate that loads it and reads each exposed parameter). Runtime code loads it from a fixed Resources path and routes each source to its group. The existing `AudioListener.volume` writes and per-source category multipliers are removed so levels are not applied twice. `AudioCategories` stays the pure source of truth; persisted 0-1 values and per-group mutes map to decibels through a pure, tested function. A missing mixer or a false `SetFloat` result is non-fatal.
 - KTD10. **New sounds are synthesized in code.** Extend `ProceduralPlantAudio` and `ReactorSoundscape` with procedurally generated clips, created once and cached. CC0 files are used only if synthesis cannot reach the sound, with provenance in `THIRD_PARTY_NOTICES.md`.
-- KTD11. **Spatial sources sit at equipment.** Plant loops become 3D sources placed from existing layout data (turbine hall model, feed pump station, reactor hall). Pure models decide each sound's level from plant state, with tests.
+- KTD11. **Spatial sources sit at equipment.** Plant loops become 3D sources placed from existing layout data: the turbine hall model, the feed pump station, the reactor hall dimensions for core and pool, and the relief valve anchors. Logarithmic rolloff with a minimum distance of about 2 m and a maximum of about 40 m, so approaching equipment is clearly louder. Pure models decide each sound's level from plant state, with tests.
 - KTD12. **Roadmap entries are original.** Each idea is written as a generic genre feature in our own words, placed in the phase that owns its area.
-- KTD13. **Three stacked PRs.** PR A: URP migration and post-processing (U1-U6). PR B: PBR textures (U7-U8). PR C: audio and roadmap (U9-U12). Each PR passes the full CI on its own.
+- KTD13. **Three stacked PRs.** PR A: URP migration and post-processing (U1-U6). PR B: Linear colour space and PBR textures (U13, U7, U8). PR C: audio and roadmap (U9-U12). Each PR passes the full CI on its own.
 - KTD14. **The Mac is the Unity host.** (session-settled: user-directed — chosen over the Windows build box: it is not always on.)
 - KTD15. **Merge when green; ask before bypassing the approval rule.** (session-settled: user-directed — the owner authorized merge when green and approved an admin merge for one earlier PR only.)
-- KTD16. **Perf tolerance policy.** Re-baseline once on URP with the built-in numbers kept as history. Gate triangles exactly as today, batches and SetPass at the new baseline plus 5 percent, and add a frame-time p95 ceiling at the new baseline plus 25 percent.
+- KTD16. **Perf tolerance policy.** Re-baseline on URP with the built-in numbers kept as history. Measure run-to-run spread of batches and SetPass over three runs first, then gate them at the new baseline plus a tolerance of at least that spread (target 5 percent). Gate triangles as today. Frame time stays informational, as on any dev Mac. Re-measure after PR B's texture and colour-space changes.
 - KTD17. **No personal data in repo files.** (session-settled: user-approved.)
+- KTD18. **Colour space: Gamma in PR A, Linear in PR B.** PR A keeps the current Gamma colour space so the pipeline swap stays contained. PR B switches to Linear as its first step (U13) and recalibrates exposure constants, wall map and CRT colours and capture thresholds before binding PBR textures, because PBR textures and HDR bloom are authored for Linear.
 
 ### High-Level Technical Design
 
@@ -122,8 +123,10 @@ flowchart TB
   T --> L[Rendering layers for room, hall, wing lights + gate rewrites]
   L --> V[Volume: bloom, tonemapping; all cameras post-processed]
   V --> B[Re-baseline perf and captures]
-  B --> X[PBR texture bake + postprocessor]
-  X --> A[Mixer + spatial sources + new synthesized sounds]
+  B --> Q[U13 Linear colour space + recalibration]
+  Q --> X[PBR texture bake]
+  X --> Y[U8 texture binding + perf re-measure]
+  Y --> A[Mixer + spatial sources + upgraded sounds]
 ```
 
 ### Assumptions
@@ -187,11 +190,12 @@ flowchart TB
 - **Goal:** room, hall and wing lighting stay separate, and the light gates express that for URP.
 - **Requirements:** R2, R6
 - **Dependencies:** U2
-- **Files:** `HallBuilder.cs`, `WingBuilder.cs`, `ControlRoomSceneBuilder.cs`, `HallCheck.cs`, `WingCheck.cs`, URP assets, `ReactorSim.Core.Tests/HallExposureTests.cs` or `RoomLightingTests.cs` only where constants move with the same intent
-- **Approach:** apply KTD3; rewrite the pixel and vertex light budget checks as URP per-object light limits and a total light count; keep the isolation assertions.
+- **Files:** `HallBuilder.cs`, `WingBuilder.cs`, `ControlRoomSceneBuilder.cs`, `HallAssetPlacer.cs`, `ReactorAssetRender.cs`, the crew avatar spawner, particle setup sites, `HallCheck.cs`, `WingCheck.cs`, URP assets, `ReactorSim.Core.Tests/HallExposureTests.cs` or `RoomLightingTests.cs` only where constants move with the same intent
+- **Approach:** apply KTD3; add the layer-to-rendering-mask helper and call it in every renderer creation site; rewrite the pixel and vertex light budget checks as URP per-object light limits and a total light count; keep the isolation assertions.
 - **Test scenarios:**
   - A room light does not light a hall surface, and a hall light does not light a room surface (render or isolation check).
   - Light budgets per tier hold.
+  - Every renderer under the room, hall and wing roots carries its rendering mask, including spawned crew and particles.
 - **Verification:** HallCheck and WingCheck pass; window and hall renders match the pre-migration lit regions.
 
 ### U5. Post-processing
@@ -199,7 +203,7 @@ flowchart TB
 - **Goal:** bloom and tonemapping on every camera, readable output.
 - **Requirements:** R5
 - **Dependencies:** U4
-- **Files:** a global Volume and profile under `ReactorSim.Unity/Assets/Settings/`, camera setup in the builders and editor render tools (`RoomRender.cs`, `RenderPerf.cs`, `ReactorAssetRender.cs`, `ReactorAssetPlayCheck.cs`, `PlantFeedbackPlayCapture.cs`, `PlantWallFeedbackRender.cs`), `ReactorSim.Unity/Assets/Scripts/View3D/HallExposure.cs` constants, `scripts/check-captures.sh` thresholds
+- **Files:** a global Volume and profile under `ReactorSim.Unity/Assets/Settings/`, a shared camera helper, camera setup in the builders (including the menu scene camera), `ReactorSim.Unity/Assets/Scripts/PlantBridge.cs` (fallback camera) and editor render tools (`RoomRender.cs`, `RenderPerf.cs`, `ReactorAssetRender.cs`, `ReactorAssetPlayCheck.cs`, `PlantFeedbackPlayCapture.cs`, `PlantWallFeedbackRender.cs`), `ReactorSim.Unity/Assets/Scripts/View3D/HallExposure.cs` constants, `scripts/check-captures.sh` thresholds
 - **Approach:** apply KTD6.
 - **Test scenarios:**
   - Exposure tests pass with recalibrated constants and the same assertions.
@@ -212,19 +216,19 @@ flowchart TB
 - **Requirements:** R7
 - **Dependencies:** U5
 - **Files:** `design/perf-baseline.json`, `ReactorSim.Unity/Assets/Scripts/View3D/PerfBudget.cs`, `ReactorSim.Core.Tests/PerfBudgetTests.cs`
-- **Approach:** apply KTD16; keep built-in numbers as history in the file.
+- **Approach:** apply KTD16; measure spread over three runs before fixing the tolerance; keep built-in numbers as history in the file.
 - **Test scenarios:**
   - The tolerance policy passes within 5 percent and fails above it.
-  - The frame-time ceiling fails a report over the limit.
+  - Frame time is recorded but never fails the gate.
 - **Verification:** perf budgets pass against the new baseline, with before and after tables in the PR.
 
 ### U7. PBR texture bake
 
 - **Goal:** original texture sets for the main surfaces.
 - **Requirements:** R8, R9
-- **Dependencies:** U2
+- **Dependencies:** U13
 - **Files:** `Blender/scripts/bake_trim_sheets.py`, regenerated textures under `Blender/exports/Textures/` and `ReactorSim.Unity/Assets/Blender/Textures/`, `scripts/sync-blender-to-unity.sh` if needed
-- **Approach:** apply KTD7 and KTD8.
+- **Approach:** apply KTD7 and KTD8. Runs after U13.
 - **Test scenarios:**
   - Each surface set has base colour, metallic-smoothness, normal and occlusion maps at the budgeted size.
   - The Blender asset check passes.
@@ -240,7 +244,19 @@ flowchart TB
 - **Test scenarios:**
   - VerifyTrimSheets finds every map on every master material.
   - Texture memory stays under the budget.
-- **Verification:** renders show surface detail; all gates pass.
+- **Verification:** renders show surface detail; all gates pass; perf re-measured per KTD16.
+
+### U13. Linear colour space
+
+- **Goal:** the project renders in Linear colour space with exposure and captures recalibrated.
+- **Requirements:** R5, R6, R8
+- **Dependencies:** U6
+- **Files:** `ReactorSim.Unity/ProjectSettings/ProjectSettings.asset`, `ReactorSim.Unity/Assets/Scripts/View3D/HallExposure.cs`, wall map and CRT colour constants as needed, `scripts/check-captures.sh`, `ReactorSim.Core.Tests/HallExposureTests.cs` and related tests only with the same intent, regenerated scenes
+- **Approach:** apply KTD18; first PR B commit.
+- **Test scenarios:**
+  - Exposure tests pass with recalibrated constants and unchanged assertions.
+  - Capture checks pass, including CRT text contrast.
+- **Verification:** renders read the same lit regions with correct contrast; full CI passes.
 
 ### U9. Audio mixer
 
@@ -248,11 +264,14 @@ flowchart TB
 - **Requirements:** R10, R15
 - **Dependencies:** none
 - **Files:** a new mixer asset under `ReactorSim.Unity/Assets/Audio/`, `ProceduralPlantAudio.cs`, `ReactorSoundscape.cs`, `VoiceAnnouncer.cs`, `ReactorSim.Unity/Assets/Scripts/UI/UserSettings.cs`, `PauseMenu.cs`, `ReactorSim.Unity/Assets/Scripts/Audio/AudioCategories.cs`, `ReactorSim.Core.Tests/AudioCategoryTests.cs`
-- **Approach:** apply KTD9; add an Ambience category with a slider.
+- **Approach:** apply KTD9; add an Ambience category with a slider and a mute per group; remove the old master and category multipliers; automated runs call `AudioListener.pause` and never require an audio device.
 - **Test scenarios:**
   - The 0-1 to decibel mapping is monotonic, gives silence at 0 and 0 dB at 1.
   - Missing keys default safely.
-  - A missing mixer does not throw.
+  - A missing mixer or a false `SetFloat` does not throw.
+  - Muting a group silences only that group, and the mute persists across restart.
+  - Master and category levels are applied once, through the mixer only.
+  - A batchmode check run with audio unavailable passes and plays nothing.
 - **Verification:** sliders change group levels; settings persist.
 
 ### U10. Spatial plant audio and the leak fix
@@ -260,20 +279,21 @@ flowchart TB
 - **Goal:** plant sounds come from their equipment; rod moves stop leaking.
 - **Requirements:** R11, R13
 - **Dependencies:** U9
-- **Files:** `ProceduralPlantAudio.cs`, `ReactorSoundscape.cs`, a pure placement or level model with tests
-- **Approach:** apply KTD11; cache the rod clunk clip.
+- **Files:** `ProceduralPlantAudio.cs`, `ReactorSoundscape.cs`, layout sources (`TurbineHallModel.cs`, `PumpStationLayout.cs`, `HallDimensions.cs`, the relief valve anchors), a pure placement or level model with tests
+- **Approach:** apply KTD11; move the existing turbine, pump and steam sources and the soundscape sources to their anchors instead of adding duplicates; cache the per-move rod clunk clip.
 - **Test scenarios:**
   - Level models give silence for stopped equipment and rise with speed or flow.
-  - The rod clunk clip is created once.
-- **Verification:** an audio check confirms sources are 3D at their anchors and routed to the mixer.
+  - The per-move rod clunk clip is created once.
+  - A spatial source's audible level rises as the listener moves toward its anchor (AE4).
+- **Verification:** an audio check confirms sources are 3D at their anchors, routed to the mixer, and louder near their anchor than at the control room.
 
 ### U11. New synthesized sounds
 
 - **Goal:** turbine whine, per-pump hum, rod drop, SCRAM klaxon, alarm chime, HVAC and hall water ambience.
 - **Requirements:** R12, R14
 - **Dependencies:** U10
-- **Files:** `ProceduralPlantAudio.cs`, `ReactorSoundscape.cs`, `ReactorSim.Unity/Assets/Scripts/View3D/AlarmFeedback.cs`, `THIRD_PARTY_NOTICES.md` if any CC0 file is used, `tools/voice/README.md` (stale note)
-- **Approach:** apply KTD10; tie the chime to the alarm tracker's new-alarm event.
+- **Files:** `ProceduralPlantAudio.cs`, `ReactorSoundscape.cs`, `ReactorSim.Unity/Assets/Scripts/View3D/AlarmFeedback.cs`, `ReactorSim.Unity/Assets/Scripts/View3D/AlarmTracker.cs` (the new-alarm signal; Unity-side, so no Core sync), `THIRD_PARTY_NOTICES.md` if any CC0 file is used, `tools/voice/README.md`
+- **Approach:** apply KTD10; upgrade the existing turbine loop and SCRAM klaxon clips rather than adding second sources; tie the chime to the alarm tracker's transition to a new unacknowledged alarm (add the signal if it does not exist); correct the voice README's statement that the lines are not wired in.
 - **Test scenarios:**
   - Pure trigger rules: chime on a new unacknowledged alarm only, klaxon on SCRAM rising edge only, rod drop once per SCRAM.
 - **Verification:** an audio check lists every expected source and clip; a rendered WAV demo at power and at SCRAM is produced for the owner.
