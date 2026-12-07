@@ -1,49 +1,190 @@
 {
   "schema": 1,
-  "note": "Baseline before the world rework art pass. Editor play mode, 1600x900, one camera per view, median over 300 frames after 60 warm-up frames. Batches, setpass_calls and triangles gate; frame_ms_* are informational. setpass_calls can differ by 1 between runs. Regenerate with PERF=1 UNITY_EXE=... bash scripts/ci.sh (RenderPerf.Run) and copy the out/perf values.",
+  "note": "URP baseline (Forward, Medium and up renderer with post-processing: bloom and tonemapping on every camera). Editor play mode, 1600x900, one camera per view, median over 300 frames after 60 warm-up frames; each number is the median of three PERF=1 runs. Batches and setpass_calls gate at baseline * (1 + tolerance) with an absolute floor; triangles gate only on wing views; frame_ms_* are informational and never fail. URP counts SRP Batcher batches, so the numbers are not comparable with the built-in history below. Regenerate with PERF=1 UNITY_EXE=... bash scripts/ci.sh (RenderPerf.Run), three runs, and copy the medians from out/perf.",
   "unity": "6000.6.11f1",
-  "views": {
+  "tolerance": {
+    "relative": 0.05,
+    "absolute_floor": 5,
+    "note": "Limit = max(floor(baseline * 1.05), baseline + 5). The floor covers the counters that move by a few calls between runs on small views (measured below); every other gated view measured zero spread over three runs."
+  },
+  "measured_spread": {
     "seat": {
-      "batches": 1169,
-      "setpass_calls": 1133,
-      "triangles": 248626,
-      "frame_ms_p50": 4.593,
-      "frame_ms_p95": 5.361
+      "batches": {
+        "min": 42,
+        "max": 43
+      },
+      "setpass_calls": {
+        "min": 38,
+        "max": 42
+      },
+      "triangles": {
+        "min": 51336,
+        "max": 51336
+      }
     },
     "stand": {
-      "batches": 4406,
-      "setpass_calls": 4351,
-      "triangles": 1331830,
-      "frame_ms_p50": 14.334,
-      "frame_ms_p95": 15.306
+      "batches": {
+        "min": 181,
+        "max": 181
+      },
+      "setpass_calls": {
+        "min": 42,
+        "max": 42
+      },
+      "triangles": {
+        "min": 270838,
+        "max": 270838
+      }
     },
     "top": {
-      "batches": 5362,
-      "setpass_calls": 5266,
-      "triangles": 1596584,
-      "frame_ms_p50": 16.839,
-      "frame_ms_p95": 17.757
+      "batches": {
+        "min": 7,
+        "max": 9
+      },
+      "setpass_calls": {
+        "min": 51,
+        "max": 55
+      },
+      "triangles": {
+        "min": 324308,
+        "max": 324308
+      }
     },
     "window-seat": {
-      "batches": 755,
-      "setpass_calls": 734,
-      "triangles": 231265,
-      "frame_ms_p50": 3.402,
-      "frame_ms_p95": 3.849
+      "batches": {
+        "min": 134,
+        "max": 134
+      },
+      "setpass_calls": {
+        "min": 49,
+        "max": 49
+      },
+      "triangles": {
+        "min": 55911,
+        "max": 55911
+      }
     },
     "window-stand": {
-      "batches": 334,
-      "setpass_calls": 333,
-      "triangles": 161372,
-      "frame_ms_p50": 1.892,
-      "frame_ms_p95": 2.207
+      "batches": {
+        "min": 71,
+        "max": 71
+      },
+      "setpass_calls": {
+        "min": 35,
+        "max": 35
+      },
+      "triangles": {
+        "min": 41673,
+        "max": 41673
+      }
     },
     "hall-deck": {
-      "batches": 99,
-      "setpass_calls": 102,
-      "triangles": 43481,
-      "frame_ms_p50": 1.113,
-      "frame_ms_p95": 1.517
+      "batches": {
+        "min": 41,
+        "max": 41
+      },
+      "setpass_calls": {
+        "min": 31,
+        "max": 31
+      },
+      "triangles": {
+        "min": 16394,
+        "max": 16394
+      }
+    }
+  },
+  "views": {
+    "seat": {
+      "batches": 43,
+      "setpass_calls": 38,
+      "triangles": 51336,
+      "frame_ms_p50": 1.823,
+      "frame_ms_p95": 2.296
+    },
+    "stand": {
+      "batches": 181,
+      "setpass_calls": 42,
+      "triangles": 270838,
+      "frame_ms_p50": 2.979,
+      "frame_ms_p95": 3.584
+    },
+    "top": {
+      "batches": 7,
+      "setpass_calls": 51,
+      "triangles": 324308,
+      "frame_ms_p50": 3.208,
+      "frame_ms_p95": 3.798
+    },
+    "window-seat": {
+      "batches": 134,
+      "setpass_calls": 49,
+      "triangles": 55911,
+      "frame_ms_p50": 2.018,
+      "frame_ms_p95": 2.499
+    },
+    "window-stand": {
+      "batches": 71,
+      "setpass_calls": 35,
+      "triangles": 41673,
+      "frame_ms_p50": 1.785,
+      "frame_ms_p95": 2.135
+    },
+    "hall-deck": {
+      "batches": 41,
+      "setpass_calls": 31,
+      "triangles": 16394,
+      "frame_ms_p50": 1.608,
+      "frame_ms_p95": 1.984
+    }
+  },
+  "history": {
+    "built-in": {
+      "note": "Baseline before the world rework art pass. Editor play mode, 1600x900, one camera per view, median over 300 frames after 60 warm-up frames. Batches, setpass_calls and triangles gate; frame_ms_* are informational. setpass_calls can differ by 1 between runs. Regenerate with PERF=1 UNITY_EXE=... bash scripts/ci.sh (RenderPerf.Run) and copy the out/perf values.",
+      "unity": "6000.6.11f1",
+      "views": {
+        "seat": {
+          "batches": 1169,
+          "setpass_calls": 1133,
+          "triangles": 248626,
+          "frame_ms_p50": 4.593,
+          "frame_ms_p95": 5.361
+        },
+        "stand": {
+          "batches": 4406,
+          "setpass_calls": 4351,
+          "triangles": 1331830,
+          "frame_ms_p50": 14.334,
+          "frame_ms_p95": 15.306
+        },
+        "top": {
+          "batches": 5362,
+          "setpass_calls": 5266,
+          "triangles": 1596584,
+          "frame_ms_p50": 16.839,
+          "frame_ms_p95": 17.757
+        },
+        "window-seat": {
+          "batches": 755,
+          "setpass_calls": 734,
+          "triangles": 231265,
+          "frame_ms_p50": 3.402,
+          "frame_ms_p95": 3.849
+        },
+        "window-stand": {
+          "batches": 334,
+          "setpass_calls": 333,
+          "triangles": 161372,
+          "frame_ms_p50": 1.892,
+          "frame_ms_p95": 2.207
+        },
+        "hall-deck": {
+          "batches": 99,
+          "setpass_calls": 102,
+          "triangles": 43481,
+          "frame_ms_p50": 1.113,
+          "frame_ms_p95": 1.517
+        }
+      }
     }
   }
 }
