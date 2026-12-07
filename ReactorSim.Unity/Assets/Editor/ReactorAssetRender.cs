@@ -3,6 +3,7 @@ using System.IO;
 using ReactorSim;
 using UnityEditor;
 using UnityEngine;
+using ReactorSim.View3D;
 
 // Diagnostic close-up plus real gallery views: an attractive isolated asset is not proof of scene visibility.
 public static class ReactorAssetRender
@@ -136,6 +137,7 @@ public static class ReactorAssetRender
         {
             cameraObject.transform.position = hall.transform.TransformPoint(position);
             cameraObject.transform.LookAt(hall.transform.TransformPoint(target));
+            CameraSetup.Configure(camera);
             camera.fieldOfView = fov;
             camera.nearClipPlane = 0.03f;
             camera.farClipPlane = 150;

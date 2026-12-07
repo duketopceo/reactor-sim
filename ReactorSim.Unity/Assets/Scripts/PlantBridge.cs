@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using ReactorSim;
+using ReactorSim.View3D;
 
 /// <summary>
 /// Owns the ReactorSim simulation inside a Unity scene, starts the in-process HTTP API (U3),
@@ -188,6 +189,7 @@ public class PlantBridge : MonoBehaviour
             var cam = camGo.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = ThemeColors.CameraBackground;
+            CameraSetup.Configure(cam, false);   // a bare scene has no global Volume, so no post pass
         }
     }
 

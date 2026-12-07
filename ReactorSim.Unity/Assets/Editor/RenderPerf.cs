@@ -8,6 +8,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using ReactorSim;
+using ReactorSim.View3D;
 
 // Render-cost probe (world rework KTD10). Enters play mode with graphics like RoomRender, and for every RenderViewCatalog view
 // warms 60 frames then samples 300 while one camera renders that view. Writes <repo>/out/perf/perf-<view>.json (PerfReport):
@@ -206,6 +207,7 @@ public static class RenderPerf
         cam.orthographic = nv.view.ortho;
         if (nv.view.ortho) cam.orthographicSize = nv.view.orthoSize; else cam.fieldOfView = nv.view.fov;
         cam.aspect = (float)Width / Height;
+        CameraSetup.Configure(cam);
         // The top view hides the ceiling renderers; the baked occlusion still treats the ceiling as an occluder, so it would cull the room.
         cam.useOcclusionCulling = !nv.hideCeiling;
         rt = new RenderTexture(Width, Height, 24, RenderTextureFormat.ARGB32);

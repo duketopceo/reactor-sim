@@ -7,6 +7,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using ReactorSim;
+using ReactorSim.View3D;
 
 // Renders the control room from named viewpoints IN PLAY MODE (so PlantBridge, CRT pages and the operator have
 // initialised) and writes <repo>/out/render/unity-<name>.png (1600x900, or ROOM_RENDER_SIZE=WxH / -roomRenderSize WxH). KTD7: this is the render the gates trust.
@@ -475,6 +476,7 @@ public static class RoomRender
             cam.orthographic = v.ortho;
             if (v.ortho) cam.orthographicSize = v.orthoSize; else cam.fieldOfView = v.fov;
             cam.aspect = (float)Width / Height;
+            CameraSetup.Configure(cam);
             cam.useOcclusionCulling = occlusion;   // the top view hides the ceiling renderers, which the baked occlusion would still honour
             cam.targetTexture = rt;
             cam.Render();

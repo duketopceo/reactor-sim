@@ -4,6 +4,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using ReactorSim;
+using ReactorSim.View3D;
 
 // Captures a generated preview scene in play mode without saving over the working scene.
 [InitializeOnLoad]
@@ -333,6 +334,7 @@ public static class PlantFeedbackPlayCapture
         var rt = new RenderTexture(1600, 900, 24);
         var previous = RenderTexture.active;
         var old = cam.targetTexture;
+        CameraSetup.Configure(cam);
         cam.targetTexture = rt;
         cam.Render();
         RenderTexture.active = rt;

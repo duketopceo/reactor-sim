@@ -2,6 +2,7 @@ using System;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using ReactorSim.View3D;
 
 // U11: generates Assets/Scenes/Menu.unity (a camera + MainMenu; the screen itself is built in code at Start)
 // and puts it first in the build settings, Bootstrap second. Batchmode:
@@ -25,6 +26,7 @@ public static class MenuSceneBuilder
         cam.clearFlags = CameraClearFlags.SolidColor;
         cam.backgroundColor = new Color(0.04f, 0.06f, 0.08f, 1f);
         camGo.AddComponent<AudioListener>();
+        CameraSetup.Configure(cam, false);   // the menu is a flat colour under a UI canvas: no Volume, no post pass
 
         var menuGo = new GameObject("MainMenu");
         menuGo.AddComponent<MainMenu>();

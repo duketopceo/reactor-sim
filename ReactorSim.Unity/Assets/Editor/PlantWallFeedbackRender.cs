@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
+using ReactorSim.View3D;
 
 // Capture the rebuilt wall from the authored seated camera without saving the user's scene.
 public static class PlantWallFeedbackRender
@@ -25,6 +26,7 @@ public static class PlantWallFeedbackRender
             var cam = go.AddComponent<Camera>();
             go.transform.position = seat.position;
             go.transform.LookAt(bounds.center);
+            CameraSetup.Configure(cam);
             cam.fieldOfView = 60f;
             cam.nearClipPlane = 0.05f;
             cam.farClipPlane = 100f;

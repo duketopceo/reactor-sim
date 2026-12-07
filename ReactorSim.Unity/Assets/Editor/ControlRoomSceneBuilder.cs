@@ -279,6 +279,11 @@ public static class ControlRoomSceneBuilder
         }
         // Camera.main (OperatorController, CRT raycasts, InstrumentCheck) needs the tag.
         cam.gameObject.tag = "MainCamera";
+        // Post-processing follows the active quality tier at runtime (CameraPostProcessing) and the Volume carries bloom and tonemapping (U5).
+        CameraSetup.Configure(cam);
+        if (cam.GetComponent<CameraPostProcessing>() == null)
+            cam.gameObject.AddComponent<CameraPostProcessing>();
+        UrpSetup.AddGlobalVolume();
         // ProceduralPlantAudio loops need a listener or Unity spams "no audio listeners".
         if (cam.GetComponent<AudioListener>() == null)
             cam.gameObject.AddComponent<AudioListener>();

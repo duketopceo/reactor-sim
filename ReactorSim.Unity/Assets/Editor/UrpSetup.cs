@@ -18,6 +18,15 @@ public static class UrpSetup
     public const string Folder = "Assets/Settings";
     public const string RendererNoPost = Folder + "/URP_Renderer_NoPost.asset";
     public const string RendererPost = Folder + "/URP_Renderer_Post.asset";
+    public const string GlobalProfilePath = Folder + "/URP_GlobalVolume.asset";
+    public const string GlobalVolumeName = "PostProcessVolume";
+
+    // Post-processing look (KTD6). Bloom threshold sits above 1 so only HDR emission blooms (lit surfaces top out near 1); the
+    // tonemapper is Neutral because ACES darkened a lit mid-grey by about 10 percent and desaturated plates and CRT text.
+    public const float BloomThreshold = 1.0f;
+    public const float BloomIntensity = 0.9f;
+    public const float BloomScatter = 0.65f;
+    public const float BloomClamp = 20f;
 
     private struct Tier
     {
@@ -68,6 +77,7 @@ public static class UrpSetup
         for (int i = 0; i < Tiers.Length; i++)
             assets[i] = LoadOrCreatePipeline(AssetPath(i), Tiers[i], Tiers[i].Post ? post : noPost);
 
+        EnsureGlobalProfile();
         AssetDatabase.SaveAssets();
 
         GraphicsSettings.defaultRenderPipeline = assets[assets.Length - 1];
@@ -76,6 +86,53 @@ public static class UrpSetup
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
+    }
+
+    /// <summary>Loads or creates the global post-processing profile and writes the bloom, tonemapping and colour settings into it. Idempotent.</summary>
+    public static VolumeProfile EnsureGlobalProfile()
+    {
+        if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets", "Settings");
+        var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(GlobalProfilePath);
+        if (profile == null)
+        {
+            profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, GlobalProfilePath);
+        }
+        profile.components.RemoveAll(c => c == null);
+        if (!profile.TryGet(out Bloom bloom)) bloom = profile.Add<Bloom>(true);
+        bloom.active = true;
+        bloom.threshold.Override(BloomThreshold);
+        bloom.intensity.Override(BloomIntensity);
+        bloom.scatter.Override(BloomScatter);
+        bloom.clamp.Override(BloomClamp);
+        bloom.highQualityFiltering.Override(false);
+        if (!profile.TryGet(out Tonemapping tonemapping)) tonemapping = profile.Add<Tonemapping>(true);
+        tonemapping.active = true;
+        tonemapping.mode.Override(TonemappingMode.Neutral);
+        foreach (VolumeComponent component in profile.components)
+        {
+            if (AssetDatabase.Contains(component)) { EditorUtility.SetDirty(component); continue; }
+            component.name = component.GetType().Name;
+            AssetDatabase.AddObjectToAsset(component, profile);
+        }
+        EditorUtility.SetDirty(profile);
+        AssetDatabase.SaveAssets();
+        return profile;
+    }
+
+    /// <summary>Adds the one global Volume that carries the profile to the open scene and returns it. Replaces an earlier one of the same name.</summary>
+    public static Volume AddGlobalVolume()
+    {
+        VolumeProfile profile = EnsureGlobalProfile();
+        var old = GameObject.Find(GlobalVolumeName);
+        if (old != null) UnityEngine.Object.DestroyImmediate(old);
+        var go = new GameObject(GlobalVolumeName);
+        var volume = go.AddComponent<Volume>();
+        volume.isGlobal = true;
+        volume.priority = 0f;
+        volume.weight = 1f;
+        volume.sharedProfile = profile;
+        return volume;
     }
 
     private static UniversalRendererData LoadOrCreateRenderer(string path, bool postProcessing)

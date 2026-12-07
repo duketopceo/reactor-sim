@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
+using ReactorSim.View3D;
 
 [InitializeOnLoad]
 public static class ReactorAssetPlayCheck
@@ -107,6 +108,7 @@ public static class ReactorAssetPlayCheck
         var texture = new Texture2D(1280, 960, TextureFormat.RGB24, false);
         try
         {
+            CameraSetup.Configure(camera);
             camera.targetTexture = render;
             camera.Render();
             RenderTexture.active = render;
