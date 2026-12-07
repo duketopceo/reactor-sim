@@ -44,23 +44,34 @@ public static class HallBuilder
         concrete.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
         float ce = HallPalette.ConcreteEmission;
         if (concrete.HasProperty("_EmissionColor")) concrete.SetColor("_EmissionColor", new Color(ce, ce, ce * 1.1f));
-        // A visibly cool submerged wall gives the gallery a sense of water depth without obscuring the core.
-        Material underwaterWall = makeMaterial("M_HallUnderwater", new Color(0.10f, 0.34f, 0.40f), false, false);
+        // The submerged wall and the pool basin are what the window sees past the module. They are a dim, textured pool wall (the
+        // concrete map, tinted dark teal, with a low emissive floor), not a flat glowing slab: the water layers carry the blue, the wall
+        // only has to read as a surface far behind them.
+        Material underwaterWall = makeMaterial("M_HallUnderwater", ConcreteTint(new[] { 0.025f, 0.075f, 0.095f }, concreteMap != null), false, false);
         underwaterWall.EnableKeyword("_EMISSION");
         underwaterWall.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-        if (underwaterWall.HasProperty("_EmissionColor")) underwaterWall.SetColor("_EmissionColor", Glow(0.55f));
+        if (underwaterWall.HasProperty("_EmissionColor")) underwaterWall.SetColor("_EmissionColor", Glow(0.06f));
+        if (concreteMap != null) underwaterWall.mainTexture = concreteMap;
+        Material basin = makeMaterial("M_PoolBasin", ConcreteTint(new[] { 0.035f, 0.085f, 0.105f }, concreteMap != null), false, false);
+        basin.EnableKeyword("_EMISSION");
+        basin.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        if (basin.HasProperty("_EmissionColor")) basin.SetColor("_EmissionColor", Glow(0.05f));
+        if (concreteMap != null) basin.mainTexture = concreteMap;
         Material deck = makeMaterial("M_HallDeck", ConcreteTint(HallPalette.Deck, concreteMap != null), false, false);
         if (concreteMap != null) { concrete.mainTexture = concreteMap; deck.mainTexture = concreteMap; }
         Tune(deck, 0f, 0.12f);
-        Material tile = makeMaterial("M_PoolTile", Rgb(HallPalette.PoolTile), false, false);
-        tile.EnableKeyword("_EMISSION");
-        tile.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-        if (tile.HasProperty("_EmissionColor")) tile.SetColor("_EmissionColor", Glow(0.3f));
+        // The rack ledge face is the tallest flat wall the window sees, so it takes the same dim textured treatment as the basin, a shade
+        // lighter so the racks standing on it keep their contrast.
+        Material ledgeTile = makeMaterial("M_PoolLedge", ConcreteTint(new[] { HallPalette.PoolTile[0] * 0.5f, HallPalette.PoolTile[1] * 0.5f, HallPalette.PoolTile[2] * 0.5f }, concreteMap != null), false, false);
+        ledgeTile.EnableKeyword("_EMISSION");
+        ledgeTile.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        if (ledgeTile.HasProperty("_EmissionColor")) ledgeTile.SetColor("_EmissionColor", Glow(0.08f));
+        if (concreteMap != null) ledgeTile.mainTexture = concreteMap;
         Material steel = makeMaterial("M_HallSteel", Rgb(HallPalette.Stainless), false, false);
         Material dark = makeMaterial("M_HallSteelDark", Rgb(HallPalette.DarkSteel), false, false);
         Material paint = makeMaterial("M_ContainmentPaint", Rgb(HallPalette.ContainmentPaint), false, false);
         Material cranePaint = makeMaterial("M_CranePaint", Rgb(HallPalette.CranePaint), false, false);
-        Material skin = makeMaterial("M_ContainmentSkin", new Color(0.62f, 0.78f, 0.88f, 0.22f), true, false);
+        Material skin = makeMaterial("M_ContainmentSkin", new Color(0.62f, 0.78f, 0.88f, 0.07f), true, false);
         Tune(steel, 0.55f, 0.65f);
         Tune(dark, 0.45f, 0.45f);
         Tune(paint, 0.0f, 0.2f);
@@ -76,8 +87,8 @@ public static class HallBuilder
             wm.EnableKeyword("_EMISSION");
             wm.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
         }
-        if (waterVolumeShallow.HasProperty("_EmissionColor")) waterVolumeShallow.SetColor("_EmissionColor", Glow(0.5f));
-        if (waterVolumeDeep.HasProperty("_EmissionColor")) waterVolumeDeep.SetColor("_EmissionColor", Glow(0.3f));
+        if (waterVolumeShallow.HasProperty("_EmissionColor")) waterVolumeShallow.SetColor("_EmissionColor", Glow(0.4f));
+        if (waterVolumeDeep.HasProperty("_EmissionColor")) waterVolumeDeep.SetColor("_EmissionColor", Glow(0.25f));
         if (waterSurface.HasProperty("_EmissionColor")) waterSurface.SetColor("_EmissionColor", Glow(0.3f));
 
         // ---- shell: hall wall, deck, ceiling, floor, pool wall ----
@@ -99,7 +110,7 @@ public static class HallBuilder
         float tileM = concreteMap != null ? HallConcreteTileM : 0f;
         var arcWall = new MeshBuilder { UvTile = tileM, PolarUv = true };
         var chordWall = new MeshBuilder { UvTile = tileM };
-        var submergedWall = new MeshBuilder();
+        var submergedWall = new MeshBuilder { UvTile = tileM, PolarUv = true };
         for (int i = 0; i + 1 < hallEdge.Count; i++)
         {
             float midAngle = 0.5f * (ang[i] + ang[i + 1]);
@@ -128,12 +139,12 @@ public static class HallBuilder
         ceiling.AddFan(Vector2.zero, hallEdge, ceilY, false);
         ceiling.Attach(T, "Hall_Ceiling", concrete);
 
-        var poolMesh = new MeshBuilder();
+        var poolMesh = new MeshBuilder { UvTile = tileM };
         poolMesh.AddArcShell(Rp, 0f, deckY, 0f, 2f * Mathf.PI, 72, true);
         var poolCircle = new List<Vector2>();
         for (int i = 0; i <= 48; i++) { float a = 2f * Mathf.PI * i / 48; poolCircle.Add(new Vector2(Mathf.Cos(a) * Rp, Mathf.Sin(a) * Rp)); }
         poolMesh.AddFan(Vector2.zero, poolCircle, 0f, true);
-        poolMesh.Attach(T, "Pool_Basin", tile);
+        poolMesh.Attach(T, "Pool_Basin", basin);
 
         // ---- water: surface plus stacked tint layers (one mesh, one draw) ----
         var wSurface = new MeshBuilder();
@@ -141,24 +152,24 @@ public static class HallBuilder
         wSurface.Attach(T, "Pool_Surface", waterSurface);
         var wShallow = new MeshBuilder();
         var wDeep = new MeshBuilder();
+        // Every other layer of the original 10 (same spacing, so no layer lands just above the control-room floor where the disc would
+        // poke into the room): 2 shallow + 3 deep instead of 4 + 6.
         const int layers = 10, shallowLayers = 4;
-        for (int k = 1; k <= layers; k++)
+        for (int k = 1; k <= layers; k += 2)
             (k <= shallowLayers ? wShallow : wDeep).AddFan(Vector2.zero, ScaleAll(poolCircle, 0.995f), water - k * (water / (layers + 1f)), true);
         wShallow.Attach(T, "Pool_VolumeShallow", waterVolumeShallow);
         wDeep.Attach(T, "Pool_VolumeDeep", waterVolumeDeep);
 
-        // Depth veils: thin vertical tinted sheets across the pool at growing distance from the glass. Each one adds a little
-        // water colour to whatever lies behind it, so the module (two sheets) reads clearer than the far wall (eight): a
-        // distance gradient from the window with no fog setting, no real-time light and 8 x 12 triangles. Two sit between the glass and
-        // the module, the rest behind it; none cuts through the module.
+        // Depth veils: thin vertical tinted sheets across the pool, all BEHIND the module. Each one adds a little water colour to
+        // whatever lies behind it, so the far wall fades into the water while the module in front stays crisp and solid: a distance
+        // gradient from the window with no fog setting, no real-time light and 4 x 12 triangles. None cuts through the module.
         Material waterVeil = makeMaterial("M_PoolVeil", new Color(0.05f, 0.30f, 0.48f, 0.09f), true, false);
         waterVeil.EnableKeyword("_EMISSION");
         waterVeil.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
         if (waterVeil.HasProperty("_EmissionColor")) waterVeil.SetColor("_EmissionColor", new Color(0.004f, 0.030f, 0.050f));
         var veils = new MeshBuilder();
-        float moduleFront = HallDimensions.ModuleZ - HallDimensions.ContainmentDiameter * 0.5f - 0.1f;
         float moduleBack = HallDimensions.ModuleZ + HallDimensions.ContainmentDiameter * 0.5f + 0.1f;
-        foreach (float vz in new[] { -D + 0.9f, 0.5f * (-D + moduleFront), moduleBack + 0.2f, -2f, 1f, 4f, 7f, 10f })
+        foreach (float vz in new[] { moduleBack + 0.2f, 1f, 5f, 9f })
         {
             float half = Mathf.Sqrt(Mathf.Max(0.01f, Rp * Rp - vz * vz)) * 0.99f;
             veils.AddBox(new Vector3(-half, 0.3f, vz - 0.01f), new Vector3(half, water - 0.05f, vz + 0.01f));
@@ -181,7 +192,7 @@ public static class HallBuilder
         var rackHaze = new Material(additive) { name = "M_RackHaze" };
         if (rackHaze.HasProperty("_TintColor")) rackHaze.SetColor("_TintColor", new Color(0.30f, 0.60f, 1f, (float)ReactorSim.Instruments.GlowMapping.HazeFloor));
         float ledge = HallDimensions.RackLedgeHeight;
-        FuelRackMesh.BuildLedge(T, tile, Rp, ledge, 0.5f * Mathf.PI - 1.25f, 0.5f * Mathf.PI + 1.25f, 3.4f);
+        FuelRackMesh.BuildLedge(T, ledgeTile, Rp, ledge, 0.5f * Mathf.PI - 1.25f, 0.5f * Mathf.PI + 1.25f, 3.4f, tileM);
         var rackMats = new FuelRackMesh.Materials { cells = rackCells, frame = dark, haze = rackHaze };
         for (int i = 0; i < HallDimensions.RackArrays; i++)
         {

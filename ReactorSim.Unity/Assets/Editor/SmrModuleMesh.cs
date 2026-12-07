@@ -84,10 +84,13 @@ public static class SmrModuleMesh
             float y = Mathf.Lerp(cb + 1.5f, ct - 2f, i / 5f);
             shell.AddArcShell(C + 0.03f, y, y + 0.14f, slotA1, slotA0 + 2f * Mathf.PI, 40, false);
         }
-        shell.AddArcShell(C - 0.01f, cb, ct - 0.9f, slotA1, slotA0 + 2f * Mathf.PI, 40, true);   // inner face, visible through the slot
         AddHead(shell, C, ct - 0.9f, 0.9f, 40);
         shell.AddTube(new Vector3(0, cb - 0.1f, 0), new Vector3(0, cb + 0.05f, 0), C + 0.1f, 40, true);   // base plate
         shell.Attach(lod0.transform, "Smr_Containment", m.containment);
+        // inner face, visible through the slot: brushed steel (curved, so it shades from light to dark), so the cutaway reads as one lit module against the dark pool wall instead of a flat grey panel
+        var inner = new MeshBuilder();
+        inner.AddArcShell(C - 0.01f, cb, ct - 0.9f, slotA1, slotA0 + 2f * Mathf.PI, 40, true);
+        inner.Attach(lod0.transform, "Smr_ContainmentInner", m.vessel);
         // slot edge frame: two vertical angle bars
         var edges = new MeshBuilder();
         edges.AddTube(new Vector3(Mathf.Cos(slotA0) * (C + 0.02f), cb, Mathf.Sin(slotA0) * (C + 0.02f)),
@@ -102,7 +105,7 @@ public static class SmrModuleMesh
         skin.AddArcShell(C + 0.01f, skinBottom, ct - 0.9f, slotA0, slotA1, 14, true);
         skin.Attach(lod0.transform, "Smr_Skin", m.skin);
 
-        int trisAll = vessel.TriangleCount + pumps.TriangleCount + pipes.TriangleCount + shell.TriangleCount + edges.TriangleCount + skin.TriangleCount;
+        int trisAll = vessel.TriangleCount + pumps.TriangleCount + pipes.TriangleCount + shell.TriangleCount + inner.TriangleCount + edges.TriangleCount + skin.TriangleCount;
 
         // ---- LOD1: coarse vessel, containment and steam lines (distant view) ----
         var c1 = new MeshBuilder();
@@ -129,7 +132,7 @@ public static class SmrModuleMesh
         group.RecalculateBounds();
 
         Debug.Log($"[HallBuilder] SMR module: vessel {vessel.TriangleCount} tris (+{pumps.TriangleCount} pumps, {pipes.TriangleCount} pipes), "
-                  + $"containment {shell.TriangleCount + edges.TriangleCount + skin.TriangleCount} tris, LOD0 total {trisAll}, "
+                  + $"containment {shell.TriangleCount + inner.TriangleCount + edges.TriangleCount + skin.TriangleCount} tris, LOD0 total {trisAll}, "
                   + $"LOD1 {c1.TriangleCount + c2.TriangleCount + c3.TriangleCount}");
         return root;
     }
