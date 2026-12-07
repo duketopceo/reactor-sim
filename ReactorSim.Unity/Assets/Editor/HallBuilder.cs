@@ -54,6 +54,7 @@ public static class HallBuilder
             m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Glow(glowShare));
             if (concreteMap != null) m.mainTexture = concreteMap;
+            ControlRoomSceneBuilder.SetNoReflections(m); ControlRoomSceneBuilder.SetMetalGloss(m, 0f, 0f);   // a dim pool wall must not mirror the room: in Linear the grazing sheen washed the teal water to grey
             return m;
         }
         Material underwaterWall = DimTextured("M_HallUnderwater", new[] { 0.025f, 0.075f, 0.095f }, 0.06f);
