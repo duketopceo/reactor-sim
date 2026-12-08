@@ -193,7 +193,7 @@ The look gates `RoomRender` also runs (control-room polish): a smear scan (`Surf
 ceiling and upper-wall regions of the seat and stand views (`[RoomRender] smear <view>.<region> score=... limit=...`; limit 0.010 wall, 0.004
 ceiling), a CRT text contrast scan on every live CRT face wholly in frame (`crt contrast`, at least 4.5), and a near-white share scan on the
 seat and stand frames (`nearwhite`, at most 0.5 percent, measured 0). The perf baseline moves only with a justified note in
-`design/perf-baseline.json` (see `pa_note`).
+`design/perf-baseline.json` (see `pa_note` for the look PR and `pb_note` for the controls PR).
 
 ### Player captures and their grader
 
