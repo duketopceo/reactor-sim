@@ -39,7 +39,7 @@ namespace ReactorSim.View3D
         public const float FixtureEmissionScale = 1.0f;
 
         // Control-room fixtures glow above the bloom threshold (1.0) so they bloom on post tiers. The wing builder keeps reading FixtureEmissionScale.
-        // The exported M_LightPanel emission is 4.0 (Blender strength, make_control_room.py), so the scale that lands the HDR peak on 3.0 is 3.0 / 4.0.
+        // The exported M_LightPanel emission is 4.0 (Blender strength, make_control_room.py), so the scale that lands the HDR peak on ControlRoomFixturePeak (2.1) is 2.1 / 4.0.
         public const float ExportedFixtureEmission = 4.0f;
         public const float ControlRoomFixturePeak = 2.1f;
         public const float ControlRoomFixtureEmissionScale = ControlRoomFixturePeak / ExportedFixtureEmission;

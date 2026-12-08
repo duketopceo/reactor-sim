@@ -191,6 +191,21 @@ public class ControlRoom3DBinder : MonoBehaviour
         if (ledPowerLit == null && powerLeds.Count > 0) { ledPowerLit = LedMaterial(powerLeds[0].Renderer, "LedPower_Lit"); ledPowerDark = LedMaterial(powerLeds[0].Renderer, "LedPower_Dark"); }
     }
 
+    private void OnDestroy()
+    {
+        DestroyMaterial(ref ledGreenLit); DestroyMaterial(ref ledGreenDark);
+        DestroyMaterial(ref ledAmberLit); DestroyMaterial(ref ledAmberDark);
+        DestroyMaterial(ref ledPowerLit); DestroyMaterial(ref ledPowerDark);
+    }
+
+    // The LED materials are per-binder runtime copies (new Material in LedMaterial), so they leak across scene loads unless destroyed with the binder.
+    private static void DestroyMaterial(ref Material m)
+    {
+        if (m == null) return;
+        if (Application.isPlaying) Destroy(m); else DestroyImmediate(m);
+        m = null;
+    }
+
     private static void ColourLed(Material lit, Material dark, Color colour, GlowClass glow, bool post)
     {
         if (lit != null) lit.SetColor(emissionColorId, colour * DisplayGlow.GainF(glow, post));
@@ -334,9 +349,9 @@ public class ControlRoom3DBinder : MonoBehaviour
 
     private void Update()
     {
-        UpdateLeds(bridge != null && bridge.Sim != null && bridge.GetSnapshot() != null);
-        if (bridge == null || bridge.Sim == null) return;
+        if (bridge == null || bridge.Sim == null) { UpdateLeds(false); return; }
         var s = bridge.GetSnapshot();
+        UpdateLeds(s != null);
         if (s == null) return;
         if (curSnap == null) { curSnap = s; prevSnap = s; }
         else if (s.SimSeconds != curSnap.SimSeconds) { prevSnap = curSnap; curSnap = s; }

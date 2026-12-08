@@ -769,6 +769,11 @@ public static class RoomRender
             if (!pass) { Debug.LogError("[RoomRender] FAIL " + label + " " + crt.screenName + ": CRT text contrast " + ratio.ToString("F2") + " under " + CrtContrastMin); ok = false; }
         }
         Debug.Log("[RoomRender] crt contrast " + label + " screens=" + measured + (measured > 0 ? " worst=" + worst.ToString("F2") : ""));
+        if (measured == 0 && label == "stand")   // the seat view measures no screen (none is in frame there), so only stand can be required to measure one
+        {
+            Debug.LogError("[RoomRender] FAIL " + label + ": no live CRT screen measured, so the contrast gate checked nothing");
+            return false;
+        }
         return ok;
     }
 

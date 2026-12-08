@@ -64,7 +64,7 @@ characters or fewer, or two lines split at a space, each of 5 or fewer.
 The generator engraves each row at the smallest of three heights: the angle-required height, the plate height minus 6 mm
 (26 mm on the 32 mm plate), and the height at which the text exactly fills the plate width. The width model is the real
 glyph advance of the generator's font (`GLYPH_ADV` in `room_layout.py`, measured from Blender, cap height 0.682 of the
-font size), so what the check predicts is what `make_text` builds and nothing is shrunk afterwards.
+font size), so the check predicts the width `make_text` builds. Height may still be clamped by up to ~18% by `make_text`'s vertex-extent clamp (glyph overshoot; about 24 labels, worst `alarm_grid_freq_off` "FREQ"); all labels still clear the floor.
 `python3 -B Blender/scripts/room_layout.py` fails (`SELFCHECK_FAIL`) when a label would engrave under the floor in
 `layout.json` `label_plate` (`min_cap_mm` 12 on a plate, `min_tile_cap_mm` 11.5 on a tile lens), when a bench gap is wrong,
 when a cell overlaps, or when a control row has no cap class. `scripts/ci.sh` runs it, and `InventoryLabelTests` checks the
