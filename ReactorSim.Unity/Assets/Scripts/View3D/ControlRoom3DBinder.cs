@@ -173,12 +173,34 @@ public class ControlRoom3DBinder : MonoBehaviour
     /// <summary>Number of panel link LED renderers bound (green, amber) and monitor power LEDs; the checks read it.</summary>
     public int LedCount { get { return linkGreen.Count + linkAmber.Count + powerLeds.Count; } }
 
-    private void SetLed(Renderer r, Color colour, bool lit, GlowClass glow, bool post)
+    // LED emission rides on shared materials, never on per-renderer property blocks: a property block takes a renderer out of the SRP batcher, and
+    // forty-odd LED renderers did exactly that to the top and stand views' batch counts. Each LED class keeps one lit and one dark material; a state
+    // change swaps the shared reference and, on a tier change, rewrites the lit colour at the new gain.
+    private Material ledGreenLit, ledGreenDark, ledAmberLit, ledAmberDark, ledPowerLit, ledPowerDark;
+
+    private static Material LedMaterial(Renderer src, string name)
     {
-        if (r == null) return;
-        r.GetPropertyBlock(mpb);
-        mpb.SetColor(emissionColorId, lit ? colour * DisplayGlow.GainF(glow, post) : Color.black);
-        r.SetPropertyBlock(mpb);
+        var m = new Material(src.sharedMaterial) { name = name };
+        return m;
+    }
+
+    private void BuildLedMaterials()
+    {
+        if (ledGreenLit == null && linkGreen.Count > 0) { ledGreenLit = LedMaterial(linkGreen[0], "LedLinkGreen_Lit"); ledGreenDark = LedMaterial(linkGreen[0], "LedLinkGreen_Dark"); }
+        if (ledAmberLit == null && linkAmber.Count > 0) { ledAmberLit = LedMaterial(linkAmber[0], "LedLinkAmber_Lit"); ledAmberDark = LedMaterial(linkAmber[0], "LedLinkAmber_Dark"); }
+        if (ledPowerLit == null && powerLeds.Count > 0) { ledPowerLit = LedMaterial(powerLeds[0].Renderer, "LedPower_Lit"); ledPowerDark = LedMaterial(powerLeds[0].Renderer, "LedPower_Dark"); }
+    }
+
+    private static void ColourLed(Material lit, Material dark, Color colour, GlowClass glow, bool post)
+    {
+        if (lit != null) lit.SetColor(emissionColorId, colour * DisplayGlow.GainF(glow, post));
+        if (dark != null) dark.SetColor(emissionColorId, Color.black);
+    }
+
+    private static void ShowLed(Renderer r, bool lit, Material litMat, Material darkMat)
+    {
+        if (r == null || litMat == null) return;
+        r.sharedMaterial = lit ? litMat : darkMat;
     }
 
     private void UpdateLeds(bool snapshotPresent)
@@ -187,12 +209,16 @@ public class ControlRoom3DBinder : MonoBehaviour
         int state = (snapshotPresent ? 1 : 0) | (post ? 2 : 0);
         if (state == ledState) return;
         ledState = state;
-        for (int i = 0; i < linkGreen.Count; i++) SetLed(linkGreen[i], LedGreen, LedSource.LinkRowLit(snapshotPresent, false), GlowClass.LedRow, post);
-        for (int i = 0; i < linkAmber.Count; i++) SetLed(linkAmber[i], LedAmber, LedSource.LinkRowLit(snapshotPresent, true), GlowClass.LedRow, post);
+        BuildLedMaterials();
+        ColourLed(ledGreenLit, ledGreenDark, LedGreen, GlowClass.LedRow, post);
+        ColourLed(ledAmberLit, ledAmberDark, LedAmber, GlowClass.LedRow, post);
+        ColourLed(ledPowerLit, ledPowerDark, LedGreen, GlowClass.MonitorPowerLed, post);
+        for (int i = 0; i < linkGreen.Count; i++) ShowLed(linkGreen[i], LedSource.LinkRowLit(snapshotPresent, false), ledGreenLit, ledGreenDark);
+        for (int i = 0; i < linkAmber.Count; i++) ShowLed(linkAmber[i], LedSource.LinkRowLit(snapshotPresent, true), ledAmberLit, ledAmberDark);
         for (int i = 0; i < powerLeds.Count; i++)
         {
             bool page = IsLivePage(powerLeds[i].Page);
-            SetLed(powerLeds[i].Renderer, LedGreen, LedSource.MonitorPowerLit(page, snapshotPresent, false, !page), GlowClass.MonitorPowerLed, post);
+            ShowLed(powerLeds[i].Renderer, LedSource.MonitorPowerLit(page, snapshotPresent, false, !page), ledPowerLit, ledPowerDark);
         }
     }
 

@@ -189,6 +189,12 @@ all-NaN snapshots, the route cues (hidden at zero and NaN, shown while flowing, 
 tiny (under 1 KB) or single-flat-colour image. `fetch-renders.sh` exits 0 fetched, 1 nothing found, 2 host
 unreachable or bad usage (same contract as `fetch-playtest-logs.sh`).
 
+The look gates `RoomRender` also runs (control-room polish): a smear scan (`SurfaceNoiseScan`, block-Laplacian luminance score) on clear
+ceiling and upper-wall regions of the seat and stand views (`[RoomRender] smear <view>.<region> score=... limit=...`; limit 0.010 wall, 0.004
+ceiling), a CRT text contrast scan on every live CRT face wholly in frame (`crt contrast`, at least 4.5), and a near-white share scan on the
+seat and stand frames (`nearwhite`, at most 0.5 percent, measured 0). The perf baseline moves only with a justified note in
+`design/perf-baseline.json` (see `pa_note`).
+
 ### Player captures and their grader
 
 The playable build can render its own views from the real player camera (seat, stand, CRT, tooltip, checklist, window and so

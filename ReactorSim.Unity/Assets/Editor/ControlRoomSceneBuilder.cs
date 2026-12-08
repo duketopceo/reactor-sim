@@ -826,6 +826,8 @@ public static class ControlRoomSceneBuilder
             if (!any) { bounds = r.bounds; any = true; } else bounds.Encapsulate(r.bounds);
         }
         Vector3 centre = bounds.center;
+        stripMaterials.Clear();
+        fixtureMaterials.Clear();
         int tasks = 0, tinted = 0, fixtures = 0, deskStrips = 0;
         foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
         {
@@ -854,8 +856,13 @@ public static class ControlRoomSceneBuilder
                 for (int i = 0; i < fm.Length; i++)
                 {
                     if (fm[i] == null || !fm[i].HasProperty("_EmissionColor")) continue;
-                    var copy = new Material(fm[i]) { name = fm[i].name + "_" + n };
-                    copy.SetColor("_EmissionColor", copy.GetColor("_EmissionColor") * ThemeColors.ToColor(RoomLighting.FixtureEmissionTint) * RoomLighting.ControlRoomFixtureEmissionScale);
+                    Material copy;
+                    if (!fixtureMaterials.TryGetValue(fm[i].name, out copy))
+                    {
+                        copy = new Material(fm[i]) { name = fm[i].name + "_Fixture" };
+                        copy.SetColor("_EmissionColor", copy.GetColor("_EmissionColor") * ThemeColors.ToColor(RoomLighting.FixtureEmissionTint) * RoomLighting.ControlRoomFixtureEmissionScale);
+                        fixtureMaterials[fm[i].name] = copy;
+                    }
                     fm[i] = copy;
                     fixtures++;
                 }
@@ -974,17 +981,25 @@ public static class ControlRoomSceneBuilder
     }
 
     // Accent strip: an emissive copy of the strip's material at the strip HDR level (post tiers bloom it; the colour stays its own on the others).
+    private static readonly Dictionary<string, Material> stripMaterials = new Dictionary<string, Material>();
+    private static readonly Dictionary<string, Material> fixtureMaterials = new Dictionary<string, Material>();
+
     private static void SetStripEmission(MeshRenderer r, string name, Rgba colour)
     {
         var mats = r.sharedMaterials;
         for (int i = 0; i < mats.Length; i++)
         {
             if (mats[i] == null || !mats[i].HasProperty("_EmissionColor")) continue;
+            // One shared copy per source material and strip class, so the strips (and the fixtures) keep the SRP batcher's batch count.
+            string key = mats[i].name + "|" + colour.R + "," + colour.G + "," + colour.B;
+            Material shared;
+            if (stripMaterials.TryGetValue(key, out shared)) { mats[i] = shared; continue; }
             // Copied from the imported emissive material, which already carries the _EMISSION keyword; only the colour levels change.
-            var copy = new Material(mats[i]) { name = mats[i].name + "_" + name };
+            var copy = new Material(mats[i]) { name = mats[i].name + "_Strip" };
             Color c = ThemeColors.ToColor(colour);
             SetBaseColour(copy, c * 0.5f);
             copy.SetColor("_EmissionColor", c * RoomLighting.StripEmission);
+            stripMaterials[key] = copy;
             mats[i] = copy;
         }
         r.sharedMaterials = mats;
