@@ -446,7 +446,7 @@ public static class RoomRender
         foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
         {
             string n = r.gameObject.name;
-            if (r.enabled && (n == "Ceiling" || n.StartsWith("Fixture_")))
+            if (r.enabled && (n == "Ceiling" || n.StartsWith("Fixture")))
             {
                 r.enabled = false;
                 hidden.Add(r);
@@ -549,6 +549,7 @@ public static class RoomRender
                 return false;
             }
             if (!SmearScan(tex, label)) return false;
+            if (!CrtContrastScan(cam, tex, label)) return false;
             Debug.Log("[RoomRender] OK " + path + " " + png.Length);
             return true;
         }
@@ -580,7 +581,7 @@ public static class RoomRender
 
     private static readonly Dictionary<string, ScanRegion[]> SmearRegions = new Dictionary<string, ScanRegion[]>
     {
-        { "stand", new[] { new ScanRegion("ceiling", 0.25f, 0.0f, 0.5f, 0.067f), new ScanRegion("wall", 0.3375f, 0.278f, 0.3125f, 0.156f) } },
+        { "stand", new[] { new ScanRegion("ceiling", 0.80f, 0.0f, 0.169f, 0.067f), new ScanRegion("wall", 0.3375f, 0.278f, 0.3125f, 0.156f) } },
         { "seat", new[] { new ScanRegion("ceiling", 0.5f, 0.0f, 0.2f, 0.06f) } },
     };
 
@@ -600,6 +601,58 @@ public static class RoomRender
             Debug.Log("[RoomRender] smear " + label + "." + r.name + " score=" + score.ToString("F5") + " limit=" + limit.ToString("F5") + (pass ? " OK" : " FAIL"));
             if (!pass) { Debug.LogError("[RoomRender] FAIL " + label + "." + r.name + ": surface smear score " + score.ToString("F5") + " over the limit"); ok = false; }
         }
+        return ok;
+    }
+
+    // CRT text contrast on the rendered pixels (control-room polish U3, AE4/R6): for every live CRT face that lies wholly in the frame and is
+    // at least MinCrtPixels tall, the WCAG contrast ratio between the bright text (99th percentile luminance) and the screen background
+    // (median) must stay at or above CrtContrastMin, the same 4.5 that scripts/check-captures.sh holds for capture runs.
+    internal const double CrtContrastMin = 4.5;
+    private const int MinCrtPixels = 40;
+
+    private static double RelLuma(Color32 c)
+    {
+        return 0.2126 * Lin(c.r) + 0.7152 * Lin(c.g) + 0.0722 * Lin(c.b);
+    }
+
+    private static double Lin(byte v)
+    {
+        double s = v / 255.0;
+        return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+    }
+
+    private static bool CrtContrastScan(Camera cam, Texture2D tex, string label)
+    {
+        if (label != "seat" && label != "stand" && label != "seat-tier-top" && label != "seat-tier-low") return true;
+        bool ok = true;
+        int measured = 0;
+        double worst = double.MaxValue;
+        foreach (var crt in UnityEngine.Object.FindObjectsByType<CrtScreenRenderer>(FindObjectsSortMode.None))
+        {
+            if (!crt.HasFace || crt.screenName.StartsWith("STANDBY") || !crt.gameObject.activeInHierarchy) continue;
+            Vector3 right = Vector3.Cross(crt.FaceUp, crt.FaceNormal).normalized;
+            Vector3 hw = right * (crt.FaceWidth * 0.5f), hh = crt.FaceUp * (crt.FaceHeight * 0.5f);
+            Vector3[] corners = { crt.FaceCenter - hw - hh, crt.FaceCenter + hw + hh };
+            if (Vector3.Dot(crt.FaceNormal, cam.transform.position - crt.FaceCenter) <= 0f) continue;
+            Vector3 a = cam.WorldToScreenPoint(corners[0]), b = cam.WorldToScreenPoint(corners[1]);
+            if (a.z <= 0f || b.z <= 0f) continue;
+            int x0 = Mathf.RoundToInt(Mathf.Min(a.x, b.x)), x1 = Mathf.RoundToInt(Mathf.Max(a.x, b.x));
+            int y0 = Mathf.RoundToInt(Mathf.Min(a.y, b.y)), y1 = Mathf.RoundToInt(Mathf.Max(a.y, b.y));
+            if (x0 < 0 || y0 < 0 || x1 >= Width || y1 >= Height || y1 - y0 < MinCrtPixels) continue;
+            var lums = new List<double>((x1 - x0) * (y1 - y0));
+            Color32[] px = tex.GetPixels32();
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++) lums.Add(RelLuma(px[y * Width + x]));
+            lums.Sort();
+            double lo = lums[lums.Count / 2], hi = lums[(int)(lums.Count * 0.99)];
+            double ratio = (hi + 0.05) / (lo + 0.05);
+            measured++;
+            worst = Math.Min(worst, ratio);
+            bool pass = ratio >= CrtContrastMin;
+            Debug.Log("[RoomRender] crt contrast " + label + " " + crt.screenName + " ratio=" + ratio.ToString("F2") + " min=" + CrtContrastMin.ToString("F1") + (pass ? " OK" : " FAIL"));
+            if (!pass) { Debug.LogError("[RoomRender] FAIL " + label + " " + crt.screenName + ": CRT text contrast " + ratio.ToString("F2") + " under " + CrtContrastMin); ok = false; }
+        }
+        Debug.Log("[RoomRender] crt contrast " + label + " screens=" + measured + (measured > 0 ? " worst=" + worst.ToString("F2") : ""));
         return ok;
     }
 

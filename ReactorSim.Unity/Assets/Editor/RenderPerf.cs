@@ -270,7 +270,7 @@ public static class RenderPerf
         foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
         {
             string n = r.gameObject.name;
-            if (r.enabled && (n == "Ceiling" || n.StartsWith("Fixture_"))) { r.enabled = false; hidden.Add(r); }
+            if (r.enabled && (n == "Ceiling" || n.StartsWith("Fixture"))) { r.enabled = false; hidden.Add(r); }
         }
         return hidden;
     }

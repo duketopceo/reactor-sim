@@ -488,6 +488,23 @@ public static class ControlRoomSceneBuilder
         WindowBox(win.transform, "Window_FrameL", xl - ft, xl, ySill, yHead, zFrame, fz, frameMat, false);
         WindowBox(win.transform, "Window_FrameR", xr, xr + ft, ySill, yHead, zFrame, fz, frameMat, false);
 
+        // Cool accent strip just outside the frame (emissive geometry, no light; control-room polish U2).
+        {
+            float sw = 0.03f, zs = zInner - inward * 0.011f;
+            Color cool = ThemeColors.ToColor(RoomLighting.WindowStripColor);
+            Material emissiveSrc = null;
+            foreach (var rr in crRoot.GetComponentsInChildren<MeshRenderer>(true))
+                if (rr.gameObject.name.StartsWith("DeskEdge_")) { emissiveSrc = rr.sharedMaterial; break; }
+            Material strip = emissiveSrc != null ? new Material(emissiveSrc) { name = "M_WindowStrip" } : MakeMaterial("M_WindowStrip", cool * 0.5f, false, true);
+            SetBaseColour(strip, cool * 0.5f);
+            strip.SetColor("_EmissionColor", cool * RoomLighting.StripEmission);
+            float xo0 = xl - ft - sw, xo1 = xr + ft + sw, yo0 = ySill - ft * 0.5f - sw, yo1 = yHead + ft * 0.5f + sw;
+            WindowBox(win.transform, "Window_StripL", xo0, xl - ft, yo0, yo1, zs, 0.02f, strip, false);
+            WindowBox(win.transform, "Window_StripR", xr + ft, xo1, yo0, yo1, zs, 0.02f, strip, false);
+            WindowBox(win.transform, "Window_StripB", xl - ft, xr + ft, yo0, ySill - ft * 0.5f, zs, 0.02f, strip, false);
+            WindowBox(win.transform, "Window_StripT", xl - ft, xr + ft, yHead + ft * 0.5f, yo1, zs, 0.02f, strip, false);
+        }
+
         // Glass: translucent, solid for movement, never a click target (Ignore Raycast, so OnMouse rays pass to controls).
         var glass = WindowBox(win.transform, "Window_Glass", xl, xr, ySill, yHead, zMid, 0.04f,
                               MakeMaterial("M_WindowGlass", new Color(0.10f, 0.55f, 0.80f, 0.20f), true, false), true);
@@ -809,7 +826,7 @@ public static class ControlRoomSceneBuilder
             if (!any) { bounds = r.bounds; any = true; } else bounds.Encapsulate(r.bounds);
         }
         Vector3 centre = bounds.center;
-        int tasks = 0, tinted = 0, fixtures = 0;
+        int tasks = 0, tinted = 0, fixtures = 0, deskStrips = 0;
         foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
         {
             string n = r.gameObject.name;
@@ -838,11 +855,17 @@ public static class ControlRoomSceneBuilder
                 {
                     if (fm[i] == null || !fm[i].HasProperty("_EmissionColor")) continue;
                     var copy = new Material(fm[i]) { name = fm[i].name + "_" + n };
-                    copy.SetColor("_EmissionColor", copy.GetColor("_EmissionColor") * ThemeColors.ToColor(RoomLighting.FixtureEmissionTint) * RoomLighting.FixtureEmissionScale);
+                    copy.SetColor("_EmissionColor", copy.GetColor("_EmissionColor") * ThemeColors.ToColor(RoomLighting.FixtureEmissionTint) * RoomLighting.ControlRoomFixtureEmissionScale);
                     fm[i] = copy;
                     fixtures++;
                 }
                 r.sharedMaterials = fm;
+                continue;
+            }
+            if (n.StartsWith("DeskEdge_"))
+            {
+                SetStripEmission(r, n, RoomLighting.DeskStripColor);
+                deskStrips++;
                 continue;
             }
             if (n == "Floor")
@@ -874,8 +897,27 @@ public static class ControlRoomSceneBuilder
             }
             r.sharedMaterials = mats;
         }
-        Debug.Log("[Phase2SceneBuilder] " + tasks + " task lights, " + tinted + " room surfaces stepped, " + fixtures + " fixture emissions cooled.");
+        Debug.Log("[Phase2SceneBuilder] " + tasks + " task lights, " + tinted + " room surfaces stepped, " + fixtures + " fixture emissions cooled, " + deskStrips + " desk strips lit.");
+        CheckKeyLights(root);
         ApplyDetailPolicy(root);
+    }
+
+    // The six ceiling key lights are the room's only fixture lights: all downward spots (control-room polish U2), and no more of them than
+    // before, so the per-tier additional-light caps and the hall and wing budgets hold.
+    public const int KeyLightCount = 6;
+    private static void CheckKeyLights(GameObject root)
+    {
+        int spots = 0;
+        foreach (var l in root.GetComponentsInChildren<Light>(true))
+        {
+            if (!l.name.StartsWith("RoomLight_")) continue;
+            if (l.type != LightType.Spot || l.transform.forward.y > -0.95f)
+                throw new System.InvalidOperationException("[Phase2SceneBuilder] key light " + l.name + " is " + l.type + " facing " + l.transform.forward + ", expected a downward spot.");
+            spots++;
+        }
+        if (spots != KeyLightCount)
+            throw new System.InvalidOperationException("[Phase2SceneBuilder] " + spots + " key spot lights, expected " + KeyLightCount + ".");
+        Debug.Log("[Phase2SceneBuilder] " + spots + " downward key spot lights (outer " + RoomLighting.KeySpotOuterDeg + ", inner " + RoomLighting.KeySpotInnerDeg + ").");
     }
 
     // Surface detail at real-world scale (SurfaceDetailPolicy, KTD1/KTD2): the control-room meshes carry one UV unit per metre, so each master
@@ -929,6 +971,23 @@ public static class ControlRoomSceneBuilder
             renderers++;
         }
         Debug.Log("[Phase2SceneBuilder] surface detail policy: " + tiled.Count + " tiled master copies on " + renderers + " renderers, " + door + " soft door leaf.");
+    }
+
+    // Accent strip: an emissive copy of the strip's material at the strip HDR level (post tiers bloom it; the colour stays its own on the others).
+    private static void SetStripEmission(MeshRenderer r, string name, Rgba colour)
+    {
+        var mats = r.sharedMaterials;
+        for (int i = 0; i < mats.Length; i++)
+        {
+            if (mats[i] == null || !mats[i].HasProperty("_EmissionColor")) continue;
+            // Copied from the imported emissive material, which already carries the _EMISSION keyword; only the colour levels change.
+            var copy = new Material(mats[i]) { name = mats[i].name + "_" + name };
+            Color c = ThemeColors.ToColor(colour);
+            SetBaseColour(copy, c * 0.5f);
+            copy.SetColor("_EmissionColor", c * RoomLighting.StripEmission);
+            mats[i] = copy;
+        }
+        r.sharedMaterials = mats;
     }
 
     // Dark speckled vinyl: the baked speckle map (Blender/scripts/bake_trim_sheets.py) tiled over the floor's metre-based UVs.
@@ -1018,9 +1077,10 @@ public static class ControlRoomSceneBuilder
     private static void ApplyRoomAmbient()
     {
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = ThemeColors.ToColor(RoomLighting.AmbientSky);
-        RenderSettings.ambientEquatorColor = ThemeColors.ToColor(RoomLighting.AmbientEquator);
-        RenderSettings.ambientGroundColor = ThemeColors.ToColor(RoomLighting.AmbientGround);
+        // Trilight ambient ignores ambientIntensity (that scales a skybox), so the falloff level scales the three colours.
+        RenderSettings.ambientSkyColor = ThemeColors.ToColor(RoomLighting.AmbientSky) * RoomLighting.AmbientIntensity;
+        RenderSettings.ambientEquatorColor = ThemeColors.ToColor(RoomLighting.AmbientEquator) * RoomLighting.AmbientIntensity;
+        RenderSettings.ambientGroundColor = ThemeColors.ToColor(RoomLighting.AmbientGround) * RoomLighting.AmbientIntensity;
         RenderSettings.ambientIntensity = RoomLighting.AmbientIntensity;
         RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom;
         RenderSettings.customReflection = BuildRoomReflection();
@@ -1068,6 +1128,13 @@ public static class ControlRoomSceneBuilder
         if (light.type == LightType.Point || light.type == LightType.Spot) light.range = RoomLightRange;
         light.shadows = LightShadows.None;
         light.cullingMask = RoomLightMask;
+        if (light.type == LightType.Spot)
+        {
+            // A downward pool under the fixture; the FBX axis conversion is not trusted for the aim.
+            light.spotAngle = RoomLighting.KeySpotOuterDeg;
+            light.innerSpotAngle = RoomLighting.KeySpotInnerDeg;
+            light.transform.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+        }
     }
 
     private static void RemoveMissingScripts(UnityEngine.SceneManagement.Scene scene)

@@ -5,6 +5,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using ReactorSim.View3D;
 
 // Creates the URP pipeline assets (one per quality tier) and the two renderer data assets, then assigns them to
 // GraphicsSettings and every QualitySettings level. Idempotent: existing assets are updated in place, so a rerun
@@ -24,7 +25,7 @@ public static class UrpSetup
     // Post-processing look (KTD6). Bloom threshold sits above 1 so only HDR emission blooms (lit surfaces top out near 1); the
     // tonemapper is Neutral because ACES darkened a lit mid-grey by about 10 percent and desaturated plates and CRT text.
     public const float BloomThreshold = 1.0f;
-    public const float BloomIntensity = 0.9f;
+    public const float BloomIntensity = 0.65f;
     public const float BloomScatter = 0.65f;
     public const float BloomClamp = 20f;
 
@@ -109,6 +110,11 @@ public static class UrpSetup
         bloom.scatter.Override(BloomScatter);
         bloom.clamp.Override(BloomClamp);
         bloom.highQualityFiltering.Override(false);
+        if (!profile.TryGet(out Vignette vignette)) vignette = profile.Add<Vignette>(true);
+        vignette.active = true;
+        vignette.intensity.Override(RoomLighting.VignetteIntensity);
+        vignette.smoothness.Override(RoomLighting.VignetteSmoothness);
+        vignette.rounded.Override(false);
         if (!profile.TryGet(out Tonemapping tonemapping)) tonemapping = profile.Add<Tonemapping>(true);
         tonemapping.active = true;
         tonemapping.mode.Override(TonemappingMode.Neutral);

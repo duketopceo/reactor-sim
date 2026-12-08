@@ -169,6 +169,13 @@ values of KTD3 (bench height, annunciator band, eye height, reach). They are all
 
 ## Look and set dressing (world rework U2)
 
+Lighting drama (control-room polish U2) comes from emissive fixtures and falloff, not more lights: the six key lights are downward spots
+(`RoomLighting.KeySpotOuterDeg` and `KeySpotInnerDeg`; the light count and every per-tier additional-light cap are unchanged), the ceiling
+fixtures sit in a dark housing and lens frame and carry an HDR emission peak of 3.0 (`ControlRoomFixtureEmissionScale` over the exported 4.0;
+the wing keeps `FixtureEmissionScale`), ambient and the wall and ceiling fills are lower so the edges fall off, and the post volume adds a
+vignette. A cool strip frames the reactor window and a warm strip runs along every desk apron (emissive geometry only). Bloom stays at
+threshold 1.0 so only HDR emission blooms, at intensity 0.65 (`UrpSetup.BloomIntensity`).
+
 Surface detail is metric. Every generated control-room box and cylinder carries one UV unit per metre (`lib_common.add_box` and `add_cylinder`
 `metric_uv`), and `SurfaceDetailPolicy` tiles each master over them: walls, ceiling and door 1 m (soft class, bump 0.35, occlusion 0.5), the
 slate, beige, steel and rubber masters 0.5 m, the small-prop masters 0.25 m. Signs, label plates, gauge faces and lettering carriers use the
