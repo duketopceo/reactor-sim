@@ -69,6 +69,9 @@ namespace ReactorSim.Core.Tests
 
         [Theory]
         [InlineData("crew-back")]
+        [InlineData("hands-seat")]
+        [InlineData("hands-down")]
+        [InlineData("hands-reach")]
         public void CrewInspectionViewsAreRegisteredAndReportOnly(string name)
         {
             var v = RenderViewCatalog.Find(name);

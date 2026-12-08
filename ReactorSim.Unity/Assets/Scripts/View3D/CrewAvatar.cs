@@ -35,6 +35,8 @@ public class CrewAvatar : MonoBehaviour
     private Vector3 lastPosition;
     private bool hasLast;
     private float smoothSpeed;
+    private float reachBlend;             // local operator only: how far the right arm reaches toward the hovered control (0 at rest)
+    private float reachYawDeg;
     private int tintSlot = int.MinValue;   // the slot last applied through SetTintSlot; int.MinValue = none yet
 
     public bool Ready { get; private set; }
@@ -189,11 +191,30 @@ public class CrewAvatar : MonoBehaviour
         if (body == null) return;
         body.T.position = transform.TransformPoint(body.RestPositionInAvatar + Vector3.up * (s.BodyHeight - CrewAvatarPoseModel.StandingHipHeight));
         Swing(armL, s.ArmDeg(true));
-        Swing(armR, s.ArmDeg(false));
+        SwingArm(armR, reachBlend > 0f ? CrewAvatarPoseModel.ReachArmDeg(s.ArmDeg(false), reachBlend) : s.ArmDeg(false), CrewAvatarPoseModel.ReachYawDeg(reachYawDeg, reachBlend));
+        if (elbowL != null) Swing(elbowL, CrewAvatarPoseModel.ElbowDeg(s.Seated, 0f));
+        if (elbowR != null) Swing(elbowR, CrewAvatarPoseModel.ElbowDeg(s.Seated, reachBlend));
         Swing(legL, s.HipDeg(true));
         Swing(legR, s.HipDeg(false));
         Swing(kneeL, -s.KneeDeg);
         Swing(kneeR, -s.KneeDeg);
+    }
+
+    /// <summary>
+    /// Local operator only: raises the right arm toward the hovered control. blend 0 is the relaxed rest; azimuth is the target's bearing to the
+    /// right of the body's forward, in degrees. Never sent to peers: remote avatars never call it, and the snapshot carries no such field.
+    /// </summary>
+    public void SetReach(float blend, float azimuthDeg)
+    {
+        reachBlend = float.IsNaN(blend) || float.IsInfinity(blend) ? 0f : Mathf.Clamp01(blend);
+        reachYawDeg = float.IsNaN(azimuthDeg) || float.IsInfinity(azimuthDeg) ? 0f : azimuthDeg;
+    }
+
+    // An arm swing with a sideways turn: the pitch first, then the yaw about the avatar's vertical axis, so the raised arm sweeps toward the target.
+    private void SwingArm(Pivot p, float forwardDeg, float yawDeg)
+    {
+        Quaternion d = Quaternion.AngleAxis(yawDeg, Vector3.up) * Quaternion.AngleAxis(-forwardDeg, Vector3.right);
+        p.T.localRotation = p.ParentRestInverse * d * p.ParentRest * p.RestLocal;
     }
 
     // Forward angle in degrees about the avatar's lateral axis: Unity's positive X rotation tips forward to down, so forward is negative.

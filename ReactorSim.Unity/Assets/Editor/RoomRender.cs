@@ -241,6 +241,7 @@ public static class RoomRender
         if (!AddWindowViews(baseViews, result)) ok = false;
         if (!AddRouteViews(result)) ok = false;
         if (!AddCrewView(result)) ok = false;
+        if (!AddHandsViews(baseViews, result)) ok = false;
         if (!AddStateViews(result)) ok = false;
         return ok;
     }
@@ -411,6 +412,61 @@ public static class RoomRender
                 placed.Clear();
             },
         };
+    }
+
+    // Control-room polish U7: first-person hands. A local-body avatar (head, hat and torso on the hidden layer, hands and forearms on the limbs layer)
+    // is placed at the seat with the seat camera, so the render shows exactly what the operator sees. hands-seat is the seat view itself, hands-down
+    // looks 30 degrees lower, and hands-reach raises the right arm toward the view centre. The live operator body is hidden meanwhile so the two never overlap.
+    private static readonly (string name, float pitchDeg, float reach)[] HandsViews =
+    {
+        ("hands-seat", 0f, 0f), ("hands-down", 30f, 0f), ("hands-reach", 12f, 1f),
+    };
+
+    private static bool AddHandsViews(View?[] baseViews, List<NamedView> result)
+    {
+        var spawner = CrewAvatarSpawner.Find();
+        if (!baseViews[0].HasValue || spawner == null || spawner.template == null)
+        {
+            Debug.LogError("[RoomRender] FAIL hands views: needs the CrewAvatars template and the seat view");
+            return false;
+        }
+        View seat = baseViews[0].Value;
+        foreach (var def in HandsViews)
+        {
+            var v = seat;
+            v.rot = seat.rot * Quaternion.Euler(def.pitchDeg, 0f, 0f);
+            GameObject body = null;
+            var hiddenLive = new List<GameObject>();
+            float reach = def.reach;
+            string label = def.name;
+            Debug.Log($"[RoomRender] view {label} pos={v.pos} forward={v.rot * Vector3.forward} fov={v.fov} reach={reach}");
+            result.Add(new NamedView
+            {
+                name = label,
+                view = v,
+                prepare = () =>
+                {
+                    foreach (var live in UnityEngine.Object.FindObjectsByType<CrewAvatar>(FindObjectsSortMode.None))
+                        if (live.name == "OperatorBodyModel" && live.gameObject.activeSelf) { live.gameObject.SetActive(false); hiddenLive.Add(live.gameObject); }
+                    var avatar = CrewAvatar.Create(spawner.template, "RenderBody_" + label, spawner.transform);
+                    if (avatar == null) return;
+                    body = avatar.gameObject;
+                    avatar.SetTint(CrewAvatarPoseModel.TintFor(0));
+                    avatar.AssignLocalBodyLayers();
+                    body.transform.position = new Vector3(seat.pos.x, seat.pos.y - OperatorMath.SeatedEyeHeight, seat.pos.z);
+                    body.transform.rotation = Quaternion.Euler(0f, seat.rot.eulerAngles.y, 0f);
+                    avatar.SetReach(reach, 0f);
+                    avatar.Show(OperatorPose.Seated, 0f, 0f);
+                },
+                cleanup = () =>
+                {
+                    if (body != null) { body.SetActive(false); UnityEngine.Object.Destroy(body); body = null; }
+                    foreach (var live in hiddenLive) if (live != null) live.SetActive(true);
+                    hiddenLive.Clear();
+                },
+            });
+        }
+        return true;
     }
 
     // U6: two views of the reactor window (the glass pane named Window_Glass). A seated operator cannot turn to the window

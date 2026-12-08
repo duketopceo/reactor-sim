@@ -269,6 +269,10 @@ when scale ≠ 1, or when a name violates the pattern — so a typo cannot silen
 - **Shape.** Head with brow, nose, jaw and ears; hard hat with brim and ridge; coveralls with stand collar, chest pocket, belt, placket and side seams; reflective strips at chest, upper arm, forearm and shin; gloves with a gauntlet, palm, four fingers and a thumb; boots with a shaft, toe box and sole.
 - **Reproducible.** The geometry hash is identical across runs; the `.blend` and FBX files carry run-specific bytes, as every Blender export here does, so compare the manifest and geometry, not file hashes.
 
+### 5.2 First-person hands and reach
+
+The local operator body is the same crew model: head, hat and torso parts (including their seams and strips) sit on the hidden layer, everything else (sleeves, forearms with reflective cuffs, gloves, legs, boots) on the limbs layer the operator camera draws. At rest the arms hang with a relaxed elbow bend (`CrewAvatarPoseModel.RelaxedElbowStandingDeg` and `RelaxedElbowSeatedDeg`); the gloved hands show at the bottom corners of the seat view and stay clear of the gauges. While a control is hovered in range, `OperatorController` blends the right arm toward it (`ReachBlend`, smoothed by `ReachApproach`): the upper arm lifts at most to `MaxReachPitchDeg`, the elbow straightens and the arm swings up to 40 degrees toward the control. Indicators, wall details, out-of-service rows and out-of-range controls leave the hand at rest. The blend lives in the view only: it is not part of `State`, `CrewRow` or the snapshot, so co-op sync is unchanged and remote avatars never reach. `RoomRender` adds the report-only views `hands-seat`, `hands-down` and `hands-reach`.
+
 ## 6. Manifest generation
 
 Keep the manifest (`assets/manifest.csv`, *to be created*) as the source of truth: columns `rs_id, family, status, rs_bind, priority, lod, collider, material, pivot, est_tris, license, author`. Generated from the tables above; CI checks that every `rs_bind` resolves.

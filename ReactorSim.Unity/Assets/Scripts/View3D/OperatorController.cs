@@ -31,6 +31,7 @@ public class OperatorController : MonoBehaviour
     private CameraShake shake;
     private CharacterController body;
     private Transform bodyT;
+    private float reachBlend, reachAzimuth;   // local reach pose state (never sent to peers)
     private CrewAvatar bodyAvatar;       // the visible operator body (arms and legs; head and torso are on the hidden layer)
     private Transform shadowT;
     private float gaitSpeed;
@@ -557,6 +558,7 @@ public class OperatorController : MonoBehaviour
         gaitSpeed = Mathf.Lerp(gaitSpeed, Mathf.Sqrt(velX * velX + velZ * velZ), 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime));
         OperatorPose pose = OperatorPoseModel.PoseFor(seated);
         bodyAvatar.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+        UpdateReach();
         bodyAvatar.Show(pose, gaitSpeed, Time.deltaTime);
         if (shadowT != null)
         {
@@ -564,6 +566,24 @@ public class OperatorController : MonoBehaviour
             shadowT.localScale = new Vector3(d, d, 1f);
             shadowT.position = new Vector3(bodyT.position.x, floorY + 0.012f, bodyT.position.z);
         }
+    }
+
+    // Local-only reach (control-room polish U7): the right arm lifts toward the hovered control within interaction range. It follows the cursor's
+    // hover state alone, so it is never networked. An indicator, a wall detail, or a control that is out of range or out of service leaves the hand at rest.
+    private void UpdateReach()
+    {
+        var h = DiegeticInteractable.Hovered;
+        float target = 0f, azimuth = 0f;
+        if (h != null && !h.OutOfService && !h.pinnable && string.IsNullOrEmpty(h.wallComponent) && h.InRange)
+        {
+            target = CrewAvatarPoseModel.ReachBlend(h.EyeDistance, OperatorMath.InteractionRange);
+            Vector3 to = h.FocusPoint - cam.transform.position;
+            to.y = 0f;
+            if (to.sqrMagnitude > 1e-6f) azimuth = Vector3.SignedAngle(Quaternion.Euler(0f, yaw, 0f) * Vector3.forward, to, Vector3.up);
+        }
+        reachBlend = CrewAvatarPoseModel.ReachApproach(reachBlend, target, Time.deltaTime);
+        if (target > 0f) reachAzimuth = azimuth;
+        bodyAvatar.SetReach(reachBlend, reachAzimuth);
     }
 
     private void ApplyTransform()

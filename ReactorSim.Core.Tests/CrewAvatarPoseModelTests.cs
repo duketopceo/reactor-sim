@@ -277,6 +277,111 @@ namespace ReactorSim.Core.Tests
             Assert.True(5 * tris <= 15000, "five avatars of " + tris + " triangles exceed 15000");
         }
 
+        // ---- control-room polish U7: local reach pose ----
+
+        [Theory]
+        [InlineData(float.NaN)]
+        [InlineData(float.PositiveInfinity)]
+        [InlineData(float.NegativeInfinity)]
+        [InlineData(-0.5f)]
+        public void ReachBlendIsZeroWithNoHoveredControl(float distance)
+        {
+            Assert.Equal(0f, CrewAvatarPoseModel.ReachBlend(distance, OperatorMath.InteractionRange));
+        }
+
+        [Theory]
+        [InlineData(1f, 0f)]
+        [InlineData(1f, -2f)]
+        [InlineData(1f, float.NaN)]
+        public void ReachBlendIsZeroForAnUnusableRange(float distance, float range)
+        {
+            Assert.Equal(0f, CrewAvatarPoseModel.ReachBlend(distance, range));
+        }
+
+        [Fact]
+        public void ReachBlendRisesSmoothlyToItsMaximumAtInteractionRange()
+        {
+            float range = OperatorMath.InteractionRange;
+            float previous = -1f;
+            for (int i = 0; i <= 40; i++)
+            {
+                float b = CrewAvatarPoseModel.ReachBlend(range * i / 40f, range);
+                Assert.InRange(b, CrewAvatarPoseModel.ReachMinBlend - 1e-6f, 1f + 1e-6f);
+                Assert.True(b >= previous - 1e-6f, "monotonic at step " + i);
+                if (previous >= 0f) Assert.True(b - previous < 0.1f, "no jump at step " + i);
+                previous = b;
+            }
+            Assert.Equal(1f, CrewAvatarPoseModel.ReachBlend(range, range), 5);
+            Assert.Equal(1f, CrewAvatarPoseModel.ReachBlend(range * 3f, range), 5);
+            Assert.Equal(CrewAvatarPoseModel.ReachMinBlend, CrewAvatarPoseModel.ReachBlend(0f, range), 5);
+        }
+
+        [Fact]
+        public void ReachJointsAreClampedAndNeverNaN()
+        {
+            foreach (float blend in new[] { -3f, 0f, 0.4f, 1f, 7f, float.NaN, float.PositiveInfinity })
+            {
+                foreach (bool seated in new[] { false, true })
+                {
+                    float elbow = CrewAvatarPoseModel.ElbowDeg(seated, blend);
+                    Assert.InRange(elbow, 0f, CrewAvatarPoseModel.MaxElbowDeg);
+                    foreach (float rest in new[] { CrewAvatarPoseModel.StandingArmDeg, CrewAvatarPoseModel.SeatedArmDeg, float.NaN, 500f, -500f })
+                    {
+                        float arm = CrewAvatarPoseModel.ReachArmDeg(rest, blend);
+                        Assert.False(float.IsNaN(arm));
+                        Assert.InRange(arm, -CrewAvatarPoseModel.MaxArmDeg, CrewAvatarPoseModel.MaxArmDeg);
+                    }
+                }
+                foreach (float azimuth in new[] { -270f, -30f, 0f, 30f, 270f, float.NaN, float.NegativeInfinity })
+                    Assert.InRange(CrewAvatarPoseModel.ReachYawDeg(azimuth, blend), -CrewAvatarPoseModel.MaxReachYawDeg, CrewAvatarPoseModel.MaxReachYawDeg);
+            }
+        }
+
+        [Fact]
+        public void ReachAtZeroLeavesTheRelaxedRestPoses()
+        {
+            Assert.Equal(CrewAvatarPoseModel.StandingArmDeg, CrewAvatarPoseModel.ReachArmDeg(CrewAvatarPoseModel.StandingArmDeg, 0f), 5);
+            Assert.Equal(CrewAvatarPoseModel.SeatedArmDeg, CrewAvatarPoseModel.ReachArmDeg(CrewAvatarPoseModel.SeatedArmDeg, 0f), 5);
+            Assert.Equal(CrewAvatarPoseModel.RelaxedElbowStandingDeg, CrewAvatarPoseModel.ElbowDeg(false, 0f), 5);
+            Assert.Equal(CrewAvatarPoseModel.RelaxedElbowSeatedDeg, CrewAvatarPoseModel.ElbowDeg(true, 0f), 5);
+            Assert.Equal(0f, CrewAvatarPoseModel.ReachYawDeg(25f, 0f), 5);
+            Assert.True(CrewAvatarPoseModel.ReachArmDeg(CrewAvatarPoseModel.SeatedArmDeg, 1f) > CrewAvatarPoseModel.SeatedArmDeg, "reaching raises the arm");
+            Assert.True(CrewAvatarPoseModel.ElbowDeg(true, 1f) < CrewAvatarPoseModel.RelaxedElbowSeatedDeg, "reaching straightens the elbow");
+            Assert.True(CrewAvatarPoseModel.ReachArmDeg(CrewAvatarPoseModel.SeatedArmDeg, 1f) <= CrewAvatarPoseModel.MaxReachPitchDeg + 1e-4f, "the hand stays low in the view");
+        }
+
+        [Fact]
+        public void ReachApproachFollowsTheTargetAndSurvivesBadInput()
+        {
+            float v = 0f;
+            for (int i = 0; i < 200; i++) v = CrewAvatarPoseModel.ReachApproach(v, 1f, 1f / 60f);
+            Assert.InRange(v, 0.99f, 1f);
+            float up = CrewAvatarPoseModel.ReachApproach(0f, 1f, 1f / 60f);
+            Assert.InRange(up, 0.01f, 0.4f);
+            Assert.Equal(0.4f, CrewAvatarPoseModel.ReachApproach(0.4f, 1f, 0f), 6);
+            Assert.Equal(0.4f, CrewAvatarPoseModel.ReachApproach(0.4f, float.NaN, 0.02f), 6);
+            Assert.Equal(0.4f, CrewAvatarPoseModel.ReachApproach(0.4f, 1f, float.NaN), 6);
+            Assert.Equal(0f, CrewAvatarPoseModel.ReachApproach(float.NaN, float.NaN, 0.02f), 6);
+            Assert.InRange(CrewAvatarPoseModel.ReachApproach(5f, 5f, 1f), 0f, 1f);
+        }
+
+        [Fact]
+        public void ReachIsNotPartOfTheStateOrTheWireRow()
+        {
+            // The snapshot adapter reads CrewRow only, and the pose State is the same value with or without a reach, so nothing a peer receives can carry it.
+            var rowFields = typeof(CrewAvatarPoseModel.CrewRow).GetFields().Select(f => f.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+            Assert.Equal(new[] { "LocationId", "PeerId", "Seated", "X", "Y", "YawDeg", "Z" }, rowFields);
+            foreach (var f in typeof(CrewAvatarPoseModel.State).GetFields())
+            {
+                Assert.DoesNotContain("Reach", f.Name);
+                Assert.DoesNotContain("Elbow", f.Name);
+            }
+            CrewAvatarPoseModel.State before = CrewAvatarPoseModel.Compute(OperatorPose.Seated, 0f, 0f);
+            CrewAvatarPoseModel.ReachBlend(1f, OperatorMath.InteractionRange);
+            CrewAvatarPoseModel.ReachArmDeg(before.ArmRestDeg, 1f);
+            Assert.Equal(before, CrewAvatarPoseModel.Compute(OperatorPose.Seated, 0f, 0f));
+        }
+
         private static CrewAvatarPoseModel.CrewRow Row(string peer, string location, float x, float y, float yaw)
         {
             return new CrewAvatarPoseModel.CrewRow { PeerId = peer, LocationId = location, X = x, Y = y, Z = 0f, YawDeg = yaw, Seated = false };
