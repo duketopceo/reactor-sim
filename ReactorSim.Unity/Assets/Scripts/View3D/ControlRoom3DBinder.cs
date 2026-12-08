@@ -5,6 +5,7 @@ using TMPro;
 using ReactorSim;
 using ReactorSim.Controls;
 using ReactorSim.Instruments;
+using ReactorSim.View3D;
 
 // Phase 2 diegetic 3D control-room binder: binds Blender pivots (BIND gauges/bars/lamps, INT controls)
 // to PlantSnapshot fields and PlantIntent submissions via PlantBridge.
@@ -127,6 +128,72 @@ public class ControlRoom3DBinder : MonoBehaviour
 
         BindGauges();
         BindLamps();
+        BindLeds();
+    }
+
+    // ---- LEDs (control-room polish U3; the honesty rule is LedSource) ----------------------------------------
+    // Panel link rows (LedLink_<panel> green, LedLinkAmber_<panel> amber) are Bound to one source: the plant snapshot being present. Monitor
+    // power LEDs (<CTL>_PowerLED) are Bound to their page: lit for a live CRT_ page, dark for a standby face. Emission rides DisplayGlow's gain.
+    private static readonly Color LedGreen = ThemeColors.ToColor(RoomLighting.LedGreen);
+    private static readonly Color LedAmber = ThemeColors.ToColor(RoomLighting.LedAmber);
+
+    private sealed class PowerLed
+    {
+        public Renderer Renderer;
+        public CrtScreenRenderer Page;   // the monitor's page renderer; null when the row has none
+    }
+
+    private readonly List<Renderer> linkGreen = new List<Renderer>();
+    private readonly List<Renderer> linkAmber = new List<Renderer>();
+    private readonly List<PowerLed> powerLeds = new List<PowerLed>();
+    private int ledState = -1;   // bit 0 snapshot present, bit 1 post-processing tier
+
+    private void BindLeds()
+    {
+        linkGreen.Clear(); linkAmber.Clear(); powerLeds.Clear();
+        foreach (var r in GetComponentsInChildren<Renderer>(true))
+        {
+            string n = r.gameObject.name;
+            if (n.StartsWith("LedLinkAmber_")) linkAmber.Add(r);
+            else if (n.StartsWith("LedLink_")) linkGreen.Add(r);
+            else if (n.EndsWith("_PowerLED"))
+            {
+                Transform ctl = r.transform;
+                while (ctl != null && !ctl.name.StartsWith("CTL_")) ctl = ctl.parent;
+                powerLeds.Add(new PowerLed { Renderer = r, Page = ctl != null ? ctl.GetComponentInChildren<CrtScreenRenderer>(true) : null });
+            }
+        }
+    }
+
+    private static bool IsLivePage(CrtScreenRenderer page)
+    {
+        return page != null && !page.screenName.StartsWith("STANDBY");
+    }
+
+    /// <summary>Number of panel link LED renderers bound (green, amber) and monitor power LEDs; the checks read it.</summary>
+    public int LedCount { get { return linkGreen.Count + linkAmber.Count + powerLeds.Count; } }
+
+    private void SetLed(Renderer r, Color colour, bool lit, GlowClass glow, bool post)
+    {
+        if (r == null) return;
+        r.GetPropertyBlock(mpb);
+        mpb.SetColor(emissionColorId, lit ? colour * DisplayGlow.GainF(glow, post) : Color.black);
+        r.SetPropertyBlock(mpb);
+    }
+
+    private void UpdateLeds(bool snapshotPresent)
+    {
+        bool post = CameraSetup.SupportsPost;
+        int state = (snapshotPresent ? 1 : 0) | (post ? 2 : 0);
+        if (state == ledState) return;
+        ledState = state;
+        for (int i = 0; i < linkGreen.Count; i++) SetLed(linkGreen[i], LedGreen, LedSource.LinkRowLit(snapshotPresent, false), GlowClass.LedRow, post);
+        for (int i = 0; i < linkAmber.Count; i++) SetLed(linkAmber[i], LedAmber, LedSource.LinkRowLit(snapshotPresent, true), GlowClass.LedRow, post);
+        for (int i = 0; i < powerLeds.Count; i++)
+        {
+            bool page = IsLivePage(powerLeds[i].Page);
+            SetLed(powerLeds[i].Renderer, LedGreen, LedSource.MonitorPowerLit(page, snapshotPresent, false, !page), GlowClass.MonitorPowerLed, post);
+        }
     }
 
     // ---- binding -------------------------------------------------------------------------------------------
@@ -241,6 +308,7 @@ public class ControlRoom3DBinder : MonoBehaviour
 
     private void Update()
     {
+        UpdateLeds(bridge != null && bridge.Sim != null && bridge.GetSnapshot() != null);
         if (bridge == null || bridge.Sim == null) return;
         var s = bridge.GetSnapshot();
         if (s == null) return;
@@ -309,8 +377,18 @@ public class ControlRoom3DBinder : MonoBehaviour
     private const float ModeLampSeconds = 6f;
     private float modeLitUntil;
 
+    private bool lampPost;
+    private bool lampPostSeen;
+
     private void UpdateLamps(PlantSnapshot s)
     {
+        bool post = CameraSetup.SupportsPost;
+        if (!lampPostSeen || post != lampPost)
+        {
+            lampPostSeen = true;
+            lampPost = post;
+            for (int i = 0; i < lampList.Count; i++) lampList[i].Shown = 0;   // rewrite every tile at the new tier's gain
+        }
         var ctx = CurrentLampContext();
         if (LampPredicates.Evaluate("MODE", s, ctx)) modeLitUntil = Time.time + ModeLampSeconds;
         // Annunciator acknowledge (U17): raised alarms flash until AcknowledgeAlarms, hold steady after, clear with the condition.
@@ -413,7 +491,8 @@ public class ControlRoom3DBinder : MonoBehaviour
         if (tile.Shown == code) return;
         Color c = on ? baseColor * pulse : LampOff;
         c.a = 1f;
-        Color emission = on ? baseColor * (2.2f * pulse) : Color.black;
+        // Tile emission is DisplayGlow's annunciator gain: 2.2 on post tiers (the lit tile blooms), exactly 1 below, so hue holds on every tier.
+        Color emission = on ? baseColor * (DisplayGlow.GainF(GlowClass.AnnunciatorTile, lampPost) * pulse) : Color.black;
         SetLampRaw(tile, code, c, emission);
     }
 

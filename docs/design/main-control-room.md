@@ -176,6 +176,12 @@ the wing keeps `FixtureEmissionScale`), ambient and the wall and ceiling fills a
 vignette. A cool strip frames the reactor window and a warm strip runs along every desk apron (emissive geometry only). Bloom stays at
 threshold 1.0 so only HDR emission blooms, at intensity 0.65 (`UrpSetup.BloomIntensity`).
 
+Display glow (control-room polish U3) is a pure gain table, `DisplayGlow`: CRT text 1.8, annunciator tiles 2.2, LED rows 2.0, monitor power
+LEDs 1.5 on tiers with post-processing (`CameraSetup.SupportsPost`) and exactly 1.0 on the others, so hues never shift to white. CRT text
+carries the gain on one shared TextMeshPro material face colour. Every LED follows `LedSource`: panel link rows are Bound to the plant
+snapshot being present (green lit while live, amber while not), a monitor power LED is Bound to a live CRT page and is dark on a standby
+face, and an out-of-service row has no glow. There is no random or cosmetic flicker; only unacknowledged alarm tiles flash, as before.
+
 Surface detail is metric. Every generated control-room box and cylinder carries one UV unit per metre (`lib_common.add_box` and `add_cylinder`
 `metric_uv`), and `SurfaceDetailPolicy` tiles each master over them: walls, ceiling and door 1 m (soft class, bump 0.35, occlusion 0.5), the
 slate, beige, steel and rubber masters 0.5 m, the small-prop masters 0.25 m. Signs, label plates, gauge faces and lettering carriers use the

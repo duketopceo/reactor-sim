@@ -25,6 +25,7 @@ namespace ReactorSim.View3D
             if (cam == null) cam = GetComponent<Camera>();
             CameraSetup.Configure(cam);
             applied = GraphicsSettings.currentRenderPipeline;
+            CrtScreenRenderer.RefreshGlowGain();   // display glow follows the tier: HDR gain with post-processing, 1.0 without (DisplayGlow)
         }
     }
 }

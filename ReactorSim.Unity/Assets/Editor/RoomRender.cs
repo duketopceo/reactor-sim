@@ -550,6 +550,7 @@ public static class RoomRender
             }
             if (!SmearScan(tex, label)) return false;
             if (!CrtContrastScan(cam, tex, label)) return false;
+            if (!NearWhiteScan(tex, label)) return false;
             Debug.Log("[RoomRender] OK " + path + " " + png.Length);
             return true;
         }
@@ -601,6 +602,25 @@ public static class RoomRender
             Debug.Log("[RoomRender] smear " + label + "." + r.name + " score=" + score.ToString("F5") + " limit=" + limit.ToString("F5") + (pass ? " OK" : " FAIL"));
             if (!pass) { Debug.LogError("[RoomRender] FAIL " + label + "." + r.name + ": surface smear score " + score.ToString("F5") + " over the limit"); ok = false; }
         }
+        return ok;
+    }
+
+    // Near-white share (control-room polish U2, KTD4): bloom and HDR fixtures must not wash the seat and stand frames out. A pixel is near-white when
+    // all three channels are at least NearWhiteChannel of 255. Measured at 0.00000 before and after the lighting pass in both views; the limit is that plus a margin.
+    internal const byte NearWhiteChannel = 230;
+    internal const double MaxNearWhiteShare = 0.005;
+
+    private static bool NearWhiteScan(Texture2D tex, string label)
+    {
+        if (label != "seat" && label != "stand" && label != "seat-tier-top") return true;
+        Color32[] px = tex.GetPixels32();
+        int white = 0;
+        for (int i = 0; i < px.Length; i++)
+            if (px[i].r >= NearWhiteChannel && px[i].g >= NearWhiteChannel && px[i].b >= NearWhiteChannel) white++;
+        double share = px.Length > 0 ? (double)white / px.Length : 0.0;
+        bool ok = share <= MaxNearWhiteShare;
+        Debug.Log("[RoomRender] nearwhite " + label + " share=" + share.ToString("F5") + " limit=" + MaxNearWhiteShare.ToString("F5") + (ok ? " OK" : " FAIL"));
+        if (!ok) Debug.LogError("[RoomRender] FAIL " + label + ": " + (share * 100.0).ToString("F2") + "% of pixels are near-white (washed out)");
         return ok;
     }
 

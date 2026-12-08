@@ -3,6 +3,7 @@ using UnityEngine;
 using TMPro;
 using ReactorSim;
 using ReactorSim.Instruments;
+using ReactorSim.View3D;
 
 // Phase 2 CRT screen (KTD4, KTD7): world-space TextMeshPro laid on the face of a CRT_* mesh. The page text comes from
 // CrtPages (pure logic: a fixed Columns x RowBudget grid with a header band, status row and big key readouts). The
@@ -51,9 +52,40 @@ public class CrtScreenRenderer : MonoBehaviour
         ScreenFocus.Unregister(this);
     }
 
+    // CRT text glow (control-room polish U3, KTD5). TextMeshPro vertex colours are 8-bit and cannot exceed 1, so the HDR gain rides on the
+    // material face colour (_FaceColor multiplies the vertex colour in the SDF shader). One material is shared by every CRT, so the screens
+    // still draw in the same batches. The gain is DisplayGlow's CrtText target on tiers with post-processing (the text blooms) and exactly 1
+    // on the others, so the phosphor keeps its own colour with no hue shift to white.
+    private static Material sharedGlow;
+    private static int appliedPostState = -1;   // -1 unset, 0 off, 1 on
+
+    private static void UseSharedGlowMaterial(TextMeshPro text)
+    {
+        if (sharedGlow == null)
+        {
+            sharedGlow = new Material(text.fontSharedMaterial) { name = text.fontSharedMaterial.name + " (CRT glow)", hideFlags = HideFlags.HideAndDontSave };
+            appliedPostState = -1;
+        }
+        text.fontSharedMaterial = sharedGlow;
+        RefreshGlowGain();
+    }
+
+    /// <summary>Re-applies the CRT text gain when the active quality tier's post-processing state changed (CameraPostProcessing runs this through Update).</summary>
+    public static void RefreshGlowGain()
+    {
+        if (sharedGlow == null) return;
+        bool post = CameraSetup.SupportsPost;
+        int state = post ? 1 : 0;
+        if (state == appliedPostState) return;
+        appliedPostState = state;
+        float g = DisplayGlow.GainF(GlowClass.CrtText, post);
+        sharedGlow.SetVector(ShaderUtilities.ID_FaceColor, new Vector4(g, g, g, 1f));   // the face colour property takes the gain on every channel
+    }
+
     private void Update()
     {
         if (bridge == null || bridge.Sim == null) return;
+        RefreshGlowGain();
         if (!placed) Place();
         if (Text == null) return;
         if (Time.unscaledTime < nextRefresh) return;
@@ -154,6 +186,7 @@ public class CrtScreenRenderer : MonoBehaviour
         Text.enableAutoSizing = false;
         Text.alignment = TextAlignmentOptions.TopLeft;
         Text.color = phosphor;
+        UseSharedGlowMaterial(Text);
         Text.richText = true;   // CrtPages marks big key rows with <size=..%>; it escapes '<' in the data text
         Text.textWrappingMode = TextWrappingModes.NoWrap;
         Text.overflowMode = TextOverflowModes.Overflow;
