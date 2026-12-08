@@ -110,7 +110,14 @@ public static class UrpSetup
         bloom.scatter.Override(BloomScatter);
         bloom.clamp.Override(BloomClamp);
         bloom.highQualityFiltering.Override(false);
-        profile.components.RemoveAll(c => c is Vignette);   // the vignette is control-room only (EnsureRoomProfile); hall and wing keep their own look
+        profile.components.RemoveAll(c => c is Vignette);
+        foreach (UnityEngine.Object sub in AssetDatabase.LoadAllAssetsAtPath(GlobalProfilePath))   // also sweeps a Vignette orphaned by an earlier RemoveAll
+        {
+            if (!(sub is Vignette)) continue;
+            AssetDatabase.RemoveObjectFromAsset(sub);
+            UnityEngine.Object.DestroyImmediate(sub, true);
+        }
+        // the vignette is control-room only (EnsureRoomProfile); hall and wing keep their own look
         if (!profile.TryGet(out Tonemapping tonemapping)) tonemapping = profile.Add<Tonemapping>(true);
         tonemapping.active = true;
         tonemapping.mode.Override(TonemappingMode.Neutral);
@@ -159,6 +166,7 @@ public static class UrpSetup
     {
         VolumeProfile profile = EnsureRoomProfile();
         var go = new GameObject("ControlRoomVolume");
+        go.layer = 2;   // Ignore Raycast: the trigger box must not swallow click rays; Volume lookup still sees it (CameraSetup volumeLayerMask = ~0)
         go.transform.SetParent(parent, true);
         go.transform.position = bounds.center;
         var box = go.AddComponent<BoxCollider>();
