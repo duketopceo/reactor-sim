@@ -15,14 +15,8 @@ public static class UserSettings
     private const string ChecklistHiddenKey = "reactorsim.checklistHidden";
     private const string InvertYKey = "reactorsim.invertY";
 
-    private const string MasterVolumeKey = "reactorsim.volume.master";
-    private const string PlantVolumeKey = "reactorsim.volume.plant";
-    private const string AlarmVolumeKey = "reactorsim.volume.alarms";
-    private const string VoiceVolumeKey = "reactorsim.volume.voice";
-
     private static bool loaded;
-    private static float? masterVolume, plantVolume, alarmVolume, voiceVolume;
-    private static bool alarmMuted;
+    private static AudioCategories audio = AudioCategories.Defaults;
     private static bool invertY;
     private static ReactorSim.Controls.InputTuning tuning;
     private static bool checklistHidden;
@@ -59,45 +53,29 @@ public static class UserSettings
         set { Load(); shakeIntensity = OperatorMath.ClampShakeIntensity(value); Store(ShakeKey, shakeIntensity); }
     }
 
-    /// <summary>Master volume 0-1 (applied to the listener); full when never set.</summary>
-    public static float MasterVolume
-    {
-        get { Load(); return masterVolume ?? AudioCategories.DefaultLevel; }
-        set { Load(); masterVolume = AudioCategories.Clamp(value); Store(MasterVolumeKey, masterVolume.Value); }
-    }
-
-    /// <summary>Plant sound category volume 0-1; full when never set.</summary>
-    public static float PlantVolume
-    {
-        get { Load(); return plantVolume ?? AudioCategories.DefaultLevel; }
-        set { Load(); plantVolume = AudioCategories.Clamp(value); Store(PlantVolumeKey, plantVolume.Value); }
-    }
-
-    /// <summary>Alarm sound category volume 0-1; full when never set.</summary>
-    public static float AlarmVolume
-    {
-        get { Load(); return alarmVolume ?? AudioCategories.DefaultLevel; }
-        set { Load(); alarmVolume = AudioCategories.Clamp(value); Store(AlarmVolumeKey, alarmVolume.Value); }
-    }
-
-    /// <summary>Voice category volume 0-1; full when never set.</summary>
-    public static float VoiceVolume
-    {
-        get { Load(); return voiceVolume ?? AudioCategories.DefaultLevel; }
-        set { Load(); voiceVolume = AudioCategories.Clamp(value); Store(VoiceVolumeKey, voiceVolume.Value); }
-    }
-
-    /// <summary>The pause menu's alarm mute: overrides the Alarms slider, lasts for the session (not saved).</summary>
-    public static bool AlarmMuted
-    {
-        get { return alarmMuted; }
-        set { alarmMuted = value; Version++; }
-    }
-
-    /// <summary>Master and category levels as one pure value (what every audio source multiplies in).</summary>
+    /// <summary>
+    /// Every audio group's slider level and mute as one pure value. The mixer applies it (MixerBus.Apply); full and unmuted when
+    /// never set. Levels and mutes persist; an absent key reads as the default.
+    /// </summary>
     public static AudioCategories Audio
     {
-        get { Load(); return AudioCategories.FromStored(masterVolume, plantVolume, alarmVolume, voiceVolume, alarmMuted); }
+        get { Load(); return audio; }
+    }
+
+    /// <summary>Sets one group's 0-1 slider level and saves it.</summary>
+    public static void SetAudioLevel(AudioGroup group, float level)
+    {
+        Load();
+        audio = audio.WithLevel(group, level);
+        Store(AudioGroups.VolumeKey(group), audio.Level(group));
+    }
+
+    /// <summary>Sets one group's mute and saves it.</summary>
+    public static void SetAudioMuted(AudioGroup group, bool muted)
+    {
+        Load();
+        audio = audio.WithMuted(group, muted);
+        Store(AudioGroups.MuteKey(group), muted ? 1f : 0f);
     }
 
     /// <summary>True when mouse-look pitch is inverted (default: mouse up looks up).</summary>
@@ -154,16 +132,13 @@ public static class UserSettings
         shakeIntensity = OperatorMath.ClampShakeIntensity(Read(ShakeKey, OperatorMath.ShakeIntensityDefault));
         checklistHidden = Read(ChecklistHiddenKey, 0f) > 0.5f;
         invertY = Read(InvertYKey, 0f) > 0.5f;
-        masterVolume = ReadOptional(MasterVolumeKey);
-        plantVolume = ReadOptional(PlantVolumeKey);
-        alarmVolume = ReadOptional(AlarmVolumeKey);
-        voiceVolume = ReadOptional(VoiceVolumeKey);
+        audio = AudioCategories.FromStore(ReadOptional);
     }
 
-    // A key that was never written reads as null (the default), so older installs and a blocked PlayerPrefs stay full volume.
+    // A key that was never written reads as null (the default), so older installs and a blocked PlayerPrefs stay full volume and unmuted.
     private static float? ReadOptional(string key)
     {
-        try { return PlayerPrefs.HasKey(key) ? AudioCategories.Clamp(PlayerPrefs.GetFloat(key)) : (float?)null; }
+        try { return PlayerPrefs.HasKey(key) ? PlayerPrefs.GetFloat(key) : (float?)null; }
         catch (System.Exception) { return null; }
     }
 
