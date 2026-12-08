@@ -6,7 +6,8 @@ using UnityEngine;
 // auto-named M_* map by name. Baked trim sheets (Blender/scripts/bake_trim_sheets.py,
 // synced to Assets/Blender/Textures/) are bound onto the matching imported materials:
 //   T_<mat>_BaseColor -> _BaseMap (and _MainTex when present), T_<mat>_MetallicSmoothness -> _MetallicGlossMap (smoothness in its alpha),
-//   T_<mat>_Emission -> _EmissionMap. Missing textures leave the FBX constants in place.
+//   T_<mat>_Emission -> _EmissionMap, T_<mat>_Normal -> _BumpMap (+ _NORMALMAP), T_<mat>_Occlusion -> _OcclusionMap (+ _OCCLUSIONMAP).
+// Missing textures leave the FBX constants in place. BindDetailMaps is shared with the builders that bind the floor and concrete sets.
 public class BlenderAssetPostprocessor : AssetPostprocessor
 {
     const string ModelDir = "Assets/Blender/";
@@ -18,9 +19,41 @@ public class BlenderAssetPostprocessor : AssetPostprocessor
         "M_CrtScreen", "M_GaugeFace", "M_AnnunciatorEmissive", "M_ContainmentGlass",
     };
 
-    static readonly string[] MapSuffixes = { "_BaseColor", "_MetallicSmoothness", "_Emission" };
+    static readonly string[] MapSuffixes = { "_BaseColor", "_MetallicSmoothness", "_Emission", "_Normal", "_Occlusion" };
 
     static string TexPath(string material, string suffix) => TextureDir + "T_" + material + suffix + ".png";
+
+    // Normal and occlusion maps of a set (T_<set>_Normal / T_<set>_Occlusion) onto a URP Lit material, with the keywords the shader
+    // needs. URP Lit transforms every map with _BaseMap_ST, so a tiling set through mainTextureScale applies to these too. Returns true
+    // when both maps were found and bound; a material that is not URP Lit, or a missing map, is left alone.
+    internal static bool BindDetailMaps(Material material, string set)
+    {
+        if (material == null || !ControlRoomSceneBuilder.IsUrpLit(material)) return false;
+        var normal = AssetDatabase.LoadAssetAtPath<Texture2D>(TexPath(set, "_Normal"));
+        var occlusion = AssetDatabase.LoadAssetAtPath<Texture2D>(TexPath(set, "_Occlusion"));
+        if (normal != null)
+        {
+            material.SetTexture("_BumpMap", normal);
+            material.SetFloat("_BumpScale", 1f);
+            material.EnableKeyword("_NORMALMAP");
+        }
+        if (occlusion != null)
+        {
+            material.SetTexture("_OcclusionMap", occlusion);
+            material.SetFloat("_OcclusionStrength", 1f);
+            material.EnableKeyword("_OCCLUSIONMAP");
+        }
+        return normal != null && occlusion != null;
+    }
+
+    // The builders must not leave a surface without its maps: a false from BindDetailMaps (a material that is not URP Lit, or a missing map)
+    // fails the scene build, so a skipped bind cannot leave CI green.
+    internal static void RequireDetailMaps(Material material, string set, string caller)
+    {
+        if (!BindDetailMaps(material, set))
+            throw new System.InvalidOperationException("[" + caller + "] detail maps (" + set + ") not bound on " + (material != null ? material.name : "null")
+                + ": the material is not URP Lit or T_" + set + "_Normal / T_" + set + "_Occlusion is missing");
+    }
 
     public void OnPreprocessModel()
     {
@@ -47,12 +80,16 @@ public class BlenderAssetPostprocessor : AssetPostprocessor
     {
         if (!assetPath.StartsWith(TextureDir)) return;
         var importer = (TextureImporter)assetImporter;
-        importer.textureType = TextureImporterType.Default;
+        bool normal = assetPath.EndsWith("_Normal.png");
+        bool occlusion = assetPath.EndsWith("_Occlusion.png");
+        importer.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
         importer.mipmapEnabled = true;
-        importer.maxTextureSize = 1024;
-        // Metallic/smoothness is data, not color; the atlas and albedo/emission are sRGB.
-        importer.sRGBTexture = !assetPath.EndsWith("_MetallicSmoothness.png");
-        importer.alphaSource = TextureImporterAlphaSource.FromInput;
+        importer.maxTextureSize = 1024;   // KTD8: 1024 for surface sets; small props are authored at 512
+        importer.textureCompression = TextureImporterCompression.Compressed;   // standard compression
+        // Metallic/smoothness, normal and occlusion are data, not colour; the atlas, albedo and emission are sRGB.
+        importer.sRGBTexture = !(normal || occlusion || assetPath.EndsWith("_MetallicSmoothness.png"));
+        // Occlusion carries no alpha: opaque input compresses to the half-size format.
+        importer.alphaSource = occlusion || normal ? TextureImporterAlphaSource.None : TextureImporterAlphaSource.FromInput;
     }
 
     // ImportViaMaterialDescription (this project's FBX mode) builds materials here.
@@ -93,6 +130,8 @@ public class BlenderAssetPostprocessor : AssetPostprocessor
             material.EnableKeyword("_METALLICGLOSSMAP");       // Standard
         }
 
+        bool detail = BindDetailMaps(material, name);
+
         var emission = AssetDatabase.LoadAssetAtPath<Texture2D>(TexPath(name, "_Emission"));
         if (emission != null && material.HasProperty("_EmissionMap"))
         {
@@ -104,7 +143,7 @@ public class BlenderAssetPostprocessor : AssetPostprocessor
             material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
         }
 
-        if (baseColor != null || metalSmooth != null || emission != null)
+        if (baseColor != null || metalSmooth != null || emission != null || detail)
             Debug.Log($"[BlenderAssetPostprocessor] trim sheet bound: {name} ({assetPath})");
         else
             Debug.Log($"[BlenderAssetPostprocessor] no trim sheet yet for {name} ({assetPath})");
@@ -112,7 +151,8 @@ public class BlenderAssetPostprocessor : AssetPostprocessor
 
     // Batchmode check: -executeMethod BlenderAssetPostprocessor.VerifyTrimSheets
     // Re-imports the Blender FBXes (textures first), then fails if any master
-    // material present in them has no baked albedo/metallic map bound.
+    // material present in them has no baked albedo, metallic, normal or occlusion map bound (with its keyword on), then checks the
+    // texture memory against the KTD8 budget.
     public static void VerifyTrimSheets()
     {
         AssetDatabase.ImportAsset(TextureDir.TrimEnd('/'), ImportAssetOptions.ImportRecursive | ImportAssetOptions.ForceSynchronousImport);
@@ -127,12 +167,86 @@ public class BlenderAssetPostprocessor : AssetPostprocessor
                 checkedCount++;
                 var main = m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap") : m.GetTexture("_MainTex");
                 var ms = m.HasProperty("_MetallicGlossMap") ? m.GetTexture("_MetallicGlossMap") : null;
-                bool ok = main != null && ms != null;
+                var bump = m.HasProperty("_BumpMap") ? m.GetTexture("_BumpMap") : null;
+                var occ = m.HasProperty("_OcclusionMap") ? m.GetTexture("_OcclusionMap") : null;
+                bool bumpOn = bump != null && m.IsKeywordEnabled("_NORMALMAP");
+                bool occOn = occ != null && m.IsKeywordEnabled("_OCCLUSIONMAP");
+                bool ok = main != null && ms != null && bumpOn && occOn
+                    && bump.name == "T_" + m.name + "_Normal" && occ.name == "T_" + m.name + "_Occlusion";
                 if (!ok) failures++;
-                Debug.Log($"[VerifyTrimSheets] {(ok ? "OK  " : "FAIL")} {path} :: {m.name} albedo={(main ? main.name : "-")} metal={(ms ? ms.name : "-")}");
+                Debug.Log($"[VerifyTrimSheets] {(ok ? "OK  " : "FAIL")} {path} :: {m.name} albedo={(main ? main.name : "-")} metal={(ms ? ms.name : "-")} normal={(bump ? bump.name : "-")}{(bumpOn ? "" : "(keyword off)")} occlusion={(occ ? occ.name : "-")}{(occOn ? "" : "(keyword off)")}");
             }
         }
         Debug.Log($"[VerifyTrimSheets] {checkedCount} master materials checked, {failures} failures");
+        failures += VerifyDetailImports();
+        failures += VerifyTextureBudget();
         if (Application.isBatchMode) EditorApplication.Exit(failures == 0 && checkedCount > 0 ? 0 : 1);
+    }
+
+    // Every surface set the builders bind (the masters plus the floor and hall concrete) has both maps, imported as data
+    // (normal map type for normals, sRGB off for occlusion), mipmapped and within the size cap.
+    static string[] DetailSets()
+    {
+        var sets = new System.Collections.Generic.List<string>(MasterMaterials) { "FloorSpeckle", "HallConcrete" };
+        return sets.ToArray();
+    }
+
+    // Bake table (Blender/scripts/bake_trim_sheets.py): the four surface masters are 1024 px, every other set is 512 px.
+    static int ExpectedSourceSize(string set)
+    {
+        return set == "M_PanelSlate" || set == "M_ConsoleBeige" || set == "M_BrushedSteel" || set == "M_DarkRubber" ? 1024 : 512;
+    }
+
+    // Width of the PNG on disk (IHDR bytes 16..19, big endian), or -1 when the file is missing or not a PNG.
+    static int SourceWidth(string assetPath)
+    {
+        string full = System.IO.Path.GetFullPath(assetPath);
+        if (!System.IO.File.Exists(full)) return -1;
+        byte[] head = new byte[24];
+        using (var fs = System.IO.File.OpenRead(full))
+            if (fs.Read(head, 0, 24) < 24 || head[1] != (byte)'P' || head[2] != (byte)'N' || head[3] != (byte)'G') return -1;
+        return (head[16] << 24) | (head[17] << 16) | (head[18] << 8) | head[19];
+    }
+
+    static int VerifyDetailImports()
+    {
+        int bad = 0;
+        foreach (var set in DetailSets())
+        {
+            var n = AssetImporter.GetAtPath(TexPath(set, "_Normal")) as TextureImporter;
+            var o = AssetImporter.GetAtPath(TexPath(set, "_Occlusion")) as TextureImporter;
+            int want = ExpectedSourceSize(set);
+            int nw = SourceWidth(TexPath(set, "_Normal")), ow = SourceWidth(TexPath(set, "_Occlusion"));
+            bool ok = n != null && o != null
+                && n.textureType == TextureImporterType.NormalMap && n.mipmapEnabled && n.maxTextureSize <= 1024
+                && o.textureType == TextureImporterType.Default && !o.sRGBTexture && o.mipmapEnabled && o.maxTextureSize <= 1024
+                && n.textureCompression == TextureImporterCompression.Compressed && o.textureCompression == TextureImporterCompression.Compressed
+                && nw == want && ow == want;
+            if (!ok) bad++;
+            Debug.Log($"[VerifyTrimSheets] {(ok ? "OK  " : "FAIL")} import {set} normal={(n != null ? n.textureType + "/" + n.textureCompression : "missing")} occlusion={(o != null ? (o.sRGBTexture ? "sRGB" : "linear") + "/" + o.textureCompression : "missing")} source={nw}/{ow} expected={want}");
+        }
+        return bad;
+    }
+
+    // KTD8: total new texture memory (the normal and occlusion maps, at the size the importer produced) stays under 64 MB. The plan ceiling is
+    // 64 MB; the gate holds the measured 11.02 MB plus margin, so a regression to uncompressed or oversized maps fails it.
+    const long PlanCeilingBytes = 64L * 1024 * 1024;
+    const long DetailBudgetBytes = 16L * 1024 * 1024;
+
+    static int VerifyTextureBudget()
+    {
+        long total = 0;
+        foreach (var set in DetailSets())
+            foreach (var suffix in new[] { "_Normal", "_Occlusion" })
+            {
+                var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(TexPath(set, suffix));
+                if (tex == null) continue;
+                long bytes = UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(tex);
+                total += bytes;
+                Debug.Log($"[VerifyTrimSheets] texture {tex.name} {tex.width}x{tex.height} {tex.format} {bytes / 1024.0:F0} KB");
+            }
+        bool ok = total > 0 && total < DetailBudgetBytes;
+        Debug.Log($"[VerifyTrimSheets] {(ok ? "OK  " : "FAIL")} new texture memory {total / 1048576.0:F2} MB of {DetailBudgetBytes / 1048576} MB budget (plan ceiling {PlanCeilingBytes / 1048576} MB)");
+        return ok ? 0 : 1;
     }
 }

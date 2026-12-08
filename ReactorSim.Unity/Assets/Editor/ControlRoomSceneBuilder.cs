@@ -673,7 +673,7 @@ public static class ControlRoomSceneBuilder
         var m = new Material(sh) { name = name };
         m.color = colour;
         SetBaseColour(m, colour);
-        if (fade) MakeTransparent(m, emissive);
+        if (fade) { MakeTransparent(m, emissive); SetNoReflections(m); SetMetalGloss(m, 0f, 0f); }   // glass and water do not mirror the room (the keyword alone leaves the sheen; Linear made it read as white fog)
         if (emissive && m.HasProperty("_EmissionColor"))
         {
             m.EnableKeyword("_EMISSION");
@@ -894,6 +894,7 @@ public static class ControlRoomSceneBuilder
             }
             SetBaseColour(copy, copy.color);
             SetMetalGloss(copy, 0f, 0.25f);
+            if (speckle != null) BlenderAssetPostprocessor.RequireDetailMaps(copy, "FloorSpeckle", "Phase2SceneBuilder");
             mats[i] = copy;
         }
         r.sharedMaterials = mats;
@@ -960,6 +961,42 @@ public static class ControlRoomSceneBuilder
         RenderSettings.ambientEquatorColor = ThemeColors.ToColor(RoomLighting.AmbientEquator);
         RenderSettings.ambientGroundColor = ThemeColors.ToColor(RoomLighting.AmbientGround);
         RenderSettings.ambientIntensity = RoomLighting.AmbientIntensity;
+        RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom;
+        RenderSettings.customReflection = BuildRoomReflection();
+        RenderSettings.reflectionIntensity = 0.8f;
+    }
+
+    // Linear colour space (U13): the default sky is a bright blue procedural sky, so smooth metal and gauge faces mirrored a blue
+    // daylight that does not exist inside the plant, and read dark navy up close. The room reflects its own ambient gradient instead.
+    private const string RoomReflectionPath = "Assets/Scenes/Bootstrap/RoomReflection.asset";
+    private const int RoomReflectionSize = 16;
+
+    private static Cubemap BuildRoomReflection()
+    {
+        Color sky = ThemeColors.ToColor(RoomLighting.AmbientSky), equator = ThemeColors.ToColor(RoomLighting.AmbientEquator), ground = ThemeColors.ToColor(RoomLighting.AmbientGround);
+        var cube = new Cubemap(RoomReflectionSize, TextureFormat.RGBA32, true, false) { name = "RoomReflection" };
+        for (int f = 0; f < 6; f++)
+        {
+            for (int y = 0; y < RoomReflectionSize; y++)
+            {
+                for (int x = 0; x < RoomReflectionSize; x++)
+                {
+                    float u = (x + 0.5f) / RoomReflectionSize * 2f - 1f, v = (y + 0.5f) / RoomReflectionSize * 2f - 1f;
+                    CubemapFace face = (CubemapFace)f;
+                    float dy = face == CubemapFace.PositiveY ? 1f : face == CubemapFace.NegativeY ? -1f : v;
+                    float t = dy / Mathf.Sqrt(1f + u * u + v * v);
+                    Color c = t >= 0f ? Color.Lerp(equator, sky, t) : Color.Lerp(equator, ground, -t);
+                    c.a = 1f;
+                    cube.SetPixel((CubemapFace)f, x, y, c);
+                }
+            }
+        }
+        cube.Apply(true, false);
+        var existing = AssetDatabase.LoadAssetAtPath<Cubemap>(RoomReflectionPath);
+        if (existing == null) AssetDatabase.CreateAsset(cube, RoomReflectionPath);
+        else { EditorUtility.CopySerialized(cube, existing); EditorUtility.SetDirty(existing); }   // the asset keeps its guid across rebuilds
+        AssetDatabase.SaveAssets();
+        return AssetDatabase.LoadAssetAtPath<Cubemap>(RoomReflectionPath);
     }
 
     private static void NormaliseRoomLight(Light light)

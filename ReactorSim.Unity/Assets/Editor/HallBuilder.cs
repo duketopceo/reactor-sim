@@ -53,13 +53,18 @@ public static class HallBuilder
             m.EnableKeyword("_EMISSION");
             m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Glow(glowShare));
-            if (concreteMap != null) m.mainTexture = concreteMap;
+            if (concreteMap != null) { m.mainTexture = concreteMap; BlenderAssetPostprocessor.RequireDetailMaps(m, "HallConcrete", "HallBuilder"); }
+            ControlRoomSceneBuilder.SetNoReflections(m); ControlRoomSceneBuilder.SetMetalGloss(m, 0f, 0f);   // a dim pool wall must not mirror the room: in Linear the grazing sheen washed the teal water to grey
             return m;
         }
         Material underwaterWall = DimTextured("M_HallUnderwater", new[] { 0.025f, 0.075f, 0.095f }, 0.06f);
         Material basin = DimTextured("M_PoolBasin", new[] { 0.035f, 0.085f, 0.105f }, 0.05f);
         Material deck = makeMaterial("M_HallDeck", ConcreteTint(HallPalette.Deck, concreteMap != null), false, false);
-        if (concreteMap != null) { concrete.mainTexture = concreteMap; deck.mainTexture = concreteMap; }
+        if (concreteMap != null)
+        {
+            concrete.mainTexture = concreteMap; deck.mainTexture = concreteMap;
+            BlenderAssetPostprocessor.RequireDetailMaps(concrete, "HallConcrete", "HallBuilder"); BlenderAssetPostprocessor.RequireDetailMaps(deck, "HallConcrete", "HallBuilder");
+        }
         Tune(deck, 0f, 0.12f);
         // The rack ledge face is the tallest flat wall the window sees, so it takes the same dim textured treatment as the basin, a shade
         // lighter so the racks standing on it keep their contrast.

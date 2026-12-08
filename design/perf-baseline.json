@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "u13_note": "top batches re-measured after the Linear colour-space switch (U13): five scene builds (each re-bakes occlusion) gave 9, 9, 11, 13, 13; median 11, so the baseline moves 7 -> 11 and the gate limit becomes 16. Every other gated view stayed inside its previous spread; setpass_calls and triangles did not move.",
   "note": "URP baseline (Forward, Medium and up renderer with post-processing: bloom and tonemapping on every camera). Editor play mode, 1600x900, one camera per view, median over 300 frames after 60 warm-up frames; each number is the median of three PERF=1 runs. Batches and setpass_calls gate at baseline * (1 + tolerance) with an absolute floor; triangles gate only on wing views; frame_ms_* are informational and never fail. URP counts SRP Batcher batches, so the numbers are not comparable with the built-in history below. Regenerate with PERF=1 UNITY_EXE=... bash scripts/ci.sh (RenderPerf.Run), three runs, and copy the medians from out/perf.",
   "unity": "6000.6.11f1",
   "tolerance": {
@@ -39,7 +40,7 @@
     "top": {
       "batches": {
         "min": 7,
-        "max": 9
+        "max": 13
       },
       "setpass_calls": {
         "min": 51,
@@ -109,7 +110,7 @@
       "frame_ms_p95": 3.584
     },
     "top": {
-      "batches": 7,
+      "batches": 11,
       "setpass_calls": 51,
       "triangles": 324308,
       "frame_ms_p50": 3.208,
