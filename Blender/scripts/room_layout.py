@@ -547,6 +547,69 @@ def hex_to_linear(h):
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# Cap colours by function (control-room polish KTD8): layout.json cap_classes
+
+def relative_luminance(hex_colour):
+    """WCAG relative luminance of '#rrggbb' (sRGB): linear light, 0 black to 1 white."""
+    r, g, b = hex_to_linear(hex_colour)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def hue_saturation(hex_colour):
+    """-> (hue in degrees 0..360, HSV saturation 0..1) of '#rrggbb'."""
+    h = hex_colour.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    mx, mn = max(r, g, b), min(r, g, b)
+    d = mx - mn
+    if d == 0:
+        return 0.0, 0.0
+    if mx == r:
+        hue = ((g - b) / d) % 6
+    elif mx == g:
+        hue = (b - r) / d + 2
+    else:
+        hue = (r - g) / d + 4
+    return hue * 60.0, d / mx
+
+
+def cap_class(layout, row):
+    """-> class id for a control row: the first rule in layout.json cap_classes.rules matching the row's binding kind or section.
+    Raises ValueError when no rule matches, so a new control cannot ship without a colour."""
+    kind = binding_parts(row)[0]
+    for rule in layout["cap_classes"]["rules"]:
+        if kind in rule.get("kinds", ()) or row["section"] in rule.get("sections", ()):
+            if rule["class"] not in layout["cap_classes"]["classes"]:
+                raise ValueError("cap rule names undefined class %r" % rule["class"])
+            return rule["class"]
+    raise ValueError("%s: no cap class rule covers kind %r in section %r" % (row["id"], kind, row["section"]))
+
+
+def cap_class_errors(layout, rows):
+    """Problems with the cap classes: an unmapped control row, or two classes too close in luminance or (both chromatic) hue."""
+    errors = []
+    cc = layout["cap_classes"]
+    for r in rows:
+        if r["role"] == "control":
+            try:
+                cap_class(layout, r)
+            except ValueError as e:
+                errors.append(str(e))
+    names = sorted(cc["classes"])
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            ha, hb = cc["classes"][a]["hex"], cc["classes"][b]["hex"]
+            dl = abs(relative_luminance(ha) - relative_luminance(hb))
+            if dl < cc["min_luminance_delta"] - 1e-9:
+                errors.append("cap classes %s and %s differ by %.3f in luminance (min %.2f)" % (a, b, dl, cc["min_luminance_delta"]))
+            (h1, s1), (h2, s2) = hue_saturation(ha), hue_saturation(hb)
+            if s1 >= 0.25 and s2 >= 0.25:
+                dh = abs((h1 - h2 + 180.0) % 360.0 - 180.0)
+                if dh < cc["min_hue_delta_deg"] - 1e-9:
+                    errors.append("cap classes %s and %s differ by %.0f deg in hue (min %d)" % (a, b, dh, cc["min_hue_delta_deg"]))
+    return errors
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # Engraved-label fit (KTD8): a label must subtend >= checks.min_text_deg from the row's operating point.
 #
 # Text height H is the cap height. Required H = distance(eye at STAND_<section>, label centre) * tan(min_text_deg).
@@ -719,6 +782,8 @@ def selfcheck(verbose=True):
                           % (r["id"], r["short_label"], f["h"] * 1000, "plate" if f["kind"] == "plate" else "tile lens", floor * 1000,
                              text_advance(f["text"]) * floor / CAP_PER_SIZE * 1000, "plate" if f["kind"] == "plate" else "lens", f["avail"] * 1000))
     limited = [(rid, f) for rid, f in fits.items() if f["h"] < f["h_req"] - 1e-9]
+
+    errors.extend(cap_class_errors(layout, rows))
 
     # 2. pivot names valid against the documented grammar (+ the C# when present)
     kinds, pages, selectors = _csharp_names()

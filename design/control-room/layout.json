@@ -176,6 +176,28 @@
   "min_tile_cap_mm": 11.5,
   "note": "every placed kit gets a label plate below it (above it on the bench); text height per KTD8 for its viewpoint distance"
  },
+ "cap_classes": {
+  "_doc": "Control cap colours by function (control-room polish KTD8). Every control row (role control) maps to exactly one class: the first rule whose `kinds` contains the row's binding kind (the word after intent: or core:) or whose `sections` contains its section wins, so kind rules sit above section rules. hex is the class colour (sRGB). `material` is the Blender material the cap is built with: trip, electrical and auxiliary reuse the existing M_ScramRed, M_GaugeFaceFlat and M_BezelBlack so the desk adds only three draw-call materials (the top view has no setpass headroom); their hex is that material's colour. The six classes differ in relative luminance (WCAG, linear) by at least min_luminance_delta from each other, and the chromatic ones differ in hue by at least min_hue_delta_deg, so they separate in monochrome as well as in colour (InventoryTests.CapClasses_*). Guard covers on guarded switches (K11) are always the protection colour.",
+  "min_luminance_delta": 0.15,
+  "min_hue_delta_deg": 15,
+  "classes": {
+   "trip": {"hex": "#ed3030", "material": "M_ScramRed", "use": "trip and SCRAM"},
+   "protection": {"hex": "#e0df38", "material": "M_CapProtection", "use": "protection arming and re-arming, alarm acknowledge, guard covers"},
+   "reactivity": {"hex": "#ffb21a", "material": "M_CapReactivity", "use": "reactivity and power setpoints"},
+   "flow": {"hex": "#56a8f5", "material": "M_CapFlow", "use": "flow, pressure and level setpoints, pumps and valves"},
+   "electrical": {"hex": "#edefea", "material": "M_GaugeFaceFlat", "use": "generator, breakers and electrical distribution"},
+   "auxiliary": {"hex": "#383f45", "material": "M_BezelBlack", "use": "clock, assistant and mission controls"}
+  },
+  "rules": [
+   {"kinds": ["Scram"], "class": "trip"},
+   {"kinds": ["ResetScram", "ResetBopTrips", "OperatingMode", "AcknowledgeAlarms"], "class": "protection"},
+   {"kinds": ["RodBankTarget", "AllRodsTarget", "BorateRate", "DiluteRate", "HeaterPower", "SteamDemand", "TurbineAutoLoad", "GridDemand"], "class": "reactivity"},
+   {"kinds": ["PauseClock", "ResumeClock", "SetTimeScale", "SkipAhead", "AssistTier", "SelectMission"], "class": "auxiliary"},
+   {"kinds": ["NaohRate", "IonExchangeRate"], "class": "flow"},
+   {"sections": ["electrical"], "class": "electrical"},
+   {"sections": ["primary", "steam", "turbine"], "class": "flow"}
+  ]
+ },
  "title_plate": {
   "kit": "K22",
   "width": 0.4,

@@ -679,6 +679,90 @@ namespace ReactorSim.Core.Tests
             Assert.True(used <= D(layout, "bench", "depth") + 1e-9, "feedwater bench rows need " + used.ToString("F3") + " m, the bench is " + D(layout, "bench", "depth") + " m");
         }
 
+        private static double Luminance(string hex)
+        {
+            Func<int, double> lin = i =>
+            {
+                double v = Convert.ToInt32(hex.Substring(1 + 2 * i, 2), 16) / 255.0;
+                return v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+            };
+            return 0.2126 * lin(0) + 0.7152 * lin(1) + 0.0722 * lin(2);
+        }
+
+        private static void HueSat(string hex, out double hue, out double sat)
+        {
+            double r = Convert.ToInt32(hex.Substring(1, 2), 16) / 255.0, g = Convert.ToInt32(hex.Substring(3, 2), 16) / 255.0, b = Convert.ToInt32(hex.Substring(5, 2), 16) / 255.0;
+            double mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b)), d = mx - mn;
+            sat = mx == 0 ? 0 : d / mx;
+            if (d == 0) { hue = 0; return; }
+            double h = mx == r ? ((g - b) / d) % 6 : (mx == g ? (b - r) / d + 2 : (r - g) / d + 4);
+            hue = (h * 60 + 360) % 360;
+        }
+
+        // The class of a control row: the first cap_classes rule whose kinds name the binding kind or whose sections name the section.
+        private static List<string> CapClassesOf(JsonElement layout, Row r)
+        {
+            string kind = BindingParts(r)[0];
+            var hits = new List<string>();
+            foreach (var rule in layout.GetProperty("cap_classes").GetProperty("rules").EnumerateArray())
+            {
+                bool byKind = rule.TryGetProperty("kinds", out var ks) && ks.EnumerateArray().Any(e => e.GetString() == kind);
+                bool bySection = rule.TryGetProperty("sections", out var ss) && ss.EnumerateArray().Any(e => e.GetString() == r["section"]);
+                if (byKind || bySection) hits.Add(rule.GetProperty("class").GetString());
+            }
+            return hits;
+        }
+
+        [Fact]
+        public void CapClasses_EveryControlRowMapsToADefinedClass()
+        {
+            var layout = LoadJson("layout.json");
+            var classes = layout.GetProperty("cap_classes").GetProperty("classes").EnumerateObject().Select(p => p.Name).ToList();
+            Assert.Equal(6, classes.Count);
+            Assert.Equal(new[] { "auxiliary", "electrical", "flow", "protection", "reactivity", "trip" }, classes.OrderBy(c => c).ToArray());
+            foreach (var r in Load().Where(r => r["role"] == "control"))
+            {
+                var hits = CapClassesOf(layout, r);
+                Assert.True(hits.Count > 0, r + ": no cap class rule covers it");
+                Assert.Contains(hits[0], classes);
+            }
+        }
+
+        [Fact]
+        public void CapClasses_ScramIsTripAndEveryClassIsUsed()
+        {
+            var layout = LoadJson("layout.json");
+            var rows = Load().Where(r => r["role"] == "control").ToList();
+            Assert.Equal("trip", CapClassesOf(layout, rows.Single(r => r.Id == "scram_btn"))[0]);
+            var used = new HashSet<string>(rows.Select(r => CapClassesOf(layout, r)[0]));
+            foreach (var c in layout.GetProperty("cap_classes").GetProperty("classes").EnumerateObject())
+                Assert.True(used.Contains(c.Name), "cap class " + c.Name + " colours no control row");
+        }
+
+        [Fact]
+        public void CapClasses_DifferByLuminanceAsWellAsHue()
+        {
+            var cc = LoadJson("layout.json").GetProperty("cap_classes");
+            double minL = cc.GetProperty("min_luminance_delta").GetDouble(), minH = cc.GetProperty("min_hue_delta_deg").GetDouble();
+            Assert.True(minL >= 0.15 - 1e-9, "the luminance delta gate may be tightened, never weakened below 0.15");
+            var cls = cc.GetProperty("classes").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetProperty("hex").GetString());
+            var names = cls.Keys.OrderBy(n => n).ToList();
+            for (int i = 0; i < names.Count; i++)
+                for (int j = i + 1; j < names.Count; j++)
+                {
+                    double dl = Math.Abs(Luminance(cls[names[i]]) - Luminance(cls[names[j]]));
+                    Assert.True(dl >= minL - 1e-9, names[i] + " and " + names[j] + " differ by only " + dl.ToString("F3") + " in luminance");
+                    double h1, s1, h2, s2;
+                    HueSat(cls[names[i]], out h1, out s1);
+                    HueSat(cls[names[j]], out h2, out s2);
+                    if (s1 >= 0.25 && s2 >= 0.25)
+                    {
+                        double dh = Math.Abs((h1 - h2 + 540) % 360 - 180);
+                        Assert.True(dh >= minH - 1e-9, names[i] + " and " + names[j] + " differ by only " + dh.ToString("F0") + " degrees of hue");
+                    }
+                }
+        }
+
         [Fact]
         public void EachSection_HoldsOnlyItsOwnSystems()
         {

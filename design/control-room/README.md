@@ -67,7 +67,7 @@ glyph advance of the generator's font (`GLYPH_ADV` in `room_layout.py`, measured
 font size), so what the check predicts is what `make_text` builds and nothing is shrunk afterwards.
 `python3 -B Blender/scripts/room_layout.py` fails (`SELFCHECK_FAIL`) when a label would engrave under the floor in
 `layout.json` `label_plate` (`min_cap_mm` 12 on a plate, `min_tile_cap_mm` 11.5 on a tile lens), when a bench gap is wrong,
-when a cell overlaps. `scripts/ci.sh` runs it, and `InventoryLabelTests` checks the
+when a cell overlaps, or when a control row has no cap class. `scripts/ci.sh` runs it, and `InventoryLabelTests` checks the
 same floor in C#. Rows that need more height than the plate or width allows are reported as a note, not an error. The
 full name and live value stay readable in the hover tooltip.
 
@@ -81,6 +81,17 @@ row's front edge and the kits are centred on one band above it, so rows read as 
 rows move to other slots when the bench is too deep or too narrow for the new spacing (the feedwater panel is three rows:
 feed demand and regulating valves, the three pump switches, then the four pump buttons), but ids, bindings and pivot names
 never move: `InventoryTests.DeskRegrid_KeepsEveryRowsIdBindingPivotKitAndPanelOwnership` pins them.
+
+## Cap colours
+
+`layout.json` `cap_classes` colours every control cap by function: `trip` red (SCRAM), `protection` yellow (reset, mode
+selector, alarm acknowledge, and the guard cover of every guarded switch), `reactivity` amber (rods, boron, heaters,
+throttle, auto load, grid demand), `flow` blue (pressure, level and flow setpoints, pumps, valves, NaOH and ion exchange),
+`electrical` white (breakers, governor and voltage), `auxiliary` dark grey (clock, assistant, mission). Rules are ordered
+and the first match on the binding kind or the section wins; a control with no rule fails the self-check. The classes differ
+by at least 0.15 in relative luminance from each other and by at least 15 degrees of hue where both are chromatic, so they
+separate without colour. Trip, electrical and auxiliary reuse `M_ScramRed`, `M_GaugeFaceFlat` and `M_BezelBlack`, because every new material
+is a draw-call cost; the other three are new shared materials `M_CapProtection`, `M_CapReactivity` and `M_CapFlow`.
 
 ## Rollup
 
