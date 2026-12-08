@@ -129,6 +129,14 @@ Exceptions are recorded in the row's `label` as `[type note: ...]`: the sync vol
 generator voltage, field current and the turbine mechanical-power meter are counters (K04) to fit the eye-level row,
 and the PORV button is a K11 toggle although its binding is a momentary button.
 
+## Desk grid
+
+The bench is laid out from data (`kits.json` spacing, `layout.json` grid and label plate): 45 mm between neighbouring cells, 35 mm
+between rows, an extra 80 mm where a row changes functional group, label plates 32 mm tall on one line at each row's front edge with
+the kits centred above them, and bench plates 0.12 m wide (0.08 m on feedwater, 0.11 m on buses). Engraved text is sized from the real
+glyph advance so it is never shrunk by the generator; the floor is 12 mm cap height on a plate and 11.5 mm on a tile lens. The details
+are in `design/control-room/README.md`.
+
 ## Signposting
 
 - Section signs: one lit K21 sign per section hung at 2.75 m over the section's mid angle, text from the section title.

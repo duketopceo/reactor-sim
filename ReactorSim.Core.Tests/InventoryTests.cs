@@ -448,13 +448,55 @@ namespace ReactorSim.Core.Tests
             return section;
         }
 
+        // Width of a kit's label plate: as wide as the kit, never narrower than the grid minimum for the surface. The bench minimum
+        // (grid.bench_min_plate_width, or the panel's own override) is wider so the desk labels can be engraved larger.
+        private static double PlateWidth(JsonElement layout, Kit k, string surface, double? panelBenchMin)
+        {
+            var g = layout.GetProperty("grid");
+            double minimum = g.GetProperty("min_plate_width").GetDouble();
+            if (surface == "bench")
+            {
+                if (panelBenchMin.HasValue) minimum = panelBenchMin.Value;
+                else if (g.TryGetProperty("bench_min_plate_width", out var b)) minimum = b.GetDouble();
+            }
+            return Math.Max(k.W, minimum);
+        }
+
         // Cell size of a placed kit: kit face plus its label plate. Annunciator tiles carry their own text.
-        private static void CellSize(JsonElement layout, Kit k, out double w, out double h)
+        private static void CellSize(JsonElement layout, Kit k, string surface, double? panelBenchMin, out double w, out double h)
         {
             var g = layout.GetProperty("grid");
             bool plate = !g.GetProperty("no_label_plate_kits").EnumerateArray().Any(e => e.GetString() == k.Id);
-            w = plate ? Math.Max(k.W, g.GetProperty("min_plate_width").GetDouble()) : k.W;
+            w = plate ? PlateWidth(layout, k, surface, panelBenchMin) : k.W;
             h = plate ? k.H + D(layout, "label_plate", "height") + D(layout, "label_plate", "gap") : k.H;
+        }
+
+        // The functional group of a row for the bench group gaps: the path above `function` (system / subsystem).
+        private static string GroupOf(Row r) { return r["system"].Trim() + "/" + r["subsystem"].Trim(); }
+
+        private static Dictionary<string, double?> BenchMinPlateByPanel(JsonElement layout)
+        {
+            var d = new Dictionary<string, double?>();
+            foreach (var sec in layout.GetProperty("sections").EnumerateArray())
+                foreach (var p in sec.GetProperty("panels").EnumerateArray())
+                    d[sec.GetProperty("id").GetString() + "/" + p.GetProperty("id").GetString()] =
+                        p.TryGetProperty("bench_min_plate_width", out var v) ? v.GetDouble() : (double?)null;
+            return d;
+        }
+
+        // Gap in front of cell c of a row: the surface gap, none between touching annunciator tiles, and the extra group gap
+        // where a bench row changes functional group.
+        private static double GapBefore(JsonElement kitsJson, List<Row> cells, int c, string surface)
+        {
+            if (c == 0) return 0;
+            if (cells[c]["kit"] == "K05" && cells[c - 1]["kit"] == "K05") return 0;
+            var sp = kitsJson.GetProperty("spacing");
+            double minGap = sp.GetProperty("min_gap").GetDouble();
+            double bench = sp.TryGetProperty("bench_gap", out var bg) ? bg.GetDouble() : minGap;
+            double group = sp.TryGetProperty("group_gap", out var gg) ? gg.GetDouble() : 0;
+            double g = surface == "bench" ? bench : minGap;
+            if (surface == "bench" && GroupOf(cells[c]) != GroupOf(cells[c - 1])) g += group;
+            return g;
         }
 
         [Fact]
@@ -508,7 +550,10 @@ namespace ReactorSim.Core.Tests
             var layout = LoadJson("layout.json");
             var kits = LoadKits();
             var rows = Load();
-            double gap = D(LoadJson("kits.json"), "spacing", "min_gap");
+            var kitsJson = LoadJson("kits.json");
+            double gap = D(kitsJson, "spacing", "min_gap");
+            double benchRowGap = kitsJson.GetProperty("spacing").TryGetProperty("bench_row_gap", out var brg) ? brg.GetDouble() : gap;
+            var benchMin = BenchMinPlateByPanel(layout);
             double margin = D(layout, "grid", "edge_margin");
             double plateW = D(layout, "title_plate", "width");
             double benchH = D(layout, "bench", "depth");
@@ -539,13 +584,12 @@ namespace ReactorSim.Core.Tests
                         for (int c = 0; c < cells.Count; c++)
                         {
                             double w, h;
-                            CellSize(layout, kits[cells[c]["kit"]], out w, out h);
-                            rowW += w;
+                            CellSize(layout, kits[cells[c]["kit"]], surf.Key, benchMin[grp.Key], out w, out h);
+                            rowW += w + GapBefore(kitsJson, cells, c, surf.Key);
                             rowH = Math.Max(rowH, h);
-                            if (c > 0) rowW += (cells[c]["kit"] == "K05" && cells[c - 1]["kit"] == "K05") ? 0 : gap;
                         }
                         Assert.True(rowW + 2 * margin <= pw + 1e-9, grp.Key + " " + surf.Key + " row " + line.Key + ": needs " + (rowW + 2 * margin).ToString("F3") + " m, panel is " + pw.ToString("F3"));
-                        if (surf.Key == "bench") { benchUsed += rowH + (benchRows++ > 0 ? gap : 0); }
+                        if (surf.Key == "bench") { benchUsed += rowH + (benchRows++ > 0 ? benchRowGap : 0); }
                         else if (line.Key < annRows)
                         {
                             Assert.True(cells.All(c => c["kit"] == "K05"), grp.Key + ": vert row " + line.Key + " is in the annunciator band but holds non-tile kits");
@@ -565,6 +609,74 @@ namespace ReactorSim.Core.Tests
                     }
                 }
             }
+        }
+
+        // ---- control-room polish U4/U5: the desk re-grid and the cap colours ----------------------------------------------
+
+        [Fact]
+        public void DeskRegrid_KeepsEveryRowsIdBindingPivotKitAndPanelOwnership()
+        {
+            var rows = Load();
+            var pinned = InventoryContractSnapshot.ById();
+            Assert.Equal(pinned.Count, rows.Count);
+            foreach (var r in rows)
+            {
+                Assert.True(pinned.ContainsKey(r.Id), r + ": row id is not in the pinned contract (ids may not change)");
+                var f = pinned[r.Id];
+                Assert.True(f[1] == r["role"], r + ": role moved from " + f[1] + " to " + r["role"]);
+                Assert.True(f[2] == r["kit"], r + ": kit moved from " + f[2] + " to " + r["kit"]);
+                Assert.True(f[3] == r["binding"], r + ": binding moved from " + f[3] + " to " + r["binding"]);
+                Assert.True(f[4] == r["range_or_positions"], r + ": range moved from " + f[4] + " to " + r["range_or_positions"]);
+                Assert.True(f[5] == r["readiness"], r + ": readiness moved from " + f[5] + " to " + r["readiness"]);
+                Assert.True(f[6] == r["section"] && f[7] == r["panel"], r + ": panel ownership moved from " + f[6] + "/" + f[7]);
+                Assert.True(f[8] == ParseSlot(r).Surface, r + ": surface moved from " + f[8]);
+            }
+            // The pivot names the desk controls carry are built from binding and range, so pinning those pins the names; spot-check the four
+            // pump desk buttons the repair loop presses by id.
+            var byId = rows.ToDictionary(r => r.Id);
+            Assert.Equal("INT_BTN_PumpStartDesk_equip.feed_pump_a_" + byId["feed_pump_a_start"]["range_or_positions"], ControlPivotName(byId["feed_pump_a_start"]));
+            foreach (var id in new[] { "feed_pump_a_start", "feed_pump_a_stop", "feed_pump_b_start", "feed_pump_b_stop" })
+                Assert.True(byId[id]["panel"] == "feedwater" && byId[id]["kit"] == "K19", id + " must stay a K19 desk button on the feedwater panel");
+        }
+
+        [Fact]
+        public void BenchGroupGaps_OpenOnlyBetweenDifferentFunctionGroups()
+        {
+            var kitsJson = LoadJson("kits.json");
+            double bench = D(kitsJson, "spacing", "bench_gap"), group = D(kitsJson, "spacing", "group_gap");
+            Assert.True(bench >= 0.03 && bench <= 0.045 + 1e-9, "bench_gap " + bench + " is outside the 0.03 to 0.045 m range");
+            Assert.True(group >= 0.05, "group_gap " + group + " is too small to read as a group break");
+            foreach (var line in Load().Where(r => ParseSlot(r).Surface == "bench").GroupBy(r => r["section"] + "/" + r["panel"] + "/" + ParseSlot(r).Row))
+            {
+                var cells = line.OrderBy(r => ParseSlot(r).Col).ToList();
+                for (int c = 1; c < cells.Count; c++)
+                {
+                    double g = GapBefore(kitsJson, cells, c, "bench");
+                    bool sameGroup = GroupOf(cells[c]) == GroupOf(cells[c - 1]);
+                    Assert.True(Math.Abs(g - (sameGroup ? bench : bench + group)) < 1e-9,
+                        cells[c] + ": gap " + g + " after " + cells[c - 1].Id + " (same group: " + sameGroup + ")");
+                }
+            }
+        }
+
+        [Fact]
+        public void FeedwaterPanel_StaysInsideTheBenchWithItsPumpButtons()
+        {
+            var layout = LoadJson("layout.json");
+            var kits = LoadKits();
+            var kitsJson = LoadJson("kits.json");
+            var benchMin = BenchMinPlateByPanel(layout);
+            double rowGap = D(kitsJson, "spacing", "bench_row_gap");
+            double used = 0;
+            var rows = Load().Where(r => r["section"] == "steam" && r["panel"] == "feedwater" && ParseSlot(r).Surface == "bench").ToList();
+            var lines = rows.GroupBy(r => ParseSlot(r).Row).OrderBy(g => g.Key).ToList();
+            Assert.True(lines.Count >= 3, "the feedwater panel is restructured into at least three bench rows");
+            foreach (var line in lines)
+            {
+                double h = line.Max(r => { double w, hh; CellSize(layout, kits[r["kit"]], "bench", benchMin["steam/feedwater"], out w, out hh); return hh; });
+                used += h + (used > 0 ? rowGap : 0);
+            }
+            Assert.True(used <= D(layout, "bench", "depth") + 1e-9, "feedwater bench rows need " + used.ToString("F3") + " m, the bench is " + D(layout, "bench", "depth") + " m");
         }
 
         [Fact]

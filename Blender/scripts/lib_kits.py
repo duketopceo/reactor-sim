@@ -120,9 +120,11 @@ def lerp(a, b, t):
 
 
 class Ctx:
-    def __init__(self, kid, ctl_id, root, mover, col, label, label_size=None):
+    def __init__(self, kid, ctl_id, root, mover, col, label, label_size=None, plate_w=None, plate_extra=0.0):
         self.kid, self.ctl_id, self.root, self.mover, self.col, self.label = kid, ctl_id, root, mover, col, label
         self.label_size = label_size  # FONT size for plate / tile text; None = LABEL_TEXT_SIZE (plate) or 0.012 (tile)
+        self.plate_w = plate_w        # label plate width in metres; None = as wide as the kit, at least MIN_PLATE_W
+        self.plate_extra = plate_extra  # extra distance between the kit's edge and its plate (a row's plates share one line)
         self.m = mats()
         fp = FOOTPRINTS.get(kid)
         self.fw = fp["face_w"] if fp else 0.0
@@ -214,8 +216,8 @@ def _label_plate(ctx, text, mount):
     as the kit but at least MIN_PLATE_W (the grid cell width); the text scales down to fit the plate, it never widens it."""
     h, gap = LABEL_PLATE["height"], LABEL_PLATE["gap"]
     t = 0.01  # K22 depth
-    w = max(ctx.fw, MIN_PLATE_W)
-    z = -(ctx.fh / 2.0 + gap + h / 2.0)
+    w = ctx.plate_w if ctx.plate_w is not None else max(ctx.fw, MIN_PLATE_W)
+    z = -(ctx.fh / 2.0 + ctx.plate_extra + gap + h / 2.0)
     plate = ctx.box("LabelPlate", (0, t / 2.0, z), (w, t, h), ctx.m["M_SignPanel"])
     plate["aux"] = 1
     make_text(ctx.col, ctx.nm("LabelText"), text, ctx.label_size or LABEL_TEXT_SIZE, ctx.m["M_GaugeFaceFlat"], ctx.root,
@@ -265,7 +267,7 @@ def _merge_static(ctx):
 def _register(kid):
     def deco(body):
         def builder(ctl_id, pivot_name=None, label=None, parent=None, location=(0, 0, 0), rotation=(0, 0, 0),
-                    out_of_service=False, mount="vertical", label_size=None):
+                    out_of_service=False, mount="vertical", label_size=None, plate_w=None, plate_extra=0.0):
             root_name = "CTL_" + ctl_id
             if root_name in bpy.data.objects:
                 raise ValueError("duplicate kit root " + root_name)
@@ -285,7 +287,7 @@ def _register(kid):
             root["out_of_service"] = bool(out_of_service)
             if label:
                 root["label"] = label
-            ctx = Ctx(kid, ctl_id, root, mover, col, label, label_size)
+            ctx = Ctx(kid, ctl_id, root, mover, col, label, label_size, plate_w, plate_extra)
             body(ctx)
             _merge_static(ctx)
             pose =POSE_CONTRACT.get(kid)
@@ -305,10 +307,10 @@ def _register(kid):
 
 
 def build_kit(kit_id, ctl_id, pivot_name=None, label=None, parent=None, location=(0, 0, 0), rotation=(0, 0, 0),
-              out_of_service=False, mount="vertical", label_size=None):
+              out_of_service=False, mount="vertical", label_size=None, plate_w=None, plate_extra=0.0):
     if kit_id not in BUILDERS:
         raise KeyError("unknown kit id " + kit_id)
-    return BUILDERS[kit_id](ctl_id, pivot_name, label, parent, location, rotation, out_of_service, mount, label_size)
+    return BUILDERS[kit_id](ctl_id, pivot_name, label, parent, location, rotation, out_of_service, mount, label_size, plate_w, plate_extra)
 
 
 # ---------------------------------------------------------------------------------------------------------------

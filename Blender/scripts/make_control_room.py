@@ -224,7 +224,8 @@ def build():
         pl, plan = placements[r["id"]], plans[r["id"]]
         kit_root = build_kit(r["kit"], r["id"], pivot_name=plan["pivot"], label=RL.display_label(r), parent=frames[pl.panel.key],
                              location=(pl.lx, pl.ly, pl.lz), rotation=(math.radians(pl.pitch_deg), 0.0, 0.0),
-                             out_of_service=plan["oos"], mount=pl.mount, label_size=RL.label_text_size(fits[r["id"]]))
+                             out_of_service=plan["oos"], mount=pl.mount, label_size=RL.label_text_size(fits[r["id"]]),
+                             plate_w=RL.plate_width(layout, kits, r["kit"], pl.surface, pl.panel), plate_extra=pl.plate_extra)
         kit_root["short_label"] = r["short_label"]
         kit_root["label"] = r["label"]   # the full name stays the tooltip text; the plate engraves short_label
 

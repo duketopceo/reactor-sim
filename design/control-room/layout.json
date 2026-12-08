@@ -164,13 +164,16 @@
  "grid": {
   "edge_margin": 0.03,
   "min_plate_width": 0.06,
+  "bench_min_plate_width": 0.12,
   "no_label_plate_kits": [
    "K05"
   ]
  },
  "label_plate": {
-  "height": 0.025,
+  "height": 0.032,
   "gap": 0.01,
+  "min_cap_mm": 12.0,
+  "min_tile_cap_mm": 11.5,
   "note": "every placed kit gets a label plate below it (above it on the bench); text height per KTD8 for its viewpoint distance"
  },
  "title_plate": {
@@ -342,7 +345,8 @@
     {
      "id": "feedwater",
      "title": "FEEDWATER",
-     "width": 0.53
+     "width": 0.53,
+     "bench_min_plate_width": 0.08
     }
    ],
    "sign": {
@@ -392,7 +396,8 @@
     {
      "id": "buses",
      "title": "BUSES AND OFFSITE POWER",
-     "width": 1.28
+     "width": 1.28,
+     "bench_min_plate_width": 0.11
     }
    ],
    "sign": {

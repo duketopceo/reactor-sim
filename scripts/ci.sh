@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local CI — the verification contract:
-#   Clean-room scan + scanner self-test -> Core DLL freshness -> Release build (0 warnings) -> xUnit tests -> Runner --scenario all -> Runner --verify
+#   Clean-room scan + scanner self-test -> Core DLL freshness -> Release build (0 warnings) -> xUnit tests -> control room layout self-check -> Runner --scenario all -> Runner --verify
 #   -> [UNITY_EXE set] Unity batchmode scene build + scene drift guard + no-Standard census + trim-sheet binding check.
 # Any failure exits nonzero. Runs on Linux (dotnet 8+) and Git Bash on Windows.
 #   bash scripts/ci.sh
@@ -38,6 +38,9 @@ dotnet build reactor-sim.sln -c Release -warnaserror
 
 say "unit tests (xUnit)"
 dotnet test ReactorSim.Core.Tests -c Release --no-build --nologo
+
+say "control room layout self-check (every label fits its plate at the engraved cap height, grid spacing, cap classes; no SELFCHECK_FAIL)"
+python3 -B Blender/scripts/room_layout.py
 
 say "hall budget gate self-test (an over-budget run must fail)"
 bash scripts/test-check-captures.sh
