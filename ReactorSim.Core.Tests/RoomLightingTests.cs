@@ -122,6 +122,8 @@ public void AmbientStaysAtTheFlatRoomLevel_ForHallAndWing_WhileTheFillsDrop()
             string urp = File.ReadAllText(TestRepo.Find("ReactorSim.Unity", "Assets", "Editor", "UrpSetup.cs"));
             Assert.Contains("vignette.intensity.Override(RoomLighting.VignetteIntensity)", urp);
             Assert.Contains("profile.components.RemoveAll(c => c is Vignette)", urp);   // never on the global profile
+            Assert.Contains("RemoveObjectFromAsset(sub)", urp);   // and no orphan sub-asset left behind
+            Assert.Contains("go.layer = 2;", urp);   // the volume trigger never swallows click rays
             Assert.Contains("volume.isGlobal = false;", urp);
             // The no-post renderer has no post data, so only the post renderer (Medium and up) ever applies the volume.
             Assert.Contains("data.postProcessData = postProcessing ?", urp);

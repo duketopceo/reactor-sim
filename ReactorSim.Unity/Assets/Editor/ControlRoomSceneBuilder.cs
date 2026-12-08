@@ -1009,7 +1009,7 @@ public static class ControlRoomSceneBuilder
         Debug.Log("[Phase2SceneBuilder] surface detail policy: " + tiled.Count + " tiled master copies on " + renderers + " renderers, " + door + " soft door leaf.");
     }
 
-    // Accent strip: an emissive copy of the strip's material at the strip HDR level (post tiers bloom it; the colour stays its own on the others).
+    // Accent strip: an emissive copy of the strip's material at the strip HDR level (post tiers bloom it; the strip colours and emission are baked HDR, so on no-post tiers they are not reduced to gain 1 the way DisplayGlow classes are).
     private static readonly Dictionary<string, Material> stripMaterials = new Dictionary<string, Material>();
     private static readonly Dictionary<string, Material> fixtureMaterials = new Dictionary<string, Material>();
 
