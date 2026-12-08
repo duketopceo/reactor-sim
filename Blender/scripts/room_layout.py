@@ -616,7 +616,7 @@ def cap_class_errors(layout, rows):
 # The engraved height is the smallest of that, what the plate (or tile lens) is tall enough to carry, and what its width
 # allows: make_text scales text down to fit, so a label wider than its plate silently loses height. The width model is the
 # real glyph advance of the generator's font (GLYPH_ADV, in font-size units, measured from Blender's default font; kerning is
-# nil), so what this module predicts is what make_text builds and nothing is shrunk afterwards.
+# nil), so this module predicts the width make_text builds; make_text may still clamp the height by up to ~18% on vertex extent incl. glyph overshoot, and every label still clears the floor.
 # Plate labels are one line on a plate max(kit face_w, grid.min_plate_width) wide (minus PLATE_TEXT_PAD), and at most
 # plate height - PLATE_TEXT_VPAD tall. Annunciator tiles (K05) carry their short_label on the lens: one line, or two
 # lines split at a space (wrap_tile_label), each line <= TILE_TEXT_W wide with line cap <= TILE_LINE_MAX_H.
@@ -652,7 +652,9 @@ def label_fit(layout, kits, rows, placements):
     """-> {row id: dict(kind, h_req, h, h_cap, h_fit, text, width, avail, fits, limit)}.
     h is the engraved cap height: the angle-required height, capped by what the plate/lens is tall enough to carry (h_cap)
     and by what its width allows at the real glyph advance (h_fit). `limit` names the binding bound ("angle", "height" or
-    "width"). `fits` is the width test at h, true by construction here; the self-check separately fails a label whose h is
+    "width"). `h` and `width` are the model's prediction: make_text clamps on the vertex extent including glyph overshoot, so the
+    built height can still come out up to ~18% under h (about 24 labels, the worst being alarm_grid_freq_off "FREQ"); every
+    label still clears the floor. `fits` is the width test at h, true by construction here; the self-check separately fails a label whose h is
     under the data floor `label_plate.min_cap_mm` (a label the plate cannot carry legibly)."""
     t = math.tan(math.radians(layout["checks"]["min_text_deg"]))
     lp = layout["label_plate"]
@@ -765,7 +767,7 @@ def selfcheck(verbose=True):
                 errors.append("%s and %s: gap %.3f m, want %.3f m" % (a.row["id"], b.row["id"], b.u0 - a.u1, want))
 
     # 1b. engraved labels: every row has a short_label that fits its plate (tile lens) at the engraved text height,
-    # so make_text never shrinks it; labels carry no type note (those live in type_note)
+    # so make_text keeps its width (its vertex-extent clamp may trim height by up to ~18%); labels carry no type note (those live in type_note)
     fits = label_fit(layout, kits, rows, placements)
     for r in rows:
         if not r["short_label"].strip():
