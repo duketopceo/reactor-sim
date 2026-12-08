@@ -25,6 +25,16 @@ namespace ReactorSim.Core.Tests
         private static double Scan(byte[] px) { return SurfaceNoiseScan.Score(px, 3, W, H, 0, 0, W, H); }
 
         [Fact]
+        public void IsMeasurable_RejectsRegionsUnderThreeBlocks()
+        {
+            Assert.True(SurfaceNoiseScan.IsMeasurable(W, H, 0, 0, 48, 48));
+            Assert.False(SurfaceNoiseScan.IsMeasurable(W, H, 0, 0, 48, 43));
+            Assert.False(SurfaceNoiseScan.IsMeasurable(W, H, 0, 0, 47, 48));
+            Assert.False(SurfaceNoiseScan.IsMeasurable(W, H, W - 16, 0, 48, 48));
+            Assert.False(SurfaceNoiseScan.IsMeasurable(0, H, 0, 0, 48, 48));
+        }
+
+        [Fact]
         public void SmearedFixture_ExceedsTheLimit()
         {
             // cloud-like blotches: low-frequency luminance swings of a few blocks

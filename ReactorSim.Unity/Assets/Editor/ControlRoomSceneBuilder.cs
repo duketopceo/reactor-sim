@@ -490,7 +490,7 @@ public static class ControlRoomSceneBuilder
 
         // Cool accent strip just outside the frame (emissive geometry, no light; control-room polish U2).
         {
-            float sw = 0.03f, zs = zInner - inward * 0.011f;
+            float sw = 0.03f, zs = zInner + inward * 0.011f;
             Color cool = ThemeColors.ToColor(RoomLighting.WindowStripColor);
             Material emissiveSrc = null;
             foreach (var rr in crRoot.GetComponentsInChildren<MeshRenderer>(true))
