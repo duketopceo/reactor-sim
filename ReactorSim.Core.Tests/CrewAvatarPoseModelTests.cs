@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Xunit;
 
 namespace ReactorSim.Core.Tests
@@ -183,6 +184,97 @@ namespace ReactorSim.Core.Tests
             Assert.Equal(0f, CrewAvatarPoseModel.GaitRate(0f));
             Assert.Equal(0f, CrewAvatarPoseModel.GaitRate(float.NaN));
             Assert.Equal(1f, CrewAvatarPoseModel.GaitRate(CrewAvatarPoseModel.FullSpeed * 2f));
+        }
+
+        // ---- control-room polish U6: crew model part classes, tint contract, budget ----
+
+        [Theory]
+        [InlineData("RS_CRW_Torso", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData("RS_CRW_HardHat", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData("RS_CRW_SleeveL", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData("RS_CRW_ForearmR", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData("RS_CRW_ThighL", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData("RS_CRW_ShinR", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData("RS_CRW_SeamTorso", CrewAvatarPoseModel.PartClass.Seam)]
+        [InlineData("RS_CRW_SeamSleeveR", CrewAvatarPoseModel.PartClass.Seam)]
+        [InlineData("RS_CRW_StripTorso", CrewAvatarPoseModel.PartClass.Strip)]
+        [InlineData("RS_CRW_StripShinL", CrewAvatarPoseModel.PartClass.Strip)]
+        [InlineData("RS_CRW_GloveL", CrewAvatarPoseModel.PartClass.Glove)]
+        [InlineData("RS_CRW_BootR", CrewAvatarPoseModel.PartClass.Boot)]
+        [InlineData("RS_CRW_SoleR", CrewAvatarPoseModel.PartClass.Sole)]
+        [InlineData("RS_CRW_Head", CrewAvatarPoseModel.PartClass.Skin)]
+        [InlineData("RS_CRW_HandL", CrewAvatarPoseModel.PartClass.Skin)]
+        [InlineData("", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData(null, CrewAvatarPoseModel.PartClass.Tinted)]
+        public void PartsAreClassifiedByName(string name, CrewAvatarPoseModel.PartClass expected)
+        {
+            Assert.Equal(expected, CrewAvatarPoseModel.ClassifyPart(name));
+        }
+
+        [Fact]
+        public void StripsAndGlovesAreNeverInTheRoleTintAndSeamsTakeItAtSeventyPercent()
+        {
+            foreach (string name in new[] { "RS_CRW_StripTorso", "RS_CRW_StripSleeveL", "RS_CRW_StripForearmR", "RS_CRW_StripShinL", "RS_CRW_GloveL", "RS_CRW_GloveR" })
+            {
+                CrewAvatarPoseModel.PartClass c = CrewAvatarPoseModel.ClassifyPart(name);
+                Assert.NotEqual(CrewAvatarPoseModel.PartClass.Tinted, c);
+                Assert.NotEqual(CrewAvatarPoseModel.PartClass.Seam, c);
+            }
+            for (int slot = 0; slot < CrewAvatarPoseModel.TintCount; slot++)
+            {
+                CrewAvatarPoseModel.Tint t = CrewAvatarPoseModel.TintFor(slot);
+                CrewAvatarPoseModel.Tint s = CrewAvatarPoseModel.SeamTint(t);
+                Assert.Equal(t.R * 0.7f, s.R, 5);
+                Assert.Equal(t.G * 0.7f, s.G, 5);
+                Assert.Equal(t.B * 0.7f, s.B, 5);
+            }
+            Assert.Equal(0.7f, CrewAvatarPoseModel.SeamLightness, 5);
+        }
+
+        [Fact]
+        public void RoleColoursStayBlueAndYellowForTheCrewViewSlots()
+        {
+            CrewAvatarPoseModel.Tint blue = CrewAvatarPoseModel.TintFor(1);
+            CrewAvatarPoseModel.Tint yellow = CrewAvatarPoseModel.TintFor(2);
+            Assert.True(blue.B > blue.R + 0.4f && blue.B > blue.G, "slot 1 stays the operator blue");
+            Assert.True(yellow.R > 0.7f && yellow.G > 0.7f && yellow.B < 0.3f, "slot 2 stays the partner yellow");
+        }
+
+        [Fact]
+        public void LocalBodyHidesHeadHatAndEverythingOnTheTorso()
+        {
+            foreach (string name in new[] { "RS_CRW_Head", "RS_CRW_HardHat", "RS_CRW_Torso", "RS_CRW_SeamTorso", "RS_CRW_StripTorso" })
+                Assert.True(CrewAvatarPoseModel.HiddenInLocalBody(name), name);
+            foreach (string name in new[] { "RS_CRW_SleeveL", "RS_CRW_ForearmR", "RS_CRW_GloveL", "RS_CRW_StripForearmL", "RS_CRW_ThighR", "RS_CRW_BootL", "RS_CRW_SoleL", "RS_CRW_SeamSleeveR" })
+                Assert.False(CrewAvatarPoseModel.HiddenInLocalBody(name), name);
+            Assert.False(CrewAvatarPoseModel.HiddenInLocalBody(null));
+        }
+
+        [Fact]
+        public void CrewManifestHasThePivotsTheTwoCrewMaterialsAndTheTriangleBudget()
+        {
+            string path = System.IO.Path.Combine(AppContext.BaseDirectory, "assets", "manifest.csv");
+            string[] lines = System.IO.File.ReadAllLines(path);
+            string[] header = lines[0].Split(',');
+            int idCol = Array.IndexOf(header, "rs_id"), matCol = Array.IndexOf(header, "material"), trisCol = Array.IndexOf(header, "est_tris"), assetCol = Array.IndexOf(header, "asset");
+            Assert.True(idCol >= 0 && matCol >= 0 && trisCol >= 0 && assetCol >= 0);
+            var ids = new HashSet<string>();
+            var materials = new HashSet<string>();
+            int tris = 0;
+            for (int i = 1; i < lines.Length; i++)
+            {
+                string[] f = lines[i].Split(',');
+                if (f.Length <= assetCol || f[assetCol] != "Crew") continue;
+                ids.Add(f[idCol]);
+                if (f[matCol].Length > 0) materials.Add(f[matCol]);
+                tris += int.Parse(f[trisCol], System.Globalization.CultureInfo.InvariantCulture);
+            }
+            foreach (string pivot in new[] { "Root", "Body", "Head", "ArmL", "ArmR", "LegL", "LegR", "KneeL", "KneeR" })
+                Assert.Contains("RS_CRW_" + pivot + "_PIV", ids);
+            Assert.Equal(new[] { "M_CrewCloth", "M_CrewReflective" }, new List<string>(materials).OrderBy(m => m, StringComparer.Ordinal).ToArray());
+            Assert.InRange(tris, 1, 3000);
+            // Four remote avatars and the local body at most: the worst case the crew budget allows (KTD9).
+            Assert.True(5 * tris <= 15000, "five avatars of " + tris + " triangles exceed 15000");
         }
 
         private static CrewAvatarPoseModel.CrewRow Row(string peer, string location, float x, float y, float yaw)

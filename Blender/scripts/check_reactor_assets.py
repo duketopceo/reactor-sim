@@ -17,6 +17,9 @@ PUMP_STATION_PIVOTS = ("RS_THL_FeedPumpA_PIV", "RS_THL_FeedPumpA_Panel_PIV", "RS
 WING_NAMES = ("WingCorridor", "WingTurbineHall", "WingDeck")
 MASTERS = ("M_PanelSlate", "M_ConsoleBeige", "M_BrushedSteel", "M_DarkRubber",
            "M_CrtScreen", "M_GaugeFace", "M_AnnunciatorEmissive", "M_ContainmentGlass")
+CREW_MATERIALS = ("M_CrewCloth", "M_CrewReflective")   # control-room polish KTD9: two non-master materials, no trim sheet
+OPTIONAL_CREW_PIVOTS = ("RS_CRW_ElbowL_PIV", "RS_CRW_ElbowR_PIV")   # CrewAvatar binds them when present; this model carries them
+CREW_TRIANGLE_LIMIT = 3000
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FIELDS = ("rs_id", "family", "status", "rs_bind", "priority", "lod", "collider",
           "material", "pivot", "est_tris", "license", "author", "asset", "object_path")
@@ -76,12 +79,15 @@ def inspect():
             crew = [row for row in rows if row["asset"] == name]
             assert all(row["family"] == "CRW" for row in crew), "Crew objects must be named RS_CRW_*"
             used = {row["material"] for row in crew if row["material"]}
-            assert len(used) == 1 and used <= set(MASTERS), "Crew model must use exactly one master material"
+            assert used and len(used) <= len(CREW_MATERIALS) and used <= set(CREW_MATERIALS), "Crew model may use only its allow-listed materials %r, got %r" % (CREW_MATERIALS, sorted(used))
+            assert all("|" not in row["material"] for row in crew), "Each crew part carries one material"
             assert all(row["rs_bind"] == "" for row in crew), "Crew carries no plant binding"
             for part in ("RS_CRW_Root_PIV", "RS_CRW_Body_PIV", "RS_CRW_Head_PIV", "RS_CRW_ArmL_PIV", "RS_CRW_ArmR_PIV",
                          "RS_CRW_LegL_PIV", "RS_CRW_LegR_PIV", "RS_CRW_KneeL_PIV", "RS_CRW_KneeR_PIV"):
                 assert bpy.data.objects.get(part), "Missing crew pivot " + part
-            assert tris <= 2000, "Crew model exceeds 2000 triangles: %d" % tris
+            for part in OPTIONAL_CREW_PIVOTS:
+                assert bpy.data.objects.get(part), "Missing optional crew pivot " + part
+            assert tris <= CREW_TRIANGLE_LIMIT, "Crew model exceeds %d triangles: %d" % (CREW_TRIANGLE_LIMIT, tris)
         if name in WING_NAMES:
             wing = [row for row in rows if row["asset"] == name]
             assert all(row["family"] == "WNG" for row in wing), "Wing objects must be named RS_WNG_*"

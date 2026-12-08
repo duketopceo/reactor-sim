@@ -156,6 +156,45 @@ public static class CrewAvatarPoseModel
         return Palette[((slot % n) + n) % n];
     }
 
+    // ---- part classes (control-room polish U6, KTD10) ----
+
+    /// <summary>How a crew model part is painted: role tint, role tint at SeamLightness, never (reflective strip), or a fixed colour.</summary>
+    public enum PartClass { Tinted, Seam, Strip, Skin, Glove, Boot, Sole }
+
+    /// <summary>Seams take the role tint at this lightness (value) so they read as stitched panels in the same colour.</summary>
+    public const float SeamLightness = 0.7f;
+
+    /// <summary>
+    /// The paint class of a part by its name in the Blender crew model (RS_CRW_*). Strips and gloves are excluded from the role tint:
+    /// strips stay reflective silver and gloves stay dark. Anything unrecognised is a coverall part and takes the role tint, so an older
+    /// template without the new parts still paints.
+    /// </summary>
+    public static PartClass ClassifyPart(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return PartClass.Tinted;
+        if (name.StartsWith("RS_CRW_Strip", StringComparison.Ordinal)) return PartClass.Strip;
+        if (name.StartsWith("RS_CRW_Seam", StringComparison.Ordinal)) return PartClass.Seam;
+        if (name.StartsWith("RS_CRW_Glove", StringComparison.Ordinal)) return PartClass.Glove;
+        if (name.StartsWith("RS_CRW_Sole", StringComparison.Ordinal)) return PartClass.Sole;
+        if (name.StartsWith("RS_CRW_Boot", StringComparison.Ordinal)) return PartClass.Boot;
+        if (name.StartsWith("RS_CRW_Head", StringComparison.Ordinal) || name.StartsWith("RS_CRW_Hand", StringComparison.Ordinal)) return PartClass.Skin;
+        return PartClass.Tinted;
+    }
+
+    /// <summary>True for the parts the local operator camera never draws: head, hard hat and everything on the torso (cloth, seams, strips).</summary>
+    public static bool HiddenInLocalBody(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        return name.StartsWith("RS_CRW_Head", StringComparison.Ordinal) || name.StartsWith("RS_CRW_HardHat", StringComparison.Ordinal)
+            || name.IndexOf("Torso", StringComparison.Ordinal) >= 0;
+    }
+
+    /// <summary>The seam colour for a coverall tint: the same hue at SeamLightness.</summary>
+    public static Tint SeamTint(Tint tint)
+    {
+        return new Tint(tint.R * SeamLightness, tint.G * SeamLightness, tint.B * SeamLightness);
+    }
+
     // ---- placement of remote crew ----
 
     /// <summary>One crew row as the world snapshot carries it, plain data so this logic stays pure. Position is in the route frame.</summary>

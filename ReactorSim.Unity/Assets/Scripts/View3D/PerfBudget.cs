@@ -19,10 +19,10 @@ namespace ReactorSim
         public const int WingMaxTriangles = 400000;
 
         public static readonly string[] RoomViews = { "seat", "stand", "top", "window-seat", "window-stand", "hall-deck" };
-        /// <summary>Views that are rendered and measured but never gated: the crew view and the nine plant-state views (RenderViewCatalog.States).</summary>
+        /// <summary>Views that are rendered and measured but never gated: the crew views and the nine plant-state views (RenderViewCatalog.States).</summary>
         public static readonly string[] ReportOnlyViews =
         {
-            "crew",
+            "crew", "crew-back",
             "window-seat-shutdown", "window-seat-half-power", "window-seat-scram",
             "window-stand-shutdown", "window-stand-half-power", "window-stand-scram",
             "hall-deck-shutdown", "hall-deck-half-power", "hall-deck-scram",

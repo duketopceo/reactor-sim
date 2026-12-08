@@ -72,6 +72,8 @@ namespace ReactorSim
                 foreach (string state in States)
                     list.Add(DerivedState(list, baseName, state));
             list.Add(new ViewDef { Name = "crew", AnchorName = "STAND_Center", RoomId = RouteGraph.ControlRoomId, RootName = "CrewAvatars", X = cx, Y = cy, H = eye, HeadingDeg = 0f });
+            // Control-room polish U6: the crew from behind.
+            list.Add(new ViewDef { Name = "crew-back", AnchorName = "STAND_Center", RoomId = RouteGraph.ControlRoomId, RootName = "CrewAvatars", X = cx, Y = cy, H = eye, HeadingDeg = 0f });
             Views = list;
         }
 

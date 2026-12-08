@@ -258,6 +258,17 @@ collider and LOD meshes named as in §1.1.
 **Metadata verification:** an editor script (to be written) must fail the import when an I/D asset lacks `rs_id`/`rs_bind`, when `rs_bind` is not in the binding registry,
 when scale ≠ 1, or when a name violates the pattern — so a typo cannot silently produce a dead gauge.
 
+### 5.1 Crew model
+
+`Blender/scripts/make_crew.py` builds `Crew.blend` (about 7.5 heads tall, facing +Y in Blender) from rigid parts under pivots, with no skeleton and no clips. One model serves the remote crew avatars and the local operator body.
+
+- **Budget.** At most 3000 triangles per avatar (asserted by `make_crew.py` and `check_reactor_assets.py`), so four remote avatars plus the local body stay under 15 thousand. The perf views spawn no crew.
+- **Pivots.** The nine required pivots (`Root`, `Body`, `Head`, `ArmL`, `ArmR`, `LegL`, `LegR`, `KneeL`, `KneeR`, all `RS_CRW_<name>_PIV`) keep their names. `RS_CRW_ElbowL_PIV` and `RS_CRW_ElbowR_PIV` are optional: `CrewAvatar` binds them when present, so an older template still builds an avatar.
+- **Materials.** Two non-master materials, `M_CrewCloth` (matte) and `M_CrewReflective` (strips). Neither carries the trim-sheet relief maps, so the cloth reads as cloth. Skin, gloves, boots and soles are `M_CrewCloth` painted by property block.
+- **Part classes by name** (`CrewAvatarPoseModel.ClassifyPart`): `Torso`, `HardHat`, `Sleeve`, `Forearm`, `Thigh`, `Shin` take the role tint; `Seam*` takes the role tint at 0.7 lightness; `Strip*` is reflective silver and never tinted; `Head` is skin; `Glove*`, `Boot*` and `Sole*` are fixed dark colours. The tint contract and the co-op snapshot are unchanged.
+- **Shape.** Head with brow, nose, jaw and ears; hard hat with brim and ridge; coveralls with stand collar, chest pocket, belt, placket and side seams; reflective strips at chest, upper arm, forearm and shin; gloves with a gauntlet, palm, four fingers and a thumb; boots with a shaft, toe box and sole.
+- **Reproducible.** The geometry hash is identical across runs; the `.blend` and FBX files carry run-specific bytes, as every Blender export here does, so compare the manifest and geometry, not file hashes.
+
 ## 6. Manifest generation
 
 Keep the manifest (`assets/manifest.csv`, *to be created*) as the source of truth: columns `rs_id, family, status, rs_bind, priority, lod, collider, material, pivot, est_tris, license, author`. Generated from the tables above; CI checks that every `rs_bind` resolves.

@@ -91,6 +91,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="..\assets\manifest.csv" Link="assets\manifest.csv" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\design\control-room\inventory.csv" Link="design\control-room\inventory.csv" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\design\control-room\kits.json" Link="design\control-room\kits.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\design\control-room\layout.json" Link="design\control-room\layout.json" CopyToOutputDirectory="PreserveNewest" />

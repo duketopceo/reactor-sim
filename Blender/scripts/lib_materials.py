@@ -37,6 +37,10 @@ def build_materials():
     # master materials, so the importer binds no trim sheet to them and they keep these constants.
     materials["M_SignPanel"] = make_mat("M_SignPanel", (0.035, 0.040, 0.050), metallic=0.0, roughness=0.85)
     materials["M_GaugeFaceFlat"] = make_mat("M_GaugeFaceFlat", (0.85, 0.86, 0.82), metallic=0.05, roughness=0.40)
+    # Crew materials (control-room polish KTD9): matte cloth that Unity paints per part, and reflective strips. Neither is a master, so neither
+    # carries relief maps and both keep these constants.
+    materials["M_CrewCloth"] = make_mat("M_CrewCloth", (0.80, 0.80, 0.80), metallic=0.0, roughness=0.92)
+    materials["M_CrewReflective"] = make_mat("M_CrewReflective", (0.72, 0.73, 0.70), metallic=0.55, roughness=0.28, emission_color=(0.80, 0.82, 0.78), emission_strength=0.22)
     # Control cap colours by function (control-room polish KTD8). One shared material per class, built from layout.json cap_classes; the classes
     # that name an existing material (trip -> M_ScramRed, auxiliary -> M_BezelBlack) add nothing. Not masters, so they keep these constants.
     # The materials are created after M_BezelBlack below.
