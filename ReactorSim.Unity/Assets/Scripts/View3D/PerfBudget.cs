@@ -4,13 +4,17 @@ using System.Globalization;
 
 namespace ReactorSim
 {
-    // Pure (no UnityEngine) budget evaluation for the render-cost gate (world rework KTD10). PerfBudgetCheck feeds it the
-    // out/perf reports and design/perf-baseline.json. Control-room and hall views: batches at most the pre-rework baseline,
-    // SetPass calls at most baseline + 10 % (never less than +1: SetPass moves by 1 between runs). Wing views: batches at most
-    // 600 and triangles at most 400,000. The crew view and frame time are reported, never gated.
+    // Pure (no UnityEngine) budget evaluation for the render-cost gate (world rework KTD10, URP KTD16). PerfBudgetCheck feeds it the
+    // out/perf reports and design/perf-baseline.json. Control-room and hall views: batches and SetPass calls at most the baseline plus
+    // Tolerance (5 %), never less than baseline + ToleranceFloor calls (the counters move by a few calls between runs on small views;
+    // the measured spread is recorded in the baseline file). Wing views: batches at most 600 and triangles at most 400,000.
+    // Room views do not gate triangles. The crew view and frame time are reported, never gated.
     public static class PerfBudget
     {
-        public const double SetPassTolerance = 0.10;
+        /// <summary>Relative headroom over the baseline for batches and SetPass calls. At least the run-to-run spread measured over three runs.</summary>
+        public const double Tolerance = 0.05;
+        /// <summary>Smallest headroom in calls: the largest absolute run-to-run spread measured on a gated view was 4, so 5 never flakes on spread alone.</summary>
+        public const double ToleranceFloor = 5.0;
         public const int WingMaxBatches = 600;
         public const int WingMaxTriangles = 400000;
 
@@ -36,10 +40,15 @@ namespace ReactorSim
             public double? MaxTriangles;
         }
 
+        public static double Headroom(double baseline)
+        {
+            double tolerant = Math.Floor(baseline * (1.0 + Tolerance) + 1e-9);
+            return Math.Max(tolerant, baseline + ToleranceFloor);
+        }
+
         public static Limits RoomLimits(double baselineBatches, double baselineSetPass)
         {
-            double tolerant = Math.Floor(baselineSetPass * (1.0 + SetPassTolerance) + 1e-9);
-            return new Limits { MaxBatches = baselineBatches, MaxSetPass = Math.Max(tolerant, baselineSetPass + 1.0) };
+            return new Limits { MaxBatches = Headroom(baselineBatches), MaxSetPass = Headroom(baselineSetPass) };
         }
 
         public static Limits WingLimits()

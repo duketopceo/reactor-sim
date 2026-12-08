@@ -17,6 +17,7 @@ public static class InstrumentCheck
     // Shaders that scripts resolve by name (Shader.Find) or that TMP text needs; they must survive player builds.
     public static readonly string[] RequiredShaders =
     {
+        "Universal Render Pipeline/Lit",       // runtime Shader.Find fallbacks (ProcedureClipboard) and every built material
         "Unlit/Color",
         "TextMeshPro/Distance Field",
         "Legacy Shaders/Particles/Additive",   // ReactorWaterAtmosphere pool bubbles, resolved at runtime

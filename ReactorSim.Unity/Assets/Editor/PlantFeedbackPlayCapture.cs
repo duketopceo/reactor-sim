@@ -4,6 +4,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using ReactorSim;
+using ReactorSim.View3D;
 
 // Captures a generated preview scene in play mode without saving over the working scene.
 [InitializeOnLoad]
@@ -90,14 +91,14 @@ public static class PlantFeedbackPlayCapture
             var feedRenderer = feed.GetComponent<Renderer>();
             if (feedRenderer == null) throw new InvalidOperationException("Feedwater renderer missing");
             feedRenderer.GetPropertyBlock(properties);
-            Color idle = properties.GetColor("_Color");
+            Color idle = MaterialTint.Get(properties, Color.black);
             state.BankInsertion[3] = 1.0;
             state.FeedwaterDeliveredFrac = 1.0;
             state.Power = .42;
             state.FuelTempC = 456;
             view.ApplySnapshot(state);
             feedRenderer.GetPropertyBlock(properties);
-            if (Vector3.Distance(withdrawn, rod.position) < 0.01f || properties.GetColor("_Color").maxColorComponent <= idle.maxColorComponent)
+            if (Vector3.Distance(withdrawn, rod.position) < 0.01f || MaterialTint.Get(properties, Color.black).maxColorComponent <= idle.maxColorComponent)
                 throw new InvalidOperationException("Live rod or delivered feedwater binding did not respond");
             if (!text.GetComponent<TMPro.TextMeshPro>().text.Contains("POWER 42.0 %") ||
                 !text.GetComponent<TMPro.TextMeshPro>().text.Contains("FUEL 456.0 C"))
@@ -189,7 +190,7 @@ public static class PlantFeedbackPlayCapture
         first.SendMessage("OnMouseDown");
         view.ApplySnapshot(a);
         firstRenderer.GetPropertyBlock(props);
-        Color lit = props.GetColor("_Color");
+        Color lit = MaterialTint.Get(props, Color.black);
         if (!firstRenderer.HasPropertyBlock() || lit.maxColorComponent <= 0f) throw new InvalidOperationException("The selected component is not highlighted");
         second.SendMessage("OnMouseDown");
         if (view.SelectedComponent != "Turbine") throw new InvalidOperationException("Clicking another component did not move the selection");
@@ -333,6 +334,7 @@ public static class PlantFeedbackPlayCapture
         var rt = new RenderTexture(1600, 900, 24);
         var previous = RenderTexture.active;
         var old = cam.targetTexture;
+        CameraSetup.Configure(cam);
         cam.targetTexture = rt;
         cam.Render();
         RenderTexture.active = rt;

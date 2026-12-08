@@ -7,9 +7,10 @@ using UnityEditor;
 using UnityEngine;
 using ReactorSim;
 
-// Render-cost gate (world rework U9, KTD10). Reads out/perf/perf-<view>.json (written by RenderPerf.Run) and design/perf-baseline.json
-// (the pre-rework numbers, never rewritten) and judges every RenderViewCatalog view through the pure PerfBudget: control-room and hall
-// views at most their baseline batches and baseline + 10 % SetPass calls, wing views at most 600 batches and 400,000 triangles, the crew
+// Render-cost gate (world rework U9, KTD10; URP re-baseline KTD16). Reads out/perf/perf-<view>.json (written by RenderPerf.Run) and
+// design/perf-baseline.json (the URP numbers under "views"; the built-in numbers sit under "history" and are ignored here) and judges every
+// RenderViewCatalog view through the pure PerfBudget: control-room and hall views at most baseline + 5 % (and at least +5 calls) batches and
+// SetPass calls, wing views at most 600 batches and 400,000 triangles, the crew
 // view reported only. A missing report, an unreadable file or an unavailable gating counter fails. Frame time is printed, never gated.
 // Prints "[PerfBudgetCheck] FAIL <view> <metric>: ..." per failure, then PASS or FAILED, and exits 0/1.
 //   "<Unity.exe>" -batchmode -nographics -projectPath ReactorSim.Unity -executeMethod PerfBudgetCheck.Run -quit -logFile out/unity-PerfBudgetCheck.log

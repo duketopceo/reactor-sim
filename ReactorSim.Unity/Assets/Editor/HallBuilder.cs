@@ -75,7 +75,7 @@ public static class HallBuilder
         Tune(cranePaint, 0.1f, 0.4f);
         // Water: the surface carries an emissive baseline so the pool reads blue at zero power and under any lighting; the
         // volume is two tints (teal near the surface, deep blue below) so depth shows as a colour change, not only as darkness.
-        // The glow is emission (HallPalette.PoolGlow), never a lamp: the hall's four pixel lights are all spoken for.
+        // The glow is emission (HallPalette.PoolGlow), never a lamp: the hall's four realtime lights are all spoken for.
         Material waterVolumeShallow = makeMaterial("M_PoolVolumeShallow", Rgb(HallPalette.ShallowWater, 0.05f), true, false);
         Material waterVolumeDeep = makeMaterial("M_PoolVolumeDeep", Rgb(HallPalette.DeepWater, 0.09f), true, false);
         Material waterSurface = makeMaterial("M_PoolSurface", new Color(0.08f, 0.50f, 0.58f, 0.12f), true, false);
@@ -430,8 +430,9 @@ public static class HallBuilder
         foreach (var l in root.GetComponentsInChildren<Light>(true))
         {
             l.cullingMask = 1 << ControlRoomSceneBuilder.HallLayer;
-            // Render budget (world rework U9): the second high-bay lamp and the core light are vertex lights, so a hall object takes at most two
-            // forward passes from the hall (measured: window-stand 420 -> 318 batches, hall-deck 122 -> 88).
+            // Built-in-pipeline render budget (world rework U9): ForceVertex kept the second high-bay lamp and the core light off the pixel passes.
+            // URP ignores Light.renderMode; the per-object additional-light limit of each tier's pipeline asset bounds the passes now, and
+            // WingCheck pins that limit and the hall's four-light total. The setting is harmless, so it stays and the scene does not churn.
             if (l.name == "HallLight_1" || l.name.Contains("CoreLight")) l.renderMode = LightRenderMode.ForceVertex;
         }
 
@@ -459,11 +460,10 @@ public static class HallBuilder
     // The pool's teal emission (HallPalette.PoolGlow) at a share of full strength.
     private static Color Glow(float share) { return new Color(HallPalette.PoolGlow[0] * share, HallPalette.PoolGlow[1] * share, HallPalette.PoolGlow[2] * share); }
 
-    // Standard-shader metal and gloss for a hall surface (guarded: other shaders may lack the properties).
+    // URP Lit metal and smoothness (Standard property names on a fallback) for a hall surface (guarded: other shaders may lack the properties).
     private static void Tune(Material m, float metallic, float smoothness)
     {
-        if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
-        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smoothness);
+        ControlRoomSceneBuilder.SetMetalGloss(m, metallic, smoothness);
     }
 
     // ---- boundary helpers ----

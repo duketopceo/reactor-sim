@@ -7,7 +7,7 @@ using UnityEngine;
 // Water glow writer (view-legibility plan KTD3): owns only the hall's water materials and writes _EmissionColor as the build-time
 // emission times ReactorViewModel.WaterGlowMultiplier(power) plus the SCRAM flash. The materials are built into the scene at runtime
 // (no material assets), so the shared-material writes never reach an asset; the base emission is captured once, so a re-activated hall
-// carries no stale state. Emission only: the hall's four pixel lights are all spoken for.
+// carries no stale state. Emission only: the hall's four realtime lights are all spoken for.
 public sealed class ReactorWaterGlow
 {
     private static readonly string[] WaterMaterials =

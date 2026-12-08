@@ -16,33 +16,63 @@ namespace ReactorSim.Core.Tests
             };
         }
 
-        private static readonly PerfBudget.Limits Room = PerfBudget.RoomLimits(1169, 1133);
+        private static readonly PerfBudget.Limits Room = PerfBudget.RoomLimits(1000, 400);
         private static readonly PerfBudget.Limits Wing = PerfBudget.WingLimits();
 
         [Fact]
         public void RoomViewPassesAtTheBaseline()
         {
-            Assert.Empty(PerfBudget.Evaluate("seat", Report("seat", 1169, 1133, 248626), Room));
+            Assert.Empty(PerfBudget.Evaluate("seat", Report("seat", 1000, 400, 248626), Room));
         }
 
         [Fact]
-        public void RoomViewFailsOneBatchOver()
+        public void BatchesPassWithinFivePercentAndFailAbove()
         {
-            var f = PerfBudget.Evaluate("seat", Report("seat", 1170, 1133, 1), Room);
+            Assert.Equal(1050, Room.MaxBatches);
+            Assert.Empty(PerfBudget.Evaluate("seat", Report("seat", 1050, 400, 1), Room));
+            var f = PerfBudget.Evaluate("seat", Report("seat", 1051, 400, 1), Room);
             var single = Assert.Single(f);
             Assert.Contains("seat", single);
             Assert.Contains("batches", single);
         }
 
         [Fact]
-        public void SetPassToleranceIsTenPercentAndAtLeastOne()
+        public void SetPassPassesWithinFivePercentAndFailsAbove()
         {
-            Assert.Equal(1246, PerfBudget.RoomLimits(1169, 1133).MaxSetPass);
-            Assert.Equal(357, PerfBudget.RoomLimits(329, 325).MaxSetPass);
-            Assert.Equal(2, PerfBudget.RoomLimits(10, 1).MaxSetPass);
-            Assert.Empty(PerfBudget.Evaluate("window-stand", Report("window-stand", 329, 326, 1), PerfBudget.RoomLimits(329, 325)));
-            var f = PerfBudget.Evaluate("seat", Report("seat", 1, 1247, 1), Room);
-            Assert.Contains("setpass", Assert.Single(f));
+            Assert.Equal(420, Room.MaxSetPass);
+            Assert.Empty(PerfBudget.Evaluate("seat", Report("seat", 1, 420, 1), Room));
+            Assert.Contains("setpass", Assert.Single(PerfBudget.Evaluate("seat", Report("seat", 1, 421, 1), Room)));
+        }
+
+        [Fact]
+        public void SmallCountsGetAnAbsoluteFloor()
+        {
+            Assert.Equal(12, PerfBudget.RoomLimits(7, 7).MaxBatches);
+            Assert.Equal(56, PerfBudget.RoomLimits(7, 51).MaxSetPass);
+            Assert.Empty(PerfBudget.Evaluate("top", Report("top", 9, 55, 1), PerfBudget.RoomLimits(7, 51)));
+            Assert.Contains("batches", Assert.Single(PerfBudget.Evaluate("top", Report("top", 13, 55, 1), PerfBudget.RoomLimits(7, 51))));
+        }
+
+        [Fact]
+        public void ToleranceIsAtLeastTheMeasuredSpread()
+        {
+            // Largest relative run-to-run spread on a gated view over three runs, at baseline 43 batches and 38 SetPass calls (seat): 1 and 4 calls.
+            Assert.True(PerfBudget.RoomLimits(43, 38).MaxBatches >= 43 + 1);
+            Assert.True(PerfBudget.RoomLimits(43, 38).MaxSetPass >= 38 + 4);
+            Assert.True(PerfBudget.Tolerance >= 0.05);
+        }
+
+        [Fact]
+        public void FrameTimeIsRecordedButNeverFails()
+        {
+            var r = Report("seat", 1000, 400, 1);
+            r.FrameMsP50 = PerfValue.Of(500);
+            r.FrameMsP95 = PerfValue.Of(900);
+            Assert.Empty(PerfBudget.Evaluate("seat", r, Room));
+            var w = Report("lift", 100, 10, 1000);
+            w.FrameMsP50 = PerfValue.Of(500);
+            w.FrameMsP95 = PerfValue.Of(900);
+            Assert.Empty(PerfBudget.Evaluate("lift", w, Wing));
         }
 
         [Fact]
@@ -119,19 +149,20 @@ namespace ReactorSim.Core.Tests
         {
             var baseline = new Dictionary<string, PerfBudget.Baseline>
             {
-                { "seat", new PerfBudget.Baseline { Batches = 1169, SetPassCalls = 1133 } },
-                { "stand", new PerfBudget.Baseline { Batches = 4406, SetPassCalls = 4351 } },
-                { "top", new PerfBudget.Baseline { Batches = 5362, SetPassCalls = 5266 } },
-                { "window-seat", new PerfBudget.Baseline { Batches = 755, SetPassCalls = 734 } },
-                { "window-stand", new PerfBudget.Baseline { Batches = 329, SetPassCalls = 325 } },
-                { "hall-deck", new PerfBudget.Baseline { Batches = 99, SetPassCalls = 102 } },
+                { "seat", new PerfBudget.Baseline { Batches = 43, SetPassCalls = 38 } },
+                { "stand", new PerfBudget.Baseline { Batches = 181, SetPassCalls = 42 } },
+                { "top", new PerfBudget.Baseline { Batches = 7, SetPassCalls = 51 } },
+                { "window-seat", new PerfBudget.Baseline { Batches = 134, SetPassCalls = 49 } },
+                { "window-stand", new PerfBudget.Baseline { Batches = 71, SetPassCalls = 35 } },
+                { "hall-deck", new PerfBudget.Baseline { Batches = 41, SetPassCalls = 31 } },
             };
             string err;
             foreach (string v in new[] { "seat", "stand", "top", "window-seat", "window-stand", "hall-deck" })
             {
                 var l = PerfBudget.LimitsFor(v, baseline, out err);
                 Assert.NotNull(l);
-                Assert.Equal(baseline[v].Batches, l.MaxBatches);
+                Assert.Equal(PerfBudget.Headroom(baseline[v].Batches), l.MaxBatches);
+                Assert.Equal(PerfBudget.Headroom(baseline[v].SetPassCalls), l.MaxSetPass);
                 Assert.False(l.MaxTriangles.HasValue);
             }
             foreach (string v in new[] { "corridor", "lift-lobby", "lift", "deck", "turbine-entrance", "turbine-floor", "turbine-pump" })

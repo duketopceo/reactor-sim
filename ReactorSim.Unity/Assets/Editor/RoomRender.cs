@@ -7,6 +7,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using ReactorSim;
+using ReactorSim.View3D;
 
 // Renders the control room from named viewpoints IN PLAY MODE (so PlantBridge, CRT pages and the operator have
 // initialised) and writes <repo>/out/render/unity-<name>.png (1600x900, or ROOM_RENDER_SIZE=WxH / -roomRenderSize WxH). KTD7: this is the render the gates trust.
@@ -268,7 +269,49 @@ public static class RoomRender
                 if (nv.cleanup != null) nv.cleanup();
             }
         }
+        if (!LowTierLitCheck(views)) ok = false;
         return ok;
+    }
+
+    // Every scene light is a Point light, so a tier that disables additional lights renders ambient only. Renders the seat view at the
+    // top and the bottom quality level and fails when the bottom one is much darker. Floor is a ratio to the Ultra frame, so it tracks the
+    // scene rather than a magic number; the measured ratio is logged on every run. Measured: 1.01 to 1.03 with per-vertex lights, 0.80 with additional lights Disabled, so 0.9 separates them.
+    internal const double MinLowTierLuminanceRatio = 0.9;
+    private static double lastMeanLuminance;
+
+    private static bool LowTierLitCheck(List<NamedView> views)
+    {
+        NamedView? seat = null;
+        foreach (var nv in views) if (nv.name == "seat") { seat = nv; break; }
+        if (seat == null) { Debug.LogError("[RoomRender] FAIL low-tier lit check: no seat view"); return false; }
+        int prev = QualitySettings.GetQualityLevel();
+        int top = QualitySettings.names.Length - 1;
+        string dir = Path.Combine(DesignData.RepoRoot, "out", "render");
+        double hi, lo;
+        try
+        {
+            QualitySettings.SetQualityLevel(top, true);
+            if (!RenderView(seat.Value.view, Path.Combine(dir, "unity-seat-tier-top.png"), "seat-tier-top", seat.Value.cullingMask)) return false;
+            hi = lastMeanLuminance;
+            QualitySettings.SetQualityLevel(0, true);
+            if (!RenderView(seat.Value.view, Path.Combine(dir, "unity-seat-tier-low.png"), "seat-tier-low", seat.Value.cullingMask)) return false;
+            lo = lastMeanLuminance;
+        }
+        finally { QualitySettings.SetQualityLevel(prev, true); }
+        double ratio = hi > 0 ? lo / hi : 0;
+        bool ok = hi > 0.02 && ratio >= MinLowTierLuminanceRatio;
+        Debug.Log("[RoomRender] lowtier seat meanLuma " + QualitySettings.names[0] + "=" + lo.ToString("F4") + " " + QualitySettings.names[top] + "=" + hi.ToString("F4")
+            + " ratio=" + ratio.ToString("F3") + " min=" + MinLowTierLuminanceRatio.ToString("F2") + (ok ? " OK" : " FAIL"));
+        if (!ok) Debug.LogError("[RoomRender] FAIL lowest quality tier renders the seat view unlit (ratio " + ratio.ToString("F3") + ")");
+        return ok;
+    }
+
+    private static double MeanLuminance(Texture2D tex)
+    {
+        Color32[] px = tex.GetPixels32();
+        double sum = 0;
+        for (int i = 0; i < px.Length; i++) sum += (0.2126 * px[i].r + 0.7152 * px[i].g + 0.0722 * px[i].b) / 255.0;
+        return px.Length > 0 ? sum / px.Length : 0;
     }
 
     // Views derived from RouteGraph route points (KTD12). The scene is the room frame turned 180 degrees about the vertical axis (see RenderViewCatalog): Unity position = (-x, h, -y); yaw = heading + 180.
@@ -413,6 +456,44 @@ public static class RoomRender
         return hidden;
     }
 
+    // A view fails when more than this share of its pixels is the pipeline's error magenta (a material whose shader cannot draw).
+    internal const double MaxPinkFraction = 0.001;
+
+    // Share of pixels near pure magenta (255,0,255); the pure test lives in ErrorColourScan so xUnit covers it too.
+    internal static double PinkFraction(Texture2D tex)
+    {
+        return ReactorSim.Instruments.ErrorColourScan.Fraction(tex.GetRawTextureData(), tex.format == TextureFormat.RGB24 ? 3 : 4);
+    }
+
+    // Negative control for the scan (ci.sh runs it): a synthetic all-magenta frame must FAIL the limit, a normal frame must pass.
+    public static void PinkSelfTest()
+    {
+        int rc = 0;
+        try
+        {
+            var bad = new Texture2D(32, 32, TextureFormat.RGB24, false);
+            var good = new Texture2D(32, 32, TextureFormat.RGB24, false);
+            for (int y = 0; y < 32; y++)
+                for (int x = 0; x < 32; x++)
+                {
+                    bad.SetPixel(x, y, new Color(1f, 0f, 1f));
+                    good.SetPixel(x, y, new Color(x / 31f, 0.5f, 0.2f));
+                }
+            bad.Apply(); good.Apply();
+            double badFrac = PinkFraction(bad), goodFrac = PinkFraction(good);
+            Debug.Log("[PinkSelfTest] magenta fraction=" + badFrac.ToString("F5") + " normal fraction=" + goodFrac.ToString("F5") + " limit=" + MaxPinkFraction.ToString("F5"));
+            if (!(badFrac > MaxPinkFraction)) { Debug.LogError("[PinkSelfTest] FAIL: a magenta frame was not flagged"); rc = 1; }
+            if (goodFrac > MaxPinkFraction) { Debug.LogError("[PinkSelfTest] FAIL: a normal frame was flagged"); rc = 1; }
+            if (rc == 0) Debug.Log("[PinkSelfTest] OK magenta frame fails the scan, normal frame passes");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("[PinkSelfTest] FAIL " + e);
+            rc = 1;
+        }
+        EditorApplication.Exit(rc);
+    }
+
     private static bool RenderView(View v, string path, string label, int cullingMask, bool occlusion = true)
     {
         var go = new GameObject("RoomRender_Cam_" + label);
@@ -437,6 +518,7 @@ public static class RoomRender
             cam.orthographic = v.ortho;
             if (v.ortho) cam.orthographicSize = v.orthoSize; else cam.fieldOfView = v.fov;
             cam.aspect = (float)Width / Height;
+            CameraSetup.Configure(cam);
             cam.useOcclusionCulling = occlusion;   // the top view hides the ceiling renderers, which the baked occlusion would still honour
             cam.targetTexture = rt;
             cam.Render();
@@ -457,6 +539,15 @@ public static class RoomRender
                 return false;
             }
             File.WriteAllBytes(path, png);
+            lastMeanLuminance = MeanLuminance(tex);
+            double pink = PinkFraction(tex);
+            bool pinkOk = pink <= MaxPinkFraction;
+            Debug.Log("[RoomRender] pink " + label + " fraction=" + pink.ToString("F5") + " limit=" + MaxPinkFraction.ToString("F5") + (pinkOk ? " OK" : " FAIL"));
+            if (!pinkOk)
+            {
+                Debug.LogError("[RoomRender] FAIL " + label + ": " + (pink * 100.0).ToString("F3") + "% of pixels are the error colour (a pink, unsupported-shader surface)");
+                return false;
+            }
             Debug.Log("[RoomRender] OK " + path + " " + png.Length);
             return true;
         }

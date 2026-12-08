@@ -279,6 +279,11 @@ public static class ControlRoomSceneBuilder
         }
         // Camera.main (OperatorController, CRT raycasts, InstrumentCheck) needs the tag.
         cam.gameObject.tag = "MainCamera";
+        // Post-processing follows the active quality tier at runtime (CameraPostProcessing) and the Volume carries bloom and tonemapping (U5).
+        CameraSetup.Configure(cam);
+        if (cam.GetComponent<CameraPostProcessing>() == null)
+            cam.gameObject.AddComponent<CameraPostProcessing>();
+        UrpSetup.AddGlobalVolume();
         // ProceduralPlantAudio loops need a listener or Unity spams "no audio listeners".
         if (cam.GetComponent<AudioListener>() == null)
             cam.gameObject.AddComponent<AudioListener>();
@@ -624,15 +629,80 @@ public static class ControlRoomSceneBuilder
         return go;
     }
 
-    // Built-in pipeline Standard material (the clipboard falls back the same way). Transparent ones use the Fade setup.
+    // URP Lit material (KTD4); Standard only when URP Lit is not found (a non-URP context). Transparent ones use the URP
+    // transparent surface with alpha blending, no depth write and no shadow pass, and keep render queue 3000/3001 so the
+    // queue-based see-through rule (IsOpaque, WingCheck) holds.
+    internal const string UrpLitShader = "Universal Render Pipeline/Lit";
+
+    internal static bool IsUrpLit(Material m)
+    {
+        return m != null && m.shader != null && m.shader.name == UrpLitShader;
+    }
+
+    // Colour through whichever of _BaseColor / _Color the shader has (URP Lit: _BaseColor; Standard and legacy: _Color).
+    internal static void SetBaseColour(Material m, Color colour)
+    {
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", colour);
+        if (m.HasProperty("_Color")) m.SetColor("_Color", colour);
+    }
+
+    // Metal and gloss with the shader's own property names, guarded so other shaders are left alone.
+    internal static void SetMetalGloss(Material m, float metallic, float smoothness)
+    {
+        if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
+        if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smoothness);
+        else if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", smoothness);
+    }
+
+    // Turns the highlight and reflection terms off the way each shader defines them (URP: _SpecularHighlights / _EnvironmentReflections
+    // plus their OFF keywords; Standard: _SpecularHighlights / _GlossyReflections).
+    internal static void SetNoReflections(Material m)
+    {
+        if (m.HasProperty("_SpecularHighlights")) m.SetFloat("_SpecularHighlights", 0f);
+        if (m.HasProperty("_EnvironmentReflections")) m.SetFloat("_EnvironmentReflections", 0f);
+        if (m.HasProperty("_GlossyReflections")) m.SetFloat("_GlossyReflections", 0f);
+        if (m.HasProperty("_SpecularHighlights") && IsUrpLit(m)) m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+        if (m.HasProperty("_EnvironmentReflections") && IsUrpLit(m)) m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+    }
+
     internal static Material MakeMaterial(string name, Color colour, bool fade, bool emissive)
     {
-        Shader sh = Shader.Find("Standard");
-        if (sh == null) sh = Shader.Find("Universal Render Pipeline/Lit");
+        Shader sh = Shader.Find(UrpLitShader);
+        if (sh == null) sh = Shader.Find("Standard");
         if (sh == null) sh = Shader.Find("Sprites/Default");
         var m = new Material(sh) { name = name };
         m.color = colour;
-        if (fade && m.HasProperty("_Mode"))
+        SetBaseColour(m, colour);
+        if (fade) MakeTransparent(m, emissive);
+        if (emissive && m.HasProperty("_EmissionColor"))
+        {
+            m.EnableKeyword("_EMISSION");
+            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            m.SetColor("_EmissionColor", new Color(0.25f, 0.55f, 1f) * 0.4f);
+        }
+        return m;
+    }
+
+    private static void MakeTransparent(Material m, bool emissive)
+    {
+        if (m.HasProperty("_Surface"))
+        {
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_Blend", 0f);
+            m.SetFloat("_AlphaClip", 0f);
+            m.SetFloat("_ZWrite", 0f);
+            m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            if (m.HasProperty("_SrcBlendAlpha")) m.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+            if (m.HasProperty("_DstBlendAlpha")) m.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.DisableKeyword("_ALPHATEST_ON");
+            m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.SetShaderPassEnabled("ShadowCaster", false);
+            m.renderQueue = emissive ? 3001 : 3000;
+        }
+        else if (m.HasProperty("_Mode"))
         {
             m.SetFloat("_Mode", 2f);
             m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
@@ -643,13 +713,6 @@ public static class ControlRoomSceneBuilder
             m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
             m.renderQueue = emissive ? 3001 : 3000;
         }
-        if (emissive && m.HasProperty("_EmissionColor"))
-        {
-            m.EnableKeyword("_EMISSION");
-            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-            m.SetColor("_EmissionColor", new Color(0.25f, 0.55f, 1f) * 0.4f);
-        }
-        return m;
     }
 
     // One emissive screen material shared by every CRT_* face (KTD4). Black albedo means room lights and shadows add
@@ -667,9 +730,8 @@ public static class ControlRoomSceneBuilder
         if (screenMaterial == null)
         {
             screenMaterial = MakeMaterial("CRT_Screen", Color.black, false, false);
-            if (screenMaterial.HasProperty("_Glossiness")) screenMaterial.SetFloat("_Glossiness", 0f);
-            if (screenMaterial.HasProperty("_SpecularHighlights")) screenMaterial.SetFloat("_SpecularHighlights", 0f);
-            if (screenMaterial.HasProperty("_GlossyReflections")) screenMaterial.SetFloat("_GlossyReflections", 0f);
+            SetMetalGloss(screenMaterial, 0f, 0f);
+            SetNoReflections(screenMaterial);
             if (screenMaterial.HasProperty("_EmissionColor"))
             {
                 screenMaterial.EnableKeyword("_EMISSION");
@@ -830,8 +892,8 @@ public static class ControlRoomSceneBuilder
                 copy.mainTexture = speckle;
                 copy.mainTextureScale = new Vector2(1f / RoomLighting.FloorTileM, 1f / RoomLighting.FloorTileM);
             }
-            if (copy.HasProperty("_Glossiness")) copy.SetFloat("_Glossiness", 0.25f);
-            if (copy.HasProperty("_Metallic")) copy.SetFloat("_Metallic", 0f);
+            SetBaseColour(copy, copy.color);
+            SetMetalGloss(copy, 0f, 0.25f);
             mats[i] = copy;
         }
         r.sharedMaterials = mats;
@@ -1012,13 +1074,14 @@ public static class ControlRoomSceneBuilder
         return occluders;
     }
 
-    // True only for a fully opaque surface: queue below 2450 and, for the Standard shader, Rendering Mode Opaque. Transparent, fade and
+    // True only for a fully opaque surface: queue below 2450 and, for a material that has a Surface type (URP) or Rendering Mode (Standard), opaque. Transparent, fade and
     // cutout surfaces (water, glass, glow cones, haze) never occlude.
     public static bool IsOpaque(Renderer r)
     {
         foreach (var m in r.sharedMaterials)
         {
             if (m == null || m.renderQueue >= 2450) return false;
+            if (m.HasProperty("_Surface") && m.GetFloat("_Surface") != 0f) return false;
             if (m.HasProperty("_Mode") && m.GetFloat("_Mode") != 0f) return false;
         }
         return true;
