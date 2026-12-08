@@ -574,9 +574,12 @@ public class OperatorController : MonoBehaviour
     {
         var h = DiegeticInteractable.Hovered;
         float target = 0f, azimuth = 0f;
-        if (h != null && !h.OutOfService && !h.pinnable && string.IsNullOrEmpty(h.wallComponent) && h.InRange)
+        // Operable is not used here: it also requires Spec != null, which this reach test never did.
+        bool candidate = h != null && !h.OutOfService && !h.pinnable && string.IsNullOrEmpty(h.wallComponent);
+        float d = candidate ? h.EyeDistance : float.NaN;
+        if (candidate && (float.IsNaN(d) || OperatorMath.InInteractionRange(d)))
         {
-            target = CrewAvatarPoseModel.ReachBlend(h.EyeDistance, OperatorMath.InteractionRange);
+            target = CrewAvatarPoseModel.ReachBlend(d, OperatorMath.InteractionRange);   // NaN (no camera) blends to 0: no reach
             Vector3 to = h.FocusPoint - cam.transform.position;
             to.y = 0f;
             if (to.sqrMagnitude > 1e-6f) azimuth = Vector3.SignedAngle(Quaternion.Euler(0f, yaw, 0f) * Vector3.forward, to, Vector3.up);
