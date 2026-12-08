@@ -597,6 +597,12 @@ public static class RoomRender
         {
             int x = Mathf.RoundToInt(r.x * Width), w = Mathf.RoundToInt(r.w * Width), h = Mathf.RoundToInt(r.h * Height);
             int yTop = Mathf.RoundToInt(r.y * Height);
+            if (!ReactorSim.Instruments.SurfaceNoiseScan.IsMeasurable(Width, Height, x, Height - yTop - h, w, h))
+            {
+                Debug.LogError("[RoomRender] FAIL " + label + "." + r.name + ": smear region " + w + "x" + h + " px is under 3x3 blocks of " + ReactorSim.Instruments.SurfaceNoiseScan.DefaultBlock + " px at " + Width + "x" + Height + ", so it cannot be scored; use a larger ROOM_RENDER_SIZE");
+                ok = false;
+                continue;
+            }
             double score = ReactorSim.Instruments.SurfaceNoiseScan.Score(rgb, 3, Width, Height, x, Height - yTop - h, w, h);
             double limit = r.name == "ceiling" ? ReactorSim.Instruments.SurfaceNoiseScan.CeilingSmearLimit : ReactorSim.Instruments.SurfaceNoiseScan.SmearLimit;
             bool pass = score <= limit;
@@ -685,12 +691,20 @@ public static class RoomRender
             if (!crt.HasFace || crt.screenName.StartsWith("STANDBY") || !crt.gameObject.activeInHierarchy) continue;
             Vector3 right = Vector3.Cross(crt.FaceUp, crt.FaceNormal).normalized;
             Vector3 hw = right * (crt.FaceWidth * 0.5f), hh = crt.FaceUp * (crt.FaceHeight * 0.5f);
-            Vector3[] corners = { crt.FaceCenter - hw - hh, crt.FaceCenter + hw + hh };
+            Vector3[] corners = { crt.FaceCenter - hw - hh, crt.FaceCenter + hw - hh, crt.FaceCenter + hw + hh, crt.FaceCenter - hw + hh };
             if (Vector3.Dot(crt.FaceNormal, cam.transform.position - crt.FaceCenter) <= 0f) continue;
-            Vector3 a = cam.WorldToScreenPoint(corners[0]), b = cam.WorldToScreenPoint(corners[1]);
-            if (a.z <= 0f || b.z <= 0f) continue;
-            int x0 = Mathf.RoundToInt(Mathf.Min(a.x, b.x)), x1 = Mathf.RoundToInt(Mathf.Max(a.x, b.x));
-            int y0 = Mathf.RoundToInt(Mathf.Min(a.y, b.y)), y1 = Mathf.RoundToInt(Mathf.Max(a.y, b.y));
+            float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
+            bool behind = false;
+            foreach (var corner in corners)
+            {
+                Vector3 sp = cam.WorldToScreenPoint(corner);
+                if (sp.z <= 0f) { behind = true; break; }
+                minX = Mathf.Min(minX, sp.x); maxX = Mathf.Max(maxX, sp.x);
+                minY = Mathf.Min(minY, sp.y); maxY = Mathf.Max(maxY, sp.y);
+            }
+            if (behind) continue;
+            int x0 = Mathf.RoundToInt(minX), x1 = Mathf.RoundToInt(maxX);
+            int y0 = Mathf.RoundToInt(minY), y1 = Mathf.RoundToInt(maxY);
             if (x0 < 0 || y0 < 0 || x1 >= Width || y1 >= Height || y1 - y0 < MinCrtPixels) continue;
             var lums = new List<double>((x1 - x0) * (y1 - y0));
             Color32[] px = tex.GetPixels32();

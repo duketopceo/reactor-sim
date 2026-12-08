@@ -14,6 +14,15 @@ public static class SurfaceNoiseScan
     /// <summary>Tighter limit for clear ceiling regions, which carry no legitimate detail: the smeared ceiling scored above it, the fixed one well below.</summary>
     public const double CeilingSmearLimit = 0.004;
 
+    /// <summary>True when the region, clamped to the image, holds at least 3 by 3 blocks, so Score measures something instead of returning 0 by default.</summary>
+    public static bool IsMeasurable(int width, int height, int x0, int y0, int w, int h, int block = DefaultBlock)
+    {
+        if (width <= 0 || height <= 0 || block < 1) return false;
+        int xa = x0 < 0 ? 0 : x0, ya = y0 < 0 ? 0 : y0;
+        int xb = x0 + w > width ? width : x0 + w, yb = y0 + h > height ? height : y0 + h;
+        return (xb - xa) / block >= 3 && (yb - ya) / block >= 3;
+    }
+
     /// <summary>
     /// Smear score of a pixel region. rgb is packed pixels, red first, stride bytes per pixel (3 or 4), row 0 first. The region is clamped to the
     /// image; a region with fewer than 3 by 3 blocks, a null buffer or a bad stride scores 0 (never throws).
