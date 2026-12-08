@@ -170,8 +170,9 @@ values of KTD3 (bench height, annunciator band, eye height, reach). They are all
 ## Look and set dressing (world rework U2)
 
 Lighting drama (control-room polish U2) comes from emissive fixtures and falloff, not more lights: the six key lights are downward spots
-(`RoomLighting.KeySpotOuterDeg` 72 and `KeySpotInnerDeg` 38, so the pools stay on the desks and floor and never wash the walls; the light
-count and every per-tier additional-light cap are unchanged), the ceiling fixtures are a smaller panel in a dark housing and lens frame with
+(`RoomLighting.KeySpotOuterDeg` 100 and `KeySpotInnerDeg` 55; the light count and every per-tier additional-light cap are unchanged. A
+narrower 72 degree cone was tried and rejected: it cut the stand view's draw calls so far that the derived batch counter of `RenderPerf` went
+non-positive and the perf gate could not read it), the ceiling fixtures are a smaller panel in a dark housing and lens frame with
 an HDR emission peak of 2.1 (`ControlRoomFixtureEmissionScale` over the exported 4.0; the wing keeps `FixtureEmissionScale`), and the task
 lights sit lower over each bench (`TaskHeightM` 0.5) so they stop lighting the ceiling. The wall and ceiling fills are lower and a vignette
 darkens the room edges. The vignette lives on a local volume over the room interior (`URP_RoomVolume`), and ambient stays at its old level,

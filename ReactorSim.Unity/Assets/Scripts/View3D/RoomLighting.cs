@@ -17,8 +17,8 @@ namespace ReactorSim.View3D
 
         // The six key lights are downward spots (control-room polish U2): each makes a pool under its fixture and the edges of the room fall off.
         // Same light count as before, so every per-tier additional-light cap is untouched.
-        public const float KeySpotOuterDeg = 72f;
-        public const float KeySpotInnerDeg = 38f;
+        public const float KeySpotOuterDeg = 100f;
+        public const float KeySpotInnerDeg = 55f;
 
         // Ambient (fill): sky brighter than equator brighter than ground. The fill is what lifts the light walls and ceiling.
         public static readonly Rgba AmbientSky = new Rgba(0.60, 0.60, 0.62);
