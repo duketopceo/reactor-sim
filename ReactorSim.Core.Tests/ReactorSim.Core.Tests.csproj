@@ -46,6 +46,7 @@
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\SurfaceDetailPolicy.cs" Link="Unity\SurfaceDetailPolicy.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\DisplayGlow.cs" Link="Unity\DisplayGlow.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\LedSource.cs" Link="Unity\LedSource.cs" />
+    <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\BlobScan.cs" Link="Unity\BlobScan.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\CounterText.cs" Link="Unity\CounterText.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\ControlTooltipModel.cs" Link="Unity\ControlTooltipModel.cs" />
     <Compile Include="..\ReactorSim.Unity\Assets\Scripts\View3D\CrtPages.cs" Link="Unity\CrtPages.cs" />

@@ -37,8 +37,8 @@ namespace ReactorSim.Core.Tests
         [Fact]
         public void KtdTargets_AreRecorded()
         {
-            Assert.Equal(1.8, DisplayGlow.Target(GlowClass.CrtText));
-            Assert.Equal(2.0, DisplayGlow.Target(GlowClass.LedRow));
+            Assert.Equal(2.4, DisplayGlow.Target(GlowClass.CrtText));
+            Assert.Equal(2.6, DisplayGlow.Target(GlowClass.LedRow));
             Assert.Equal(2.2, DisplayGlow.Target(GlowClass.AnnunciatorTile));
             Assert.Equal(1.5, DisplayGlow.Target(GlowClass.MonitorPowerLed));
             Assert.Equal(1.5, DisplayGlow.Target(GlowClass.WindowStrip));

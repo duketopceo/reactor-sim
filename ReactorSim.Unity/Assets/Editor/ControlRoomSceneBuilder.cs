@@ -746,14 +746,27 @@ public static class ControlRoomSceneBuilder
     {
         if (screenMaterial == null)
         {
-            screenMaterial = MakeMaterial("CRT_Screen", Color.black, false, false);
+            // Copied from the imported emissive screen master when it exists: a keyword set from script alone does not survive a scene save on a fresh
+            // Lit material, which left the glass with no emission at all. The copy keeps the _EMISSION keyword; its relief and colour maps are cleared.
+            Material master = null;
+            foreach (var o in AssetDatabase.LoadAllAssetsAtPath(FbxDir + "/ControlRoom.fbx"))
+                if (o is Material mm && mm.name == "M_CrtScreen") { master = mm; break; }
+            if (master != null)
+            {
+                screenMaterial = new Material(master) { name = "CRT_Screen" };
+                foreach (string tex in new[] { "_BaseMap", "_MainTex", "_BumpMap", "_OcclusionMap", "_MetallicGlossMap", "_EmissionMap" })
+                    if (screenMaterial.HasProperty(tex)) screenMaterial.SetTexture(tex, null);
+                screenMaterial.mainTextureScale = Vector2.one;
+                SetBaseColour(screenMaterial, Color.black);
+            }
+            else screenMaterial = MakeMaterial("CRT_Screen", Color.black, false, false);
             SetMetalGloss(screenMaterial, 0f, 0f);
             SetNoReflections(screenMaterial);
             if (screenMaterial.HasProperty("_EmissionColor"))
             {
                 screenMaterial.EnableKeyword("_EMISSION");
-                screenMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-                screenMaterial.SetColor("_EmissionColor", ThemeColors.SurfaceScreen);
+                screenMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;   // None would switch the _EMISSION keyword back off
+                screenMaterial.SetColor("_EmissionColor", ThemeColors.CrtPhosphor * RoomLighting.CrtFaceGlow);   // a faint phosphor tint so the glass reads lit
             }
         }
         return screenMaterial;
@@ -905,12 +918,28 @@ public static class ControlRoomSceneBuilder
             r.sharedMaterials = mats;
         }
         Debug.Log("[Phase2SceneBuilder] " + tasks + " task lights, " + tinted + " room surfaces stepped, " + fixtures + " fixture emissions cooled, " + deskStrips + " desk strips lit.");
+        AddRoomVolume(root);
         CheckKeyLights(root);
         ApplyDetailPolicy(root);
     }
 
     // The six ceiling key lights are the room's only fixture lights: all downward spots (control-room polish U2), and no more of them than
     // before, so the per-tier additional-light caps and the hall and wing budgets hold.
+    // The room vignette lives on a local volume over the room interior, so hall, wing and corridor views are not darkened by it.
+    private static void AddRoomVolume(GameObject root)
+    {
+        Bounds b = default; bool any = false;
+        foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            string n = r.gameObject.name;
+            if (n != "Floor" && n != "Ceiling" && !n.StartsWith("Wall_")) continue;
+            if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+        }
+        if (!any) { Debug.LogWarning("[Phase2SceneBuilder] no room shell found; no room volume."); return; }
+        UrpSetup.AddRoomVolume(root.transform, b);
+        Debug.Log("[Phase2SceneBuilder] control-room vignette volume " + b.size);
+    }
+
     public const int KeyLightCount = 6;
     private static void CheckKeyLights(GameObject root)
     {

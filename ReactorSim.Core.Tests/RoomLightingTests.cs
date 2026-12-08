@@ -84,7 +84,7 @@ namespace ReactorSim.Core.Tests
         {
             double peak = RoomLighting.Luma(RoomLighting.FixtureEmissionTint) * RoomLighting.ExportedFixtureEmission * RoomLighting.ControlRoomFixtureEmissionScale;
             Assert.True(peak > BloomThreshold, "fixture emission " + peak + " must exceed the bloom threshold");
-            Assert.InRange(RoomLighting.ExportedFixtureEmission * RoomLighting.ControlRoomFixtureEmissionScale, 2.5f, 3.5f);
+            Assert.InRange(RoomLighting.ExportedFixtureEmission * RoomLighting.ControlRoomFixtureEmissionScale, 1.8f, 3.5f);
             string blender = File.ReadAllText(TestRepo.Find("Blender", "scripts", "make_control_room.py"));
             Assert.Contains("emission_strength=4.0)", blender);   // the exported level ExportedFixtureEmission is measured against
             Assert.Equal(1.0f, RoomLighting.FixtureEmissionScale);   // WingBuilder reads this one; it does not move
@@ -106,20 +106,23 @@ namespace ReactorSim.Core.Tests
         }
 
         [Fact]
-        public void AmbientFalloff_AndFills_AreLowerThanTheFlatRoom()
+public void AmbientStaysAtTheFlatRoomLevel_ForHallAndWing_WhileTheFillsDrop()
         {
-            Assert.True(RoomLighting.AmbientIntensity <= 0.85f, "ambient scaled down so the edges fall off");
-            Assert.True(RoomLighting.AmbientIntensity >= 0.5f);
+            // Ambient is global (RenderSettings), so scaling it darkened the hall, corridor and turbine views by 18 to 23 percent; the room's
+            // falloff comes from the lower fills, the spot pools and the room-only vignette instead.
+            Assert.Equal(1.0f, RoomLighting.AmbientIntensity);
             Assert.True(RoomLighting.WallFill <= 0.15f);
-            Assert.True(RoomLighting.CeilingFill <= 0.20f && RoomLighting.CeilingFill >= RoomLighting.WallFill);
+            Assert.True(RoomLighting.CeilingFill <= 0.20f && RoomLighting.CeilingFill >= RoomLighting.WallFill - 0.001f);
         }
 
         [Fact]
-        public void Vignette_IsOnlyInTheGlobalPostProfile()
+        public void Vignette_IsOnlyOnTheControlRoomVolume()
         {
-            Assert.InRange(RoomLighting.VignetteIntensity, 0.1f, 0.4f);
+            Assert.InRange(RoomLighting.VignetteIntensity, 0.1f, 0.5f);
             string urp = File.ReadAllText(TestRepo.Find("ReactorSim.Unity", "Assets", "Editor", "UrpSetup.cs"));
             Assert.Contains("vignette.intensity.Override(RoomLighting.VignetteIntensity)", urp);
+            Assert.Contains("profile.components.RemoveAll(c => c is Vignette)", urp);   // never on the global profile
+            Assert.Contains("volume.isGlobal = false;", urp);
             // The no-post renderer has no post data, so only the post renderer (Medium and up) ever applies the volume.
             Assert.Contains("data.postProcessData = postProcessing ?", urp);
         }

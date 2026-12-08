@@ -21,10 +21,10 @@ MonoBehaviour:
     m_Value: 1
   intensity:
     m_OverrideState: 1
-    m_Value: 0.65
+    m_Value: 0.9
   scatter:
     m_OverrideState: 1
-    m_Value: 0.65
+    m_Value: 0.55
   clamp:
     m_OverrideState: 1
     m_Value: 20
@@ -65,7 +65,6 @@ MonoBehaviour:
   components:
   - {fileID: -416847080581518704}
   - {fileID: 1549780303130394404}
-  - {fileID: 4346706464267820909}
 --- !u!114 &1549780303130394404
 MonoBehaviour:
   m_ObjectHideFlags: 3

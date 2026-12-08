@@ -124,15 +124,15 @@ def build():
     # ceiling fixtures: emissive panels plus point lights that export to Unity
     fixtures = [(x, y) for y in (2.5, 6.5) for x in (2.5, 6.0, 9.5)]
     for i, (fx, fy) in enumerate(fixtures):
-        add_box("Fixture_%d" % i, (fx, fy, H - 0.02), (1.6, 0.5, 0.04), m_light, col_room, parent=root)["ceiling"] = 1
+        add_box("Fixture_%d" % i, (fx, fy, H - 0.02), (1.3, 0.4, 0.04), m_light, col_room, parent=root)["ceiling"] = 1
         # Control-room polish U2: a recessed housing behind the panel and a four-rail lens frame around it, so the fixture reads as a
         # luminaire (not a floating white card) and its emissive panel can bloom inside a dark rim. Names avoid the "Fixture_" prefix the
         # builder scales emission on.
-        add_box("FixtureHousing_%d" % i, (fx, fy, H - 0.015), (1.78, 0.68, 0.03), M["M_BezelBlack"], col_room, parent=root)["ceiling"] = 1
+        add_box("FixtureHousing_%d" % i, (fx, fy, H - 0.015), (1.48, 0.58, 0.03), M["M_BezelBlack"], col_room, parent=root)["ceiling"] = 1
         for sx in (-1, 1):
-            add_box("FixtureFrameX_%d_%d" % (i, sx), (fx + sx * 0.83, fy, H - 0.06), (0.04, 0.60, 0.05), M["M_BrushedSteel"], col_room, parent=root)["ceiling"] = 1
+            add_box("FixtureFrameX_%d_%d" % (i, sx), (fx + sx * 0.68, fy, H - 0.06), (0.04, 0.50, 0.05), M["M_BrushedSteel"], col_room, parent=root)["ceiling"] = 1
         for sy in (-1, 1):
-            add_box("FixtureFrameY_%d_%d" % (i, sy), (fx, fy + sy * 0.28, H - 0.06), (1.66, 0.04, 0.05), M["M_BrushedSteel"], col_room, parent=root)["ceiling"] = 1
+            add_box("FixtureFrameY_%d_%d" % (i, sy), (fx, fy + sy * 0.23, H - 0.06), (1.36, 0.04, 0.05), M["M_BrushedSteel"], col_room, parent=root)["ceiling"] = 1
         # Downward spot: one pool per fixture. Blender spots point down -Z; the builder sets the cone from RoomLighting.
         ld = bpy.data.lights.new("RoomLight_%d" % i, "SPOT")
         ld.energy = 350.0
@@ -241,7 +241,7 @@ def build():
     for p in panels:
         leds, amber = [], []
         for i in range(6):
-            led = add_box("LedTmp_%s_%d" % (p.name, i), (-p.width / 2 + 0.06 + i * 0.045, 0.004, top_z - 0.024), (0.014, 0.008, 0.014),
+            led = add_box("LedTmp_%s_%d" % (p.name, i), (-p.width / 2 + 0.07 + i * 0.055, 0.004, top_z - 0.024), (0.024, 0.010, 0.024),
                           m_led_amber if i == 5 else M["M_GreenGlow"], col_sign, parent=frames[p.key])
             (amber if i == 5 else leds).append(led)
         for group, nm in ((leds, "LedLink_"), (amber, "LedLinkAmber_")):

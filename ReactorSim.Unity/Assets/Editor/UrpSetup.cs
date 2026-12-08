@@ -25,8 +25,8 @@ public static class UrpSetup
     // Post-processing look (KTD6). Bloom threshold sits above 1 so only HDR emission blooms (lit surfaces top out near 1); the
     // tonemapper is Neutral because ACES darkened a lit mid-grey by about 10 percent and desaturated plates and CRT text.
     public const float BloomThreshold = 1.0f;
-    public const float BloomIntensity = 0.65f;
-    public const float BloomScatter = 0.65f;
+    public const float BloomIntensity = 0.9f;
+    public const float BloomScatter = 0.55f;
     public const float BloomClamp = 20f;
 
     private struct Tier
@@ -110,11 +110,7 @@ public static class UrpSetup
         bloom.scatter.Override(BloomScatter);
         bloom.clamp.Override(BloomClamp);
         bloom.highQualityFiltering.Override(false);
-        if (!profile.TryGet(out Vignette vignette)) vignette = profile.Add<Vignette>(true);
-        vignette.active = true;
-        vignette.intensity.Override(RoomLighting.VignetteIntensity);
-        vignette.smoothness.Override(RoomLighting.VignetteSmoothness);
-        vignette.rounded.Override(false);
+        profile.components.RemoveAll(c => c is Vignette);   // the vignette is control-room only (EnsureRoomProfile); hall and wing keep their own look
         if (!profile.TryGet(out Tonemapping tonemapping)) tonemapping = profile.Add<Tonemapping>(true);
         tonemapping.active = true;
         tonemapping.mode.Override(TonemappingMode.Neutral);
@@ -127,6 +123,54 @@ public static class UrpSetup
         EditorUtility.SetDirty(profile);
         AssetDatabase.SaveAssets();
         return profile;
+    }
+
+    public const string RoomProfilePath = Folder + "/URP_RoomVolume.asset";
+
+    /// <summary>The control-room-only profile: the vignette that makes the room edges fall off. Idempotent.</summary>
+    public static VolumeProfile EnsureRoomProfile()
+    {
+        if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets", "Settings");
+        var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(RoomProfilePath);
+        if (profile == null)
+        {
+            profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, RoomProfilePath);
+        }
+        profile.components.RemoveAll(c => c == null);
+        if (!profile.TryGet(out Vignette vignette)) vignette = profile.Add<Vignette>(true);
+        vignette.active = true;
+        vignette.intensity.Override(RoomLighting.VignetteIntensity);
+        vignette.smoothness.Override(RoomLighting.VignetteSmoothness);
+        vignette.rounded.Override(false);
+        foreach (VolumeComponent component in profile.components)
+        {
+            if (AssetDatabase.Contains(component)) { EditorUtility.SetDirty(component); continue; }
+            component.name = component.GetType().Name;
+            AssetDatabase.AddObjectToAsset(component, profile);
+        }
+        EditorUtility.SetDirty(profile);
+        AssetDatabase.SaveAssets();
+        return profile;
+    }
+
+    /// <summary>Adds a local Volume over the given world bounds carrying the room profile (vignette only), with a soft blend at the walls.</summary>
+    public static Volume AddRoomVolume(Transform parent, Bounds bounds)
+    {
+        VolumeProfile profile = EnsureRoomProfile();
+        var go = new GameObject("ControlRoomVolume");
+        go.transform.SetParent(parent, true);
+        go.transform.position = bounds.center;
+        var box = go.AddComponent<BoxCollider>();
+        box.isTrigger = true;
+        box.size = bounds.size;
+        var volume = go.AddComponent<Volume>();
+        volume.isGlobal = false;
+        volume.priority = 1f;
+        volume.blendDistance = 0.4f;
+        volume.weight = 1f;
+        volume.sharedProfile = profile;
+        return volume;
     }
 
     /// <summary>Adds the one global Volume that carries the profile to the open scene and returns it. Replaces an earlier one of the same name.</summary>

@@ -9,14 +9,14 @@ namespace ReactorSim.View3D
 
     public static class DisplayGlow
     {
-        /// <summary>HDR peak per class with post-processing on (bloom threshold is 1.0): CRT text 1.8, tiles 2.2, LED rows 2.0, power LED 1.5, window strip 1.5, desk strip 1.5.</summary>
+        /// <summary>HDR peak per class with post-processing on (bloom threshold is 1.0): CRT text 2.4, tiles 2.2, LED rows 2.6, power LED 1.5, window strip 1.5, desk strip 1.5.</summary>
         public static double Target(GlowClass c)
         {
             switch (c)
             {
-                case GlowClass.CrtText: return 1.8;
+                case GlowClass.CrtText: return 2.4;
                 case GlowClass.CrtFace: return 1.0;
-                case GlowClass.LedRow: return 2.0;
+                case GlowClass.LedRow: return 2.6;
                 case GlowClass.AnnunciatorTile: return 2.2;
                 case GlowClass.MonitorPowerLed: return 1.5;
                 case GlowClass.WindowStrip: return 1.5;

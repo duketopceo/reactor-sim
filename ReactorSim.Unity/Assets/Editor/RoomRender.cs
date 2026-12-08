@@ -551,6 +551,7 @@ public static class RoomRender
             if (!SmearScan(tex, label)) return false;
             if (!CrtContrastScan(cam, tex, label)) return false;
             if (!NearWhiteScan(tex, label)) return false;
+            if (!FixtureScan(tex, label)) return false;
             Debug.Log("[RoomRender] OK " + path + " " + png.Length);
             return true;
         }
@@ -621,6 +622,38 @@ public static class RoomRender
         bool ok = share <= MaxNearWhiteShare;
         Debug.Log("[RoomRender] nearwhite " + label + " share=" + share.ToString("F5") + " limit=" + MaxNearWhiteShare.ToString("F5") + (ok ? " OK" : " FAIL"));
         if (!ok) Debug.LogError("[RoomRender] FAIL " + label + ": " + (share * 100.0).ToString("F2") + "% of pixels are near-white (washed out)");
+        return ok;
+    }
+
+    // Fixture separation (control-room polish): in the half-power window-seat view two fixtures are in frame; each must read as its own bright panel
+    // with darker ceiling between (BlobScan), and the stand view's upper third must not be washed out. Thresholds from the measured render:
+    // panels at luma 0.8 and up, ceiling under 0.3; the stand upper third measured near-white 0.0.
+    internal const double FixtureLumaThreshold = 0.6;
+    internal const int FixtureMinAreaPx = 1500;
+    internal const int MinSeparatedFixtures = 2;
+    internal const double MaxUpperThirdNearWhite = 0.01;
+
+    private static bool FixtureScan(Texture2D tex, string label)
+    {
+        if (label != "window-seat-half-power" && label != "stand") return true;
+        byte[] rgb = tex.GetRawTextureData();   // bottom row first; the top 40 percent of the frame are the last rows
+        bool ok = true;
+        if (label == "window-seat-half-power")
+        {
+            int top = Mathf.RoundToInt(Height * 0.6f), h = Height - top;
+            int blobs = ReactorSim.Instruments.BlobScan.Count(rgb, 3, Width, Height, 0, top, Width, h, FixtureLumaThreshold, FixtureMinAreaPx);
+            ok = blobs >= MinSeparatedFixtures;
+            Debug.Log("[RoomRender] fixtures " + label + " separate bright panels=" + blobs + " min=" + MinSeparatedFixtures + (ok ? " OK" : " FAIL"));
+            if (!ok) Debug.LogError("[RoomRender] FAIL " + label + ": only " + blobs + " separate fixture panels (merged glow)");
+        }
+        else
+        {
+            int top = Mathf.RoundToInt(Height * (2f / 3f)), h = Height - top;
+            double share = ReactorSim.Instruments.BlobScan.NearWhiteShare(rgb, 3, Width, Height, 0, top, Width, h, NearWhiteChannel);
+            ok = share <= MaxUpperThirdNearWhite;
+            Debug.Log("[RoomRender] upper-third nearwhite " + label + " share=" + share.ToString("F5") + " limit=" + MaxUpperThirdNearWhite.ToString("F5") + (ok ? " OK" : " FAIL"));
+            if (!ok) Debug.LogError("[RoomRender] FAIL " + label + ": upper third is washed out (" + (share * 100.0).ToString("F2") + "% near-white)");
+        }
         return ok;
     }
 
