@@ -61,12 +61,56 @@ def make_mat(name, rgb, metallic=0.0, roughness=0.5, emission_color=None, emissi
         bsdf.inputs["Emission Strength"].default_value = emission_strength
     return m
 
-def add_box(name, location, dimensions, material=None, collection=None, parent=None, bevel=0.0):
+def apply_metric_box_uv(obj):
+    """Box-projected UVs, one UV unit per metre: each face takes its two in-plane coordinates from the (scaled) vertex
+    positions, so every face has the same texel density whatever its size. Call after the scale is applied."""
+    mesh = obj.data
+    uv = mesh.uv_layers.active or mesh.uv_layers.new(name="UVMap")
+    for poly in mesh.polygons:
+        n = poly.normal
+        ax = max(range(3), key=lambda i: abs(n[i]))
+        iu, iv = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[ax]
+        for li in poly.loop_indices:
+            co = mesh.vertices[mesh.loops[li].vertex_index].co
+            uv.data[li].uv = (co[iu], co[iv])
+    obj["metric_uv"] = 1
+
+
+def apply_metric_cylinder_uv(obj, radius, vertices):
+    """Cylinder UVs, one UV unit per metre: the side wraps by the chord-equivalent arc length (unwrapped per face, so the seam
+    never smears a face across the whole circumference), the caps are planar."""
+    mesh = obj.data
+    half = math.pi / vertices
+    r_eff = radius * math.sin(half) / half
+    uv = mesh.uv_layers.active or mesh.uv_layers.new(name="UVMap")
+    for poly in mesh.polygons:
+        if abs(poly.normal.z) > 0.9:
+            for li in poly.loop_indices:
+                co = mesh.vertices[mesh.loops[li].vertex_index].co
+                uv.data[li].uv = (co.x, co.y)
+            continue
+        ref = None
+        for li in poly.loop_indices:
+            co = mesh.vertices[mesh.loops[li].vertex_index].co
+            a = math.atan2(co.y, co.x)
+            if ref is None:
+                ref = a
+            while a - ref > math.pi:
+                a -= 2 * math.pi
+            while a - ref < -math.pi:
+                a += 2 * math.pi
+            uv.data[li].uv = (a * r_eff, co.z)
+    obj["metric_uv"] = 1
+
+
+def add_box(name, location, dimensions, material=None, collection=None, parent=None, bevel=0.0, metric_uv=False):
     bpy.ops.mesh.primitive_cube_add(location=location)
     obj = bpy.context.active_object
     obj.name = name
     obj.dimensions = dimensions
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    if metric_uv:
+        apply_metric_box_uv(obj)
     if bevel > 0:
         mod = obj.modifiers.new("Bevel", "BEVEL")
         mod.width = bevel
@@ -79,10 +123,12 @@ def add_box(name, location, dimensions, material=None, collection=None, parent=N
         link_to(obj, collection)
     return obj
 
-def add_cylinder(name, location, radius, depth, material=None, collection=None, parent=None, vertices=32, rotation=(0, 0, 0)):
+def add_cylinder(name, location, radius, depth, material=None, collection=None, parent=None, vertices=32, rotation=(0, 0, 0), metric_uv=False):
     bpy.ops.mesh.primitive_cylinder_add(radius=radius, depth=depth, location=location, vertices=vertices, rotation=rotation)
     obj = bpy.context.active_object
     obj.name = name
+    if metric_uv:
+        apply_metric_cylinder_uv(obj, radius, vertices)
     if material:
         obj.data.materials.append(material)
     if parent:

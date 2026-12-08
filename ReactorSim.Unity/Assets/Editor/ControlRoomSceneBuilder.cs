@@ -529,7 +529,7 @@ public static class ControlRoomSceneBuilder
         Material slate = null;
         foreach (var r in crRoot.GetComponentsInChildren<MeshRenderer>(true))
         {
-            foreach (var m in r.sharedMaterials) if (m != null && m.name == "M_PanelSlate") { slate = m; break; }
+            foreach (var m in r.sharedMaterials) if (m != null && m.name.StartsWith("M_PanelSlate")) { slate = m; break; }
             if (slate != null) break;
         }
         if (slate == null)
@@ -860,6 +860,7 @@ public static class ControlRoomSceneBuilder
             {
                 if (mats[i] == null || !mats[i].HasProperty("_Color")) continue;
                 var copy = new Material(mats[i]) { name = mats[i].name + "_" + n };
+                ApplyShellDetail(copy, n);
                 copy.color = copy.color * ThemeColors.ToColor(tint.Value);
                 float fill = n.StartsWith("Wall_") ? RoomLighting.WallFill : n == "Ceiling" ? RoomLighting.CeilingFill : 0f;
                 if (fill > 0f && copy.HasProperty("_EmissionColor"))
@@ -874,6 +875,60 @@ public static class ControlRoomSceneBuilder
             r.sharedMaterials = mats;
         }
         Debug.Log("[Phase2SceneBuilder] " + tasks + " task lights, " + tinted + " room surfaces stepped, " + fixtures + " fixture emissions cooled.");
+        ApplyDetailPolicy(root);
+    }
+
+    // Surface detail at real-world scale (SurfaceDetailPolicy, KTD1/KTD2): the control-room meshes carry one UV unit per metre, so each master
+    // is tiled by its tile size on a per-renderer material copy (shared by every renderer of that master, so batching is unchanged) and the
+    // shared FBX masters that hall, wing, plant and crew meshes use keep their own tiling. Shell surfaces take the soft class.
+    private static void ApplyShellDetail(Material copy, string objectName)
+    {
+        var d = SurfaceDetailPolicy.ForShell(objectName);
+        copy.mainTextureScale = new Vector2(d.Tiling, d.Tiling);
+        if (copy.HasProperty("_BumpScale")) copy.SetFloat("_BumpScale", d.BumpScale);
+        if (copy.HasProperty("_OcclusionStrength")) copy.SetFloat("_OcclusionStrength", d.OcclusionStrength);
+    }
+
+    private static void ApplyDetailPolicy(GameObject root)
+    {
+        var tiled = new Dictionary<string, Material>();
+        int renderers = 0, door = 0;
+        foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            var mats = r.sharedMaterials;
+            bool changed = false;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i];
+                if (m == null || !SurfaceDetailPolicy.IsTiledMaster(m.name)) continue;
+                if (r.gameObject.name == "Door_Leaf")
+                {
+                    var leaf = new Material(m) { name = m.name + "_Door_Leaf" };
+                    ApplyShellDetail(leaf, "Door_Leaf");
+                    mats[i] = leaf;
+                    door++;
+                }
+                else
+                {
+                    Material copy;
+                    if (!tiled.TryGetValue(m.name, out copy))
+                    {
+                        var d = SurfaceDetailPolicy.ForMaterial(m.name);
+                        copy = new Material(m) { name = m.name + "_Tiled" };
+                        copy.mainTextureScale = new Vector2(d.Tiling, d.Tiling);
+                        tiled[m.name] = copy;
+                        if (m.mainTextureScale != Vector2.one)
+                            throw new System.InvalidOperationException("[Phase2SceneBuilder] shared master " + m.name + " is not at its default tiling; hall, wing, plant and crew meshes would change.");
+                    }
+                    mats[i] = copy;
+                }
+                changed = true;
+            }
+            if (!changed) continue;
+            r.sharedMaterials = mats;
+            renderers++;
+        }
+        Debug.Log("[Phase2SceneBuilder] surface detail policy: " + tiled.Count + " tiled master copies on " + renderers + " renderers, " + door + " soft door leaf.");
     }
 
     // Dark speckled vinyl: the baked speckle map (Blender/scripts/bake_trim_sheets.py) tiled over the floor's metre-based UVs.
@@ -915,7 +970,13 @@ public static class ControlRoomSceneBuilder
         var shared = new Dictionary<string, Material>();
         foreach (var rr in crRoot.GetComponentsInChildren<MeshRenderer>(true))
             foreach (var m in rr.sharedMaterials)
-                if (m != null && !shared.ContainsKey(m.name)) shared[m.name] = m;
+            {
+                // The tiled master copies (ApplyDetailPolicy) answer to the master's name: the dressing meshes also carry one UV unit per metre,
+                // so they take the room's tiling and read at the same scale as the surfaces around them.
+                if (m == null) continue;
+                string key = m.name.EndsWith("_Tiled") ? m.name.Substring(0, m.name.Length - "_Tiled".Length) : m.name;
+                if (!shared.ContainsKey(key)) shared[key] = m;
+            }
 
         var root = new GameObject("Dressing");
         root.transform.SetParent(crRoot.transform, false);

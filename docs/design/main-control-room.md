@@ -169,6 +169,12 @@ values of KTD3 (bench height, annunciator band, eye height, reach). They are all
 
 ## Look and set dressing (world rework U2)
 
+Surface detail is metric. Every generated control-room box and cylinder carries one UV unit per metre (`lib_common.add_box` and `add_cylinder`
+`metric_uv`), and `SurfaceDetailPolicy` tiles each master over them: walls, ceiling and door 1 m (soft class, bump 0.35, occlusion 0.5), the
+slate, beige, steel and rubber masters 0.5 m, the small-prop masters 0.25 m. Signs, label plates, gauge faces and lettering carriers use the
+flat materials `M_SignPanel` and `M_GaugeFaceFlat`, which bind no relief map. The render smear scan (`SurfaceNoiseScan`) gates the ceiling and
+upper back wall in the seat and stand views.
+
 Walls are a warm light grey and the ceiling is off-white (`RoomLighting` tints over the `M_GaugeFace` master), so the slate and
 beige panel faces separate from the room; `RoomLighting.MinSurfaceContrast` is the tested luminance ratio. The floor is dark
 speckled vinyl (`T_FloorSpeckle_BaseColor`, tiled by `RoomLighting.FloorTileM`) under the yellow lines and section pads. The emissive

@@ -548,6 +548,7 @@ public static class RoomRender
                 Debug.LogError("[RoomRender] FAIL " + label + ": " + (pink * 100.0).ToString("F3") + "% of pixels are the error colour (a pink, unsupported-shader surface)");
                 return false;
             }
+            if (!SmearScan(tex, label)) return false;
             Debug.Log("[RoomRender] OK " + path + " " + png.Length);
             return true;
         }
@@ -567,6 +568,39 @@ public static class RoomRender
             UnityEngine.Object.Destroy(go);
             if (tex != null) UnityEngine.Object.Destroy(tex);
         }
+    }
+
+    // Smear scan (control-room polish U1, AE1): the ceiling and upper back wall must show no cloud-like blotches. Regions are fractions of the
+    // frame (x, y from the top-left, width, height) placed on clear ceiling and wall in the seat and stand views, away from fixtures, signs and clocks.
+    private struct ScanRegion
+    {
+        public string name; public float x, y, w, h;
+        public ScanRegion(string name, float x, float y, float w, float h) { this.name = name; this.x = x; this.y = y; this.w = w; this.h = h; }
+    }
+
+    private static readonly Dictionary<string, ScanRegion[]> SmearRegions = new Dictionary<string, ScanRegion[]>
+    {
+        { "stand", new[] { new ScanRegion("ceiling", 0.25f, 0.0f, 0.5f, 0.067f), new ScanRegion("wall", 0.3375f, 0.278f, 0.3125f, 0.156f) } },
+        { "seat", new[] { new ScanRegion("ceiling", 0.5f, 0.0f, 0.2f, 0.06f) } },
+    };
+
+    private static bool SmearScan(Texture2D tex, string label)
+    {
+        ScanRegion[] regions;
+        if (!SmearRegions.TryGetValue(label, out regions)) return true;
+        byte[] rgb = tex.GetRawTextureData();   // RGB24, bottom row first
+        bool ok = true;
+        foreach (var r in regions)
+        {
+            int x = Mathf.RoundToInt(r.x * Width), w = Mathf.RoundToInt(r.w * Width), h = Mathf.RoundToInt(r.h * Height);
+            int yTop = Mathf.RoundToInt(r.y * Height);
+            double score = ReactorSim.Instruments.SurfaceNoiseScan.Score(rgb, 3, Width, Height, x, Height - yTop - h, w, h);
+            double limit = r.name == "ceiling" ? ReactorSim.Instruments.SurfaceNoiseScan.CeilingSmearLimit : ReactorSim.Instruments.SurfaceNoiseScan.SmearLimit;
+            bool pass = score <= limit;
+            Debug.Log("[RoomRender] smear " + label + "." + r.name + " score=" + score.ToString("F5") + " limit=" + limit.ToString("F5") + (pass ? " OK" : " FAIL"));
+            if (!pass) { Debug.LogError("[RoomRender] FAIL " + label + "." + r.name + ": surface smear score " + score.ToString("F5") + " over the limit"); ok = false; }
+        }
+        return ok;
     }
 
     // Samples a 40x24 grid; flat when every sample is within 2/255 of the first.

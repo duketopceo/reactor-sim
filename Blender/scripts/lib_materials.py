@@ -32,6 +32,10 @@ def build_materials():
     materials["M_ScramRed"] = make_mat("M_ScramRed", (0.85, 0.03, 0.03), metallic=0.10, roughness=0.30)
     materials["M_FloorDark"] = make_mat("M_FloorDark", (0.10, 0.11, 0.13), metallic=0.05, roughness=0.55)
     materials["M_GaugeNeedle"] = make_mat("M_GaugeNeedle", (0.75, 0.10, 0.10), metallic=0.0, roughness=0.40)
+    # Flat (relief-free) surfaces, control-room polish KTD2: lettering carriers must not pick up the relief maps' glints. These are not
+    # master materials, so the importer binds no trim sheet to them and they keep these constants.
+    materials["M_SignPanel"] = make_mat("M_SignPanel", (0.035, 0.040, 0.050), metallic=0.0, roughness=0.85)
+    materials["M_GaugeFaceFlat"] = make_mat("M_GaugeFaceFlat", (0.85, 0.86, 0.82), metallic=0.05, roughness=0.40)
     # 9. Painted bezel / instrument trim (dials, CRT bezels, switch collars)
     materials["M_BezelBlack"] = make_mat("M_BezelBlack", (0.04, 0.05, 0.06), metallic=0.75, roughness=0.40)
     # Assert all 8 core materials exist

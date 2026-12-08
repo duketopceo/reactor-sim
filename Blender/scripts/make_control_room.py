@@ -17,7 +17,13 @@ import sys
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib_common import reset_scene, get_or_create_collection, add_box, add_cylinder, add_empty, add_mesh, make_mat, save_blend
+import functools
+from lib_common import reset_scene, get_or_create_collection, add_box as _add_box, add_cylinder as _add_cylinder, add_empty, add_mesh, make_mat, save_blend
+
+# Surface-detail fix (control-room polish U1): the detail maps are authored for metric tiling, so every generated box and cylinder
+# here carries box-projected UVs at one unit per metre; ControlRoomSceneBuilder then tiles each master by SurfaceDetailPolicy.
+add_box = functools.partial(_add_box, metric_uv=True)
+add_cylinder = functools.partial(_add_cylinder, metric_uv=True)
 import lib_kits
 from lib_kits import build_kit
 import room_layout as RL
@@ -96,7 +102,7 @@ def build():
     # World rework U2: walls and ceiling start from the off-white gauge-face master (the builder tints them warm grey / off-white) so the
     # slate and beige panel faces separate from the room; the floor stays the dark vinyl master (the builder adds the speckle map).
     # Interior is x 0..W, y 0..D, z 0..H; walls, floor and ceiling sit outside it.
-    floor = add_box("Floor", (W / 2, D / 2, -0.05), (W + 2 * T, D + 2 * T, 0.10), M["M_FloorDark"], col_room, parent=root)
+    floor = add_box("Floor", (W / 2, D / 2, -0.05), (W + 2 * T, D + 2 * T, 0.10), M["M_FloorDark"], col_room, parent=root, metric_uv=False)
     # World-space floor UVs, one UV unit per metre: the builder tiles the speckle map by RoomLighting.FloorTileM over them.
     uv = floor.data.uv_layers.active or floor.data.uv_layers.new(name="UVMap")
     for loop in floor.data.loops:
