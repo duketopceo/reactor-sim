@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Xunit;
 
 namespace ReactorSim.Core.Tests
@@ -183,6 +184,202 @@ namespace ReactorSim.Core.Tests
             Assert.Equal(0f, CrewAvatarPoseModel.GaitRate(0f));
             Assert.Equal(0f, CrewAvatarPoseModel.GaitRate(float.NaN));
             Assert.Equal(1f, CrewAvatarPoseModel.GaitRate(CrewAvatarPoseModel.FullSpeed * 2f));
+        }
+
+        // ---- control-room polish U6: crew model part classes, tint contract, budget ----
+
+        [Theory]
+        [InlineData("RS_CRW_Torso", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData("RS_CRW_HardHat", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData("RS_CRW_SleeveL", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData("RS_CRW_ForearmR", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData("RS_CRW_ThighL", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData("RS_CRW_ShinR", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData("RS_CRW_SeamTorso", CrewAvatarPoseModel.PartClass.Seam)]
+        [InlineData("RS_CRW_SeamSleeveR", CrewAvatarPoseModel.PartClass.Seam)]
+        [InlineData("RS_CRW_StripTorso", CrewAvatarPoseModel.PartClass.Strip)]
+        [InlineData("RS_CRW_StripShinL", CrewAvatarPoseModel.PartClass.Strip)]
+        [InlineData("RS_CRW_GloveL", CrewAvatarPoseModel.PartClass.Glove)]
+        [InlineData("RS_CRW_BootR", CrewAvatarPoseModel.PartClass.Boot)]
+        [InlineData("RS_CRW_SoleR", CrewAvatarPoseModel.PartClass.Sole)]
+        [InlineData("RS_CRW_Head", CrewAvatarPoseModel.PartClass.Skin)]
+        [InlineData("RS_CRW_HandL", CrewAvatarPoseModel.PartClass.Skin)]
+        [InlineData("", CrewAvatarPoseModel.PartClass.Tinted)]
+        [InlineData(null, CrewAvatarPoseModel.PartClass.Tinted)]
+        public void PartsAreClassifiedByName(string name, CrewAvatarPoseModel.PartClass expected)
+        {
+            Assert.Equal(expected, CrewAvatarPoseModel.ClassifyPart(name));
+        }
+
+        [Fact]
+        public void StripsAndGlovesAreNeverInTheRoleTintAndSeamsTakeItAtSeventyPercent()
+        {
+            foreach (string name in new[] { "RS_CRW_StripTorso", "RS_CRW_StripSleeveL", "RS_CRW_StripForearmR", "RS_CRW_StripShinL", "RS_CRW_GloveL", "RS_CRW_GloveR" })
+            {
+                CrewAvatarPoseModel.PartClass c = CrewAvatarPoseModel.ClassifyPart(name);
+                Assert.NotEqual(CrewAvatarPoseModel.PartClass.Tinted, c);
+                Assert.NotEqual(CrewAvatarPoseModel.PartClass.Seam, c);
+            }
+            for (int slot = 0; slot < CrewAvatarPoseModel.TintCount; slot++)
+            {
+                CrewAvatarPoseModel.Tint t = CrewAvatarPoseModel.TintFor(slot);
+                CrewAvatarPoseModel.Tint s = CrewAvatarPoseModel.SeamTint(t);
+                Assert.Equal(t.R * 0.7f, s.R, 5);
+                Assert.Equal(t.G * 0.7f, s.G, 5);
+                Assert.Equal(t.B * 0.7f, s.B, 5);
+            }
+            Assert.Equal(0.7f, CrewAvatarPoseModel.SeamLightness, 5);
+        }
+
+        [Fact]
+        public void RoleColoursStayBlueAndYellowForTheCrewViewSlots()
+        {
+            CrewAvatarPoseModel.Tint blue = CrewAvatarPoseModel.TintFor(1);
+            CrewAvatarPoseModel.Tint yellow = CrewAvatarPoseModel.TintFor(2);
+            Assert.True(blue.B > blue.R + 0.4f && blue.B > blue.G, "slot 1 stays the operator blue");
+            Assert.True(yellow.R > 0.7f && yellow.G > 0.7f && yellow.B < 0.3f, "slot 2 stays the partner yellow");
+        }
+
+        [Fact]
+        public void LocalBodyHidesHeadHatAndEverythingOnTheTorso()
+        {
+            foreach (string name in new[] { "RS_CRW_Head", "RS_CRW_HardHat", "RS_CRW_Torso", "RS_CRW_SeamTorso", "RS_CRW_StripTorso" })
+                Assert.True(CrewAvatarPoseModel.HiddenInLocalBody(name), name);
+            foreach (string name in new[] { "RS_CRW_SleeveL", "RS_CRW_ForearmR", "RS_CRW_GloveL", "RS_CRW_StripForearmL", "RS_CRW_ThighR", "RS_CRW_BootL", "RS_CRW_SoleL", "RS_CRW_SeamSleeveR" })
+                Assert.False(CrewAvatarPoseModel.HiddenInLocalBody(name), name);
+            Assert.False(CrewAvatarPoseModel.HiddenInLocalBody(null));
+        }
+
+        [Fact]
+        public void CrewManifestHasThePivotsTheTwoCrewMaterialsAndTheTriangleBudget()
+        {
+            string path = System.IO.Path.Combine(AppContext.BaseDirectory, "assets", "manifest.csv");
+            string[] lines = System.IO.File.ReadAllLines(path);
+            string[] header = lines[0].Split(',');
+            int idCol = Array.IndexOf(header, "rs_id"), matCol = Array.IndexOf(header, "material"), trisCol = Array.IndexOf(header, "est_tris"), assetCol = Array.IndexOf(header, "asset");
+            Assert.True(idCol >= 0 && matCol >= 0 && trisCol >= 0 && assetCol >= 0);
+            var ids = new HashSet<string>();
+            var materials = new HashSet<string>();
+            int tris = 0;
+            for (int i = 1; i < lines.Length; i++)
+            {
+                string[] f = lines[i].Split(',');
+                if (f.Length <= assetCol || f[assetCol] != "Crew") continue;
+                ids.Add(f[idCol]);
+                if (f[matCol].Length > 0) materials.Add(f[matCol]);
+                tris += int.Parse(f[trisCol], System.Globalization.CultureInfo.InvariantCulture);
+            }
+            foreach (string pivot in new[] { "Root", "Body", "Head", "ArmL", "ArmR", "LegL", "LegR", "KneeL", "KneeR" })
+                Assert.Contains("RS_CRW_" + pivot + "_PIV", ids);
+            Assert.Equal(new[] { "M_CrewCloth", "M_CrewReflective" }, new List<string>(materials).OrderBy(m => m, StringComparer.Ordinal).ToArray());
+            Assert.InRange(tris, 1, 3000);
+            // Four remote avatars and the local body at most: the worst case the crew budget allows (KTD9).
+            Assert.True(5 * tris <= 15000, "five avatars of " + tris + " triangles exceed 15000");
+        }
+
+        // ---- control-room polish U7: local reach pose ----
+
+        [Theory]
+        [InlineData(float.NaN)]
+        [InlineData(float.PositiveInfinity)]
+        [InlineData(float.NegativeInfinity)]
+        [InlineData(-0.5f)]
+        public void ReachBlendIsZeroWithNoHoveredControl(float distance)
+        {
+            Assert.Equal(0f, CrewAvatarPoseModel.ReachBlend(distance, OperatorMath.InteractionRange));
+        }
+
+        [Theory]
+        [InlineData(1f, 0f)]
+        [InlineData(1f, -2f)]
+        [InlineData(1f, float.NaN)]
+        public void ReachBlendIsZeroForAnUnusableRange(float distance, float range)
+        {
+            Assert.Equal(0f, CrewAvatarPoseModel.ReachBlend(distance, range));
+        }
+
+        [Fact]
+        public void ReachBlendRisesSmoothlyToItsMaximumAtInteractionRange()
+        {
+            float range = OperatorMath.InteractionRange;
+            float previous = -1f;
+            for (int i = 0; i <= 40; i++)
+            {
+                float b = CrewAvatarPoseModel.ReachBlend(range * i / 40f, range);
+                Assert.InRange(b, CrewAvatarPoseModel.ReachMinBlend - 1e-6f, 1f + 1e-6f);
+                Assert.True(b >= previous - 1e-6f, "monotonic at step " + i);
+                if (previous >= 0f) Assert.True(b - previous < 0.1f, "no jump at step " + i);
+                previous = b;
+            }
+            Assert.Equal(1f, CrewAvatarPoseModel.ReachBlend(range, range), 5);
+            Assert.Equal(1f, CrewAvatarPoseModel.ReachBlend(range * 3f, range), 5);
+            Assert.Equal(CrewAvatarPoseModel.ReachMinBlend, CrewAvatarPoseModel.ReachBlend(0f, range), 5);
+        }
+
+        [Fact]
+        public void ReachJointsAreClampedAndNeverNaN()
+        {
+            foreach (float blend in new[] { -3f, 0f, 0.4f, 1f, 7f, float.NaN, float.PositiveInfinity })
+            {
+                foreach (bool seated in new[] { false, true })
+                {
+                    float elbow = CrewAvatarPoseModel.ElbowDeg(seated, blend);
+                    Assert.InRange(elbow, 0f, CrewAvatarPoseModel.MaxElbowDeg);
+                    foreach (float rest in new[] { CrewAvatarPoseModel.StandingArmDeg, CrewAvatarPoseModel.SeatedArmDeg, float.NaN, 500f, -500f })
+                    {
+                        float arm = CrewAvatarPoseModel.ReachArmDeg(rest, blend);
+                        Assert.False(float.IsNaN(arm));
+                        Assert.InRange(arm, -CrewAvatarPoseModel.MaxArmDeg, CrewAvatarPoseModel.MaxArmDeg);
+                    }
+                }
+                foreach (float azimuth in new[] { -270f, -30f, 0f, 30f, 270f, float.NaN, float.NegativeInfinity })
+                    Assert.InRange(CrewAvatarPoseModel.ReachYawDeg(azimuth, blend), -CrewAvatarPoseModel.MaxReachYawDeg, CrewAvatarPoseModel.MaxReachYawDeg);
+            }
+        }
+
+        [Fact]
+        public void ReachAtZeroLeavesTheRelaxedRestPoses()
+        {
+            Assert.Equal(CrewAvatarPoseModel.StandingArmDeg, CrewAvatarPoseModel.ReachArmDeg(CrewAvatarPoseModel.StandingArmDeg, 0f), 5);
+            Assert.Equal(CrewAvatarPoseModel.SeatedArmDeg, CrewAvatarPoseModel.ReachArmDeg(CrewAvatarPoseModel.SeatedArmDeg, 0f), 5);
+            Assert.Equal(CrewAvatarPoseModel.RelaxedElbowStandingDeg, CrewAvatarPoseModel.ElbowDeg(false, 0f), 5);
+            Assert.Equal(CrewAvatarPoseModel.RelaxedElbowSeatedDeg, CrewAvatarPoseModel.ElbowDeg(true, 0f), 5);
+            Assert.Equal(0f, CrewAvatarPoseModel.ReachYawDeg(25f, 0f), 5);
+            Assert.True(CrewAvatarPoseModel.ReachArmDeg(CrewAvatarPoseModel.SeatedArmDeg, 1f) > CrewAvatarPoseModel.SeatedArmDeg, "reaching raises the arm");
+            Assert.True(CrewAvatarPoseModel.ElbowDeg(true, 1f) < CrewAvatarPoseModel.RelaxedElbowSeatedDeg, "reaching straightens the elbow");
+            Assert.True(CrewAvatarPoseModel.ReachArmDeg(CrewAvatarPoseModel.SeatedArmDeg, 1f) <= CrewAvatarPoseModel.MaxReachPitchDeg + 1e-4f, "the hand stays low in the view");
+        }
+
+        [Fact]
+        public void ReachApproachFollowsTheTargetAndSurvivesBadInput()
+        {
+            float v = 0f;
+            for (int i = 0; i < 200; i++) v = CrewAvatarPoseModel.ReachApproach(v, 1f, 1f / 60f);
+            Assert.InRange(v, 0.99f, 1f);
+            float up = CrewAvatarPoseModel.ReachApproach(0f, 1f, 1f / 60f);
+            Assert.InRange(up, 0.01f, 0.4f);
+            Assert.Equal(0.4f, CrewAvatarPoseModel.ReachApproach(0.4f, 1f, 0f), 6);
+            Assert.Equal(0.4f, CrewAvatarPoseModel.ReachApproach(0.4f, float.NaN, 0.02f), 6);
+            Assert.Equal(0.4f, CrewAvatarPoseModel.ReachApproach(0.4f, 1f, float.NaN), 6);
+            Assert.Equal(0f, CrewAvatarPoseModel.ReachApproach(float.NaN, float.NaN, 0.02f), 6);
+            Assert.InRange(CrewAvatarPoseModel.ReachApproach(5f, 5f, 1f), 0f, 1f);
+        }
+
+        [Fact]
+        public void ReachIsNotPartOfTheStateOrTheWireRow()
+        {
+            // The snapshot adapter reads CrewRow only, and the pose State is the same value with or without a reach, so nothing a peer receives can carry it.
+            var rowFields = typeof(CrewAvatarPoseModel.CrewRow).GetFields().Select(f => f.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+            Assert.Equal(new[] { "LocationId", "PeerId", "Seated", "X", "Y", "YawDeg", "Z" }, rowFields);
+            foreach (var f in typeof(CrewAvatarPoseModel.State).GetFields())
+            {
+                Assert.DoesNotContain("Reach", f.Name);
+                Assert.DoesNotContain("Elbow", f.Name);
+            }
+            CrewAvatarPoseModel.State before = CrewAvatarPoseModel.Compute(OperatorPose.Seated, 0f, 0f);
+            CrewAvatarPoseModel.ReachBlend(1f, OperatorMath.InteractionRange);
+            CrewAvatarPoseModel.ReachArmDeg(before.ArmRestDeg, 1f);
+            Assert.Equal(before, CrewAvatarPoseModel.Compute(OperatorPose.Seated, 0f, 0f));
         }
 
         private static CrewAvatarPoseModel.CrewRow Row(string peer, string location, float x, float y, float yaw)

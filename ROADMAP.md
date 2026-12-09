@@ -51,7 +51,7 @@ Plans may be designed in parallel, but a co-op or whole-plant claim is gated on 
 
 **Player outcome:** leave the control room and reach real equipment with a sense of scale and place.
 
-- Create a simple first-person operator body, hands, shadows and interaction poses; improve locomotion, collision, doors, stairs and accessibility. Camera and interactions remain usable while seated or standing.
+- Create a simple first-person operator body, gloved hands with a local reach pose (done), shadows and remote interaction poses; improve locomotion, collision, doors, stairs and accessibility. Camera and interactions remain usable while seated or standing.
 - Build a connected support corridor, reactor access area and turbine hall with doors, lighting, wayfinding and accessible equipment. Build a navigable route back to the control room, with game-scale clearances.
 - Populate spaces with identifiable pumps, pipe runs, steam generator and turbine/generator/condenser equipment; provide observation boundaries where needed.
 - Add streaming/occlusion, collision and light budgets, sound zones and location-aware interfaces. Equipment initially remains read-only unless a state-backed interaction is available.

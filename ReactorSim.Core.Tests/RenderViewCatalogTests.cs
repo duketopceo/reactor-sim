@@ -67,6 +67,20 @@ namespace ReactorSim.Core.Tests
             Assert.Equal("STAND_Center", v.AnchorName);
         }
 
+        [Theory]
+        [InlineData("crew-back")]
+        [InlineData("hands-seat")]
+        [InlineData("hands-down")]
+        [InlineData("hands-reach")]
+        public void CrewInspectionViewsAreRegisteredAndReportOnly(string name)
+        {
+            var v = RenderViewCatalog.Find(name);
+            Assert.NotNull(v);
+            Assert.Equal("CrewAvatars", v.RootName);
+            Assert.Contains(name, PerfBudget.ReportOnlyViews);
+            Assert.DoesNotContain(name, PerfBudget.RoomViews);
+        }
+
         [Fact]
         public void EveryViewHasUniqueNameAndFinitePosition()
         {

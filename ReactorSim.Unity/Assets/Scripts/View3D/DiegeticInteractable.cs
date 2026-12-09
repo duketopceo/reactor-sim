@@ -97,17 +97,27 @@ public class DiegeticInteractable : MonoBehaviour
         }
     }
 
+    /// <summary>Distance from the main camera to the control's nearest point, or NaN without a camera.</summary>
+    public float EyeDistance
+    {
+        get
+        {
+            var cam = Camera.main;
+            if (cam == null) return float.NaN;
+            var c = Col;
+            Vector3 eye = cam.transform.position;
+            Vector3 p = c != null ? c.ClosestPoint(eye) : transform.position;
+            return Vector3.Distance(eye, p);
+        }
+    }
+
     /// <summary>True when the control is within interaction range of the camera.</summary>
     public bool InRange
     {
         get
         {
-            var cam = Camera.main;
-            if (cam == null) return true;
-            var c = Col;
-            Vector3 eye = cam.transform.position;
-            Vector3 p = c != null ? c.ClosestPoint(eye) : transform.position;
-            return OperatorMath.InInteractionRange(Vector3.Distance(eye, p));
+            float d = EyeDistance;
+            return float.IsNaN(d) || OperatorMath.InInteractionRange(d);
         }
     }
 

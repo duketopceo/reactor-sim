@@ -241,6 +241,7 @@ public static class RoomRender
         if (!AddWindowViews(baseViews, result)) ok = false;
         if (!AddRouteViews(result)) ok = false;
         if (!AddCrewView(result)) ok = false;
+        if (!AddHandsViews(baseViews, result)) ok = false;
         if (!AddStateViews(result)) ok = false;
         return ok;
     }
@@ -359,6 +360,7 @@ public static class RoomRender
 
     // World rework U4: the crew view. Two avatars (tint slots 1 and 2) stand at STAND_primary and STAND_safety, turned toward a
     // camera that looks at them from inside the stand arc, eye height 1.5 m. The avatars exist only while this view renders.
+    // Control-room polish U6: crew-back is the same camera with both avatars turned away, so the back of the model is inspected too.
     private static bool AddCrewView(List<NamedView> result)
     {
         var spawner = CrewAvatarSpawner.Find();
@@ -378,11 +380,18 @@ public static class RoomRender
         camPos.y = a.position.y + 1.5f;
         Vector3 target = mid + Vector3.up * 0.95f;
         var v = new View { pos = camPos, rot = Quaternion.LookRotation((target - camPos).normalized, Vector3.up), fov = 60f };
-        var placed = new List<GameObject>();
         Debug.Log($"[RoomRender] view crew pos={v.pos} forward={v.rot * Vector3.forward} fov={v.fov} stands={a.name},{b.name}");
-        result.Add(new NamedView
+        result.Add(CrewViewOf("crew", v, spawner, a, b, camPos, 0f));
+        result.Add(CrewViewOf("crew-back", v, spawner, a, b, camPos, 180f));
+        return true;
+    }
+
+    private static NamedView CrewViewOf(string name, View v, CrewAvatarSpawner spawner, Transform a, Transform b, Vector3 camPos, float extraYawDeg)
+    {
+        var placed = new List<GameObject>();
+        return new NamedView
         {
-            name = "crew",
+            name = name,
             view = v,
             // Remote avatars sit on the default layer; the local body (both its layers) stays out of this picture.
             cullingMask = ~((1 << CrewAvatarPoseModel.LocalBodyHiddenLayer) | (1 << CrewAvatarPoseModel.LocalBodyLimbsLayer)),
@@ -392,8 +401,8 @@ public static class RoomRender
                 for (int i = 0; i < 2; i++)
                 {
                     Vector3 toCam = camPos - stands[i].position;
-                    float yaw = Mathf.Atan2(toCam.x, toCam.z) * Mathf.Rad2Deg;
-                    var avatar = spawner.Place("RenderCrew_" + i, stands[i].position, yaw, i + 1);
+                    float yaw = Mathf.Atan2(toCam.x, toCam.z) * Mathf.Rad2Deg + extraYawDeg;
+                    var avatar = spawner.Place("RenderCrew_" + name + "_" + i, stands[i].position, yaw, i + 1);
                     if (avatar != null) placed.Add(avatar.gameObject);
                 }
             },
@@ -402,7 +411,61 @@ public static class RoomRender
                 foreach (var go in placed) if (go != null) { go.SetActive(false); UnityEngine.Object.Destroy(go); }
                 placed.Clear();
             },
-        });
+        };
+    }
+
+    // Control-room polish U7: first-person hands. A local-body avatar (head, hat and torso on the hidden layer, hands and forearms on the limbs layer)
+    // is placed at the seat with the seat camera, so the render shows exactly what the operator sees. hands-seat is the seat view itself, hands-down
+    // looks 30 degrees lower, and hands-reach raises the right arm toward the view centre. The live operator body is hidden meanwhile so the two never overlap.
+    private static readonly (string name, float pitchDeg, float reach)[] HandsViews =
+    {
+        ("hands-seat", 0f, 0f), ("hands-down", 30f, 0f), ("hands-reach", 12f, 1f),
+    };
+
+    private static bool AddHandsViews(View?[] baseViews, List<NamedView> result)
+    {
+        var spawner = CrewAvatarSpawner.Find();
+        if (!baseViews[0].HasValue || spawner == null || spawner.template == null)
+        {
+            Debug.LogError("[RoomRender] FAIL hands views: needs the CrewAvatars template and the seat view");
+            return false;
+        }
+        View seat = baseViews[0].Value;
+        foreach (var def in HandsViews)
+        {
+            var v = seat;
+            v.rot = seat.rot * Quaternion.Euler(def.pitchDeg, 0f, 0f);
+            GameObject body = null;
+            var hiddenLive = new List<GameObject>();
+            float reach = def.reach;
+            string label = def.name;
+            Debug.Log($"[RoomRender] view {label} pos={v.pos} forward={v.rot * Vector3.forward} fov={v.fov} reach={reach}");
+            result.Add(new NamedView
+            {
+                name = label,
+                view = v,
+                prepare = () =>
+                {
+                    foreach (var live in UnityEngine.Object.FindObjectsByType<CrewAvatar>(FindObjectsSortMode.None))
+                        if (live.name == "OperatorBodyModel" && live.gameObject.activeSelf) { live.gameObject.SetActive(false); hiddenLive.Add(live.gameObject); }
+                    var avatar = CrewAvatar.Create(spawner.template, "RenderBody_" + label, spawner.transform);
+                    if (avatar == null) return;
+                    body = avatar.gameObject;
+                    avatar.SetTint(CrewAvatarPoseModel.TintFor(0));
+                    avatar.AssignLocalBodyLayers();
+                    body.transform.position = new Vector3(seat.pos.x, seat.pos.y - OperatorMath.SeatedEyeHeight, seat.pos.z);
+                    body.transform.rotation = Quaternion.Euler(0f, seat.rot.eulerAngles.y, 0f);
+                    avatar.SetReach(reach, 0f);
+                    avatar.Show(OperatorPose.Seated, 0f, 0f);
+                },
+                cleanup = () =>
+                {
+                    if (body != null) { body.SetActive(false); UnityEngine.Object.Destroy(body); body = null; }
+                    foreach (var live in hiddenLive) if (live != null) live.SetActive(true);
+                    hiddenLive.Clear();
+                },
+            });
+        }
         return true;
     }
 

@@ -118,6 +118,75 @@ public static class CrewAvatarPoseModel
 
     private static bool IsFinite(float v) { return !float.IsNaN(v) && !float.IsInfinity(v); }
 
+    // ---- local reach pose (control-room polish U7, KTD10) ----
+    // The local operator's gloved hands rest relaxed with a slight elbow bend, and the right arm reaches toward the hovered control. This is
+    // a view-only blend computed from the interaction state; it is never part of State, CrewRow or the snapshot, so co-op sync is untouched.
+
+    /// <summary>Elbow bend (degrees of forearm lift forward) at rest: a relaxed hang standing, a resting forearm seated.</summary>
+    public const float RelaxedElbowStandingDeg = 14f;
+    public const float RelaxedElbowSeatedDeg = 32f;
+    /// <summary>Elbow bend at full reach: the forearm is nearly straight.</summary>
+    public const float ReachElbowDeg = 4f;
+    /// <summary>Extra upper-arm pitch at full reach, on top of the rest pitch.</summary>
+    public const float ReachArmExtraDeg = 12f;
+    /// <summary>Smallest blend while any control is hovered: the hand always lifts a little toward what the cursor is on.</summary>
+    public const float ReachMinBlend = 0.3f;
+    /// <summary>Joint limits: upper-arm pitch, elbow bend, and the sideways swing of the reaching arm (degrees).</summary>
+    public const float MaxArmDeg = 120f;
+    /// <summary>Highest upper-arm pitch the reach lifts to: the forearm just above level, so the hand stays in the lower part of the view and never covers the gauges above the desk.</summary>
+    public const float MaxReachPitchDeg = 84f;
+    public const float MaxElbowDeg = 140f;
+    public const float MaxReachYawDeg = 40f;
+    /// <summary>Rate (per second) at which the blend follows its target.</summary>
+    public const float ReachResponse = 12f;
+
+    /// <summary>
+    /// The reach blend (0 to 1) for a hovered control at a distance from the eye. NaN, infinite or negative distance, or a non-positive
+    /// range, means no hovered control: zero. Otherwise it rises from ReachMinBlend at the eye to 1 at the interaction range, smoothly.
+    /// </summary>
+    public static float ReachBlend(float distance, float range)
+    {
+        if (!IsFinite(distance) || !IsFinite(range) || distance < 0f || range <= 0f) return 0f;
+        float t = Math.Min(distance / range, 1f);
+        float smooth = t * t * (3f - 2f * t);
+        return ReachMinBlend + (1f - ReachMinBlend) * smooth;
+    }
+
+    /// <summary>One smoothing step of the blend toward a target over dt seconds. A non-finite input leaves the current value (clamped to 0..1).</summary>
+    public static float ReachApproach(float current, float target, float dt)
+    {
+        float c = IsFinite(current) ? Math.Max(0f, Math.Min(1f, current)) : 0f;
+        if (!IsFinite(target) || !IsFinite(dt) || dt <= 0f) return c;
+        float t = Math.Max(0f, Math.Min(1f, target));
+        float k = 1f - (float)Math.Exp(-ReachResponse * dt);
+        return c + (t - c) * k;
+    }
+
+    /// <summary>Elbow bend for a pose and a reach blend: the relaxed bend at 0, ReachElbowDeg at 1, clamped to the joint range.</summary>
+    public static float ElbowDeg(bool seated, float reachBlend)
+    {
+        float b = IsFinite(reachBlend) ? Math.Max(0f, Math.Min(1f, reachBlend)) : 0f;
+        float relaxed = seated ? RelaxedElbowSeatedDeg : RelaxedElbowStandingDeg;
+        return Math.Max(0f, Math.Min(MaxElbowDeg, relaxed + (ReachElbowDeg - relaxed) * b));
+    }
+
+    /// <summary>Upper-arm pitch of the reaching arm: the rest pitch plus the reach lift, clamped to the joint range.</summary>
+    public static float ReachArmDeg(float restArmDeg, float reachBlend)
+    {
+        float b = IsFinite(reachBlend) ? Math.Max(0f, Math.Min(1f, reachBlend)) : 0f;
+        float rest = IsFinite(restArmDeg) ? restArmDeg : 0f;
+        float lifted = Math.Min(rest + ReachArmExtraDeg * b, Math.Max(MaxReachPitchDeg, rest));
+        return Math.Max(-MaxArmDeg, Math.Min(MaxArmDeg, lifted));
+    }
+
+    /// <summary>Sideways swing of the reaching arm toward a target at an azimuth (degrees, positive to the right of the body's forward), scaled by the blend and clamped.</summary>
+    public static float ReachYawDeg(float azimuthDeg, float reachBlend)
+    {
+        if (!IsFinite(azimuthDeg)) return 0f;
+        float b = IsFinite(reachBlend) ? Math.Max(0f, Math.Min(1f, reachBlend)) : 0f;
+        return Math.Max(-MaxReachYawDeg, Math.Min(MaxReachYawDeg, azimuthDeg * b));
+    }
+
     // ---- tint ----
 
     public struct Tint : IEquatable<Tint>
@@ -154,6 +223,45 @@ public static class CrewAvatarPoseModel
     {
         int n = Palette.Length;
         return Palette[((slot % n) + n) % n];
+    }
+
+    // ---- part classes (control-room polish U6, KTD10) ----
+
+    /// <summary>How a crew model part is painted: role tint, role tint at SeamLightness, never (reflective strip), or a fixed colour.</summary>
+    public enum PartClass { Tinted, Seam, Strip, Skin, Glove, Boot, Sole }
+
+    /// <summary>Seams take the role tint at this lightness (value) so they read as stitched panels in the same colour.</summary>
+    public const float SeamLightness = 0.7f;
+
+    /// <summary>
+    /// The paint class of a part by its name in the Blender crew model (RS_CRW_*). Strips and gloves are excluded from the role tint:
+    /// strips stay reflective silver and gloves stay dark. Anything unrecognised is a coverall part and takes the role tint, so an older
+    /// template without the new parts still paints.
+    /// </summary>
+    public static PartClass ClassifyPart(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return PartClass.Tinted;
+        if (name.StartsWith("RS_CRW_Strip", StringComparison.Ordinal)) return PartClass.Strip;
+        if (name.StartsWith("RS_CRW_Seam", StringComparison.Ordinal)) return PartClass.Seam;
+        if (name.StartsWith("RS_CRW_Glove", StringComparison.Ordinal)) return PartClass.Glove;
+        if (name.StartsWith("RS_CRW_Sole", StringComparison.Ordinal)) return PartClass.Sole;
+        if (name.StartsWith("RS_CRW_Boot", StringComparison.Ordinal)) return PartClass.Boot;
+        if (name.StartsWith("RS_CRW_Head", StringComparison.Ordinal) || name.StartsWith("RS_CRW_Hand", StringComparison.Ordinal)) return PartClass.Skin;
+        return PartClass.Tinted;
+    }
+
+    /// <summary>True for the parts the local operator camera never draws: head, hard hat and everything on the torso (cloth, seams, strips).</summary>
+    public static bool HiddenInLocalBody(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        return name.StartsWith("RS_CRW_Head", StringComparison.Ordinal) || name.StartsWith("RS_CRW_HardHat", StringComparison.Ordinal)
+            || name.IndexOf("Torso", StringComparison.Ordinal) >= 0;
+    }
+
+    /// <summary>The seam colour for a coverall tint: the same hue at SeamLightness.</summary>
+    public static Tint SeamTint(Tint tint)
+    {
+        return new Tint(tint.R * SeamLightness, tint.G * SeamLightness, tint.B * SeamLightness);
     }
 
     // ---- placement of remote crew ----
