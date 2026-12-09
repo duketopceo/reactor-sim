@@ -266,13 +266,7 @@ public static class RenderPerf
 
     private static List<Renderer> HideCeiling()
     {
-        var hidden = new List<Renderer>();
-        foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
-        {
-            string n = r.gameObject.name;
-            if (r.enabled && (n == "Ceiling" || n.StartsWith("Fixture"))) { r.enabled = false; hidden.Add(r); }
-        }
-        return hidden;
+        return CeilingPart.HideRenderers();
     }
 
     private static double CpuFrameMs()

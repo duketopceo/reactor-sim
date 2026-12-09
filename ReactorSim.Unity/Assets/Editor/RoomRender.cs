@@ -525,16 +525,7 @@ public static class RoomRender
 
     private static System.Collections.Generic.List<Renderer> HideCeiling()
     {
-        var hidden = new System.Collections.Generic.List<Renderer>();
-        foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
-        {
-            string n = r.gameObject.name;
-            if (r.enabled && (n == "Ceiling" || n.StartsWith("Fixture")))
-            {
-                r.enabled = false;
-                hidden.Add(r);
-            }
-        }
+        var hidden = CeilingPart.HideRenderers();
         Debug.Log("[RoomRender] top view: hid " + hidden.Count + " ceiling renderers");
         return hidden;
     }
@@ -637,7 +628,7 @@ public static class RoomRender
             if (!CrtContrastScan(cam, tex, label)) return false;
             if (!NearWhiteScan(tex, label)) return false;
             if (!StripHueScan(cam, tex, label)) return false;
-            if (!FixtureScan(tex, label)) return false;
+            if (!FixtureScan(cam, tex, label)) return false;
             Debug.Log("[RoomRender] OK " + path + " " + png.Length);
             return true;
         }
@@ -791,9 +782,10 @@ public static class RoomRender
     internal const double FixtureLumaThreshold = 0.6;
     internal const int FixtureMinAreaPx = 1500;
     internal const int MinSeparatedFixtures = 2;
+    internal const float FixtureRectExpand = 0.1f;
     internal const double MaxUpperThirdNearWhite = 0.01;
 
-    private static bool FixtureScan(Texture2D tex, string label)
+    private static bool FixtureScan(Camera cam, Texture2D tex, string label)
     {
         if (label != "window-seat-half-power" && label != "stand") return true;
         byte[] rgb = tex.GetRawTextureData();   // bottom row first; the top 40 percent of the frame are the last rows
@@ -801,9 +793,11 @@ public static class RoomRender
         if (label == "window-seat-half-power")
         {
             int top = Mathf.RoundToInt(Height * 0.6f), h = Height - top;
-            int blobs = ReactorSim.Instruments.BlobScan.Count(rgb, 3, Width, Height, 0, top, Width, h, FixtureLumaThreshold, FixtureMinAreaPx);
+            // Only blobs centred inside a projected Fixture_<digits> panel count: the window strip, the glass and the hall cannot satisfy it.
+            var rects = CeilingPart.FixtureScreenRects(cam, Width, Height, FixtureRectExpand);
+            int blobs = ReactorSim.Instruments.BlobScan.CountInRects(rgb, 3, Width, Height, 0, top, Width, h, FixtureLumaThreshold, FixtureMinAreaPx, rects.ToArray());
             ok = blobs >= MinSeparatedFixtures;
-            Debug.Log("[RoomRender] fixtures " + label + " separate bright panels=" + blobs + " min=" + MinSeparatedFixtures + (ok ? " OK" : " FAIL"));
+            Debug.Log("[RoomRender] fixtures " + label + " separate bright panels=" + blobs + " fixture rects=" + rects.Count + " min=" + MinSeparatedFixtures + (ok ? " OK" : " FAIL"));
             if (!ok) Debug.LogError("[RoomRender] FAIL " + label + ": only " + blobs + " separate fixture panels (merged glow)");
         }
         else

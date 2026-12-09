@@ -43,6 +43,30 @@ namespace ReactorSim.Core.Tests
         }
 
         [Fact]
+        public void CountInRects_TwoInsideOneOutside_CountsTwo()
+        {
+            var px = Frame(new[] { new[] { 20, 10, 40, 15 }, new[] { 120, 12, 40, 15 }, new[] { 70, 60, 40, 15 } });
+            var rects = new[] { new[] { 10, 5, 60, 30 }, new[] { 110, 5, 60, 30 } };
+            Assert.Equal(2, BlobScan.CountInRects(px, 3, W, H, 0, 0, W, H, 0.6, 100, rects));
+        }
+
+        [Fact]
+        public void CountInRects_StraddlingBlob_CountsOnlyWhenCentreInside()
+        {
+            var px = Frame(new[] { new[] { 40, 10, 40, 15 } });   // spans x 40..79, centre x 60
+            Assert.Equal(1, BlobScan.CountInRects(px, 3, W, H, 0, 0, W, H, 0.6, 100, new[] { new[] { 0, 0, 65, 50 } }));
+            Assert.Equal(0, BlobScan.CountInRects(px, 3, W, H, 0, 0, W, H, 0.6, 100, new[] { new[] { 0, 0, 55, 50 } }));
+        }
+
+        [Fact]
+        public void CountInRects_EmptyOrNullRects_CountsZero()
+        {
+            var px = Frame(new[] { new[] { 20, 10, 40, 15 } });
+            Assert.Equal(0, BlobScan.CountInRects(px, 3, W, H, 0, 0, W, H, 0.6, 100, new int[0][]));
+            Assert.Equal(0, BlobScan.CountInRects(px, 3, W, H, 0, 0, W, H, 0.6, 100, null));
+        }
+
+        [Fact]
         public void NearWhiteShare_CountsOnlyAllChannelsHigh()
         {
             var px = Frame(new[] { new[] { 0, 0, 100, 50 } });

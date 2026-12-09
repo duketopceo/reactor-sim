@@ -69,6 +69,8 @@ public static class ControlRoomSceneBuilder
             }
         }
 
+        // The CeilingPart marker comes from the importer; force the import so it is present without a fresh Library.
+        AssetDatabase.ImportAsset(FbxDir + "/ControlRoom.fbx", ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
         var crPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/ControlRoom.fbx");
 
         // Fail before anything is deleted or cut if a wing FBX is missing (a throw leaves the scene unsaved).
