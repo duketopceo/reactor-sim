@@ -305,6 +305,30 @@ public static class RenderPerf
         return result;
     }
 
+    // One line per view with the raw recorder evidence behind the batch figure: frames, frames whose recorders were all valid,
+    // frames where the native counter reported, frames whose derived figure was not positive, and the draw/saved/groups ranges.
+    private static void LogDiagnostics(string name)
+    {
+        int n = counterSamples[0].Count, invalid = 0, native = 0, collapsed = 0;
+        double dMin = double.MaxValue, dMax = -1, sMin = double.MaxValue, sMax = -1, gMin = double.MaxValue, gMax = -1;
+        for (int f = 0; f < n; f++)
+        {
+            if (counterSamples[ColBatches][f] > 0.0) native++;
+            double draw = counterSamples[ColDraw][f];
+            bool ok = draw >= 0.0;
+            for (int i = 5; i < CounterNames.Length && ok; i++) ok = counterSamples[i][f] >= 0.0;
+            if (!ok) { invalid++; continue; }
+            double saved = counterSamples[5][f] + counterSamples[6][f] + counterSamples[7][f];
+            double groups = counterSamples[8][f] + counterSamples[9][f] + counterSamples[10][f];
+            if (draw - saved + groups <= 0.0) collapsed++;
+            dMin = Math.Min(dMin, draw); dMax = Math.Max(dMax, draw);
+            sMin = Math.Min(sMin, saved); sMax = Math.Max(sMax, saved);
+            gMin = Math.Min(gMin, groups); gMax = Math.Max(gMax, groups);
+        }
+        Debug.Log("[RenderPerf] diag " + name + " frames=" + n + " invalid=" + invalid + " native=" + native + " derivedNonPositive=" + collapsed
+            + " draw=" + dMin + ".." + dMax + " saved=" + sMin + ".." + sMax + " groups=" + gMin + ".." + gMax);
+    }
+
     private static void WriteReport(string name)
     {
         var report = new PerfReport
@@ -319,12 +343,15 @@ public static class RenderPerf
             Triangles = Counter(counterSamples[ColTris]),
             Vertices = Counter(counterSamples[ColVerts]),
         };
+        LogDiagnostics(name);
         string path = Path.Combine(outDir, "perf-" + name + ".json");
         File.WriteAllText(path, report.ToJson());
-        // The gating counters must exist, or the baseline would compare against nothing.
-        if (!report.Batches.Available || !report.SetPassCalls.Available || !report.Triangles.Available)
+        // The gating counters must exist, or the baseline would compare against nothing. A counter the baseline lists as report_only
+        // for this view is informational: it is still written, but its absence cannot fail the run.
+        var missing = PerfBudget.GatingUnavailable(report, PerfBudgetCheck.ReportOnlyFor(name));
+        if (missing.Count > 0)
         {
-            Debug.LogError("[RenderPerf] FAIL " + name + ": a gating counter (batches, SetPass calls, triangles) is unavailable");
+            Debug.LogError("[RenderPerf] FAIL " + name + ": a gating counter (" + string.Join(", ", missing) + ") is unavailable");
             allOk = false;
             return;
         }

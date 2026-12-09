@@ -32,12 +32,30 @@ namespace ReactorSim
         public sealed class Baseline
         {
             public double Batches, SetPassCalls;
+            /// <summary>Counters ("batches", "setpass") reported for this view but never gated; null or empty gates everything.</summary>
+            public string[] ReportOnly;
         }
 
         public sealed class Limits
         {
             public double MaxBatches, MaxSetPass;
             public double? MaxTriangles;
+            public string[] ReportOnly;
+        }
+
+        public static bool IsReportOnly(string[] reportOnly, string metric)
+        {
+            return reportOnly != null && Array.IndexOf(reportOnly, metric) >= 0;
+        }
+
+        /// <summary>Gating counters (batches, setpass, triangles) that are unavailable and not listed report-only. Empty when every gating counter is usable.</summary>
+        public static List<string> GatingUnavailable(PerfReport report, string[] reportOnly)
+        {
+            var missing = new List<string>();
+            if (!report.Batches.Available && !IsReportOnly(reportOnly, "batches")) missing.Add("batches");
+            if (!report.SetPassCalls.Available && !IsReportOnly(reportOnly, "setpass")) missing.Add("setpass");
+            if (!report.Triangles.Available && !IsReportOnly(reportOnly, "triangles")) missing.Add("triangles");
+            return missing;
         }
 
         public static double Headroom(double baseline)
@@ -46,9 +64,9 @@ namespace ReactorSim
             return Math.Max(tolerant, baseline + ToleranceFloor);
         }
 
-        public static Limits RoomLimits(double baselineBatches, double baselineSetPass)
+        public static Limits RoomLimits(double baselineBatches, double baselineSetPass, string[] reportOnly = null)
         {
-            return new Limits { MaxBatches = Headroom(baselineBatches), MaxSetPass = Headroom(baselineSetPass) };
+            return new Limits { MaxBatches = Headroom(baselineBatches), MaxSetPass = Headroom(baselineSetPass), ReportOnly = reportOnly };
         }
 
         public static Limits WingLimits()
@@ -68,7 +86,7 @@ namespace ReactorSim
                 error = view + ": no entry in the perf baseline";
                 return null;
             }
-            return RoomLimits(b.Batches, b.SetPassCalls);
+            return RoomLimits(b.Batches, b.SetPassCalls, b.ReportOnly);
         }
 
         /// <summary>Failure lines, each naming the view and the metric. Empty when the view is within its limits.</summary>
@@ -78,8 +96,8 @@ namespace ReactorSim
             if (report == null) { failures.Add(view + ": perf report missing"); return failures; }
             string mismatch = ViewMismatch(view, report);
             if (mismatch != null) { failures.Add(mismatch); return failures; }
-            Gate(failures, view, "batches", report.Batches, limits.MaxBatches);
-            if (!double.IsPositiveInfinity(limits.MaxSetPass)) Gate(failures, view, "setpass", report.SetPassCalls, limits.MaxSetPass);
+            if (!IsReportOnly(limits.ReportOnly, "batches")) Gate(failures, view, "batches", report.Batches, limits.MaxBatches);
+            if (!double.IsPositiveInfinity(limits.MaxSetPass) && !IsReportOnly(limits.ReportOnly, "setpass")) Gate(failures, view, "setpass", report.SetPassCalls, limits.MaxSetPass);
             if (limits.MaxTriangles.HasValue) Gate(failures, view, "triangles", report.Triangles, limits.MaxTriangles.Value);
             return failures;
         }

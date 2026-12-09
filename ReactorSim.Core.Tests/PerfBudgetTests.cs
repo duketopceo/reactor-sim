@@ -182,5 +182,61 @@ namespace ReactorSim.Core.Tests
             Assert.Null(PerfBudget.LimitsFor("seat", new Dictionary<string, PerfBudget.Baseline>(), out err));
             Assert.Contains("seat", err);
         }
+
+        private static readonly string[] BatchesOnly = { "batches" };
+
+        [Fact]
+        public void ReportOnlyBatchesAreNotGatedButStillReported()
+        {
+            var limits = PerfBudget.RoomLimits(10, 60, BatchesOnly);
+            var r = Report("top", 9999, 60, 1);
+            Assert.Empty(PerfBudget.Evaluate("top", r, limits));
+            Assert.True(r.Batches.Available);
+            Assert.Equal(9999, r.Batches.Value);
+            Assert.Contains("setpass", Assert.Single(PerfBudget.Evaluate("top", Report("top", 1, 66, 1), limits)));
+        }
+
+        [Fact]
+        public void ViewWithoutReportOnlyStillGatesBatches()
+        {
+            var limits = PerfBudget.RoomLimits(10, 60);
+            Assert.Contains("batches", Assert.Single(PerfBudget.Evaluate("top", Report("top", 16, 60, 1), limits)));
+            Assert.Contains("batches", Assert.Single(PerfBudget.Evaluate("top", Report("top", 16, 60, 1), PerfBudget.RoomLimits(10, 60, new string[0]))));
+        }
+
+        [Fact]
+        public void UnavailableReportOnlyBatchesDoNotFailButGatedOnesDo()
+        {
+            var r = Report("top", 1, 60, 1);
+            r.Batches = PerfValue.Unavailable;
+            Assert.Empty(PerfBudget.Evaluate("top", r, PerfBudget.RoomLimits(10, 60, BatchesOnly)));
+            Assert.Contains("batches", Assert.Single(PerfBudget.Evaluate("top", r, PerfBudget.RoomLimits(10, 60))));
+        }
+
+        [Fact]
+        public void GatingUnavailableListsOnlyGatedCounters()
+        {
+            var r = Report("top", 1, 1, 1);
+            r.Batches = PerfValue.Unavailable;
+            Assert.Equal(new[] { "batches" }, PerfBudget.GatingUnavailable(r, null));
+            Assert.Empty(PerfBudget.GatingUnavailable(r, BatchesOnly));
+            r.SetPassCalls = PerfValue.Unavailable;
+            Assert.Equal(new[] { "setpass" }, PerfBudget.GatingUnavailable(r, BatchesOnly));
+            r.Triangles = PerfValue.Unavailable;
+            Assert.Equal(new[] { "setpass", "triangles" }, PerfBudget.GatingUnavailable(r, BatchesOnly));
+        }
+
+        [Fact]
+        public void LimitsForCarriesTheBaselineReportOnlyList()
+        {
+            var baseline = new Dictionary<string, PerfBudget.Baseline>
+            {
+                { "top", new PerfBudget.Baseline { Batches = 10, SetPassCalls = 60, ReportOnly = BatchesOnly } },
+                { "seat", new PerfBudget.Baseline { Batches = 10, SetPassCalls = 60 } },
+            };
+            string err;
+            Assert.Empty(PerfBudget.Evaluate("top", Report("top", 500, 60, 1), PerfBudget.LimitsFor("top", baseline, out err)));
+            Assert.Contains("batches", Assert.Single(PerfBudget.Evaluate("seat", Report("seat", 500, 60, 1), PerfBudget.LimitsFor("seat", baseline, out err))));
+        }
     }
 }

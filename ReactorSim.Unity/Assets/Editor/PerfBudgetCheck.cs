@@ -84,6 +84,15 @@ public static class PerfBudgetCheck
         return report;
     }
 
+    /// <summary>The counters design/perf-baseline.json lists as report_only for a view; empty when none or when the baseline cannot be read.</summary>
+    internal static string[] ReportOnlyFor(string view)
+    {
+        var baseline = LoadBaseline(Path.Combine(DesignData.RepoRoot, "design", "perf-baseline.json"));
+        PerfBudget.Baseline b;
+        if (baseline == null || !baseline.TryGetValue(view, out b) || b.ReportOnly == null) return new string[0];
+        return b.ReportOnly;
+    }
+
     private static Dictionary<string, PerfBudget.Baseline> LoadBaseline(string path)
     {
         if (!File.Exists(path)) return null;
@@ -95,7 +104,10 @@ public static class PerfBudgetCheck
         {
             object b = DesignData.Get(kv.Value, "batches"), s = DesignData.Get(kv.Value, "setpass_calls");
             if (!(b is double) || !(s is double)) return null;
-            map[kv.Key] = new PerfBudget.Baseline { Batches = (double)b, SetPassCalls = (double)s };
+            var reportOnly = new List<string>();
+            var listed = DesignData.Get(kv.Value, "report_only") as List<object>;
+            if (listed != null) foreach (object o in listed) if (o is string) reportOnly.Add((string)o);
+            map[kv.Key] = new PerfBudget.Baseline { Batches = (double)b, SetPassCalls = (double)s, ReportOnly = reportOnly.ToArray() };
         }
         return map;
     }
