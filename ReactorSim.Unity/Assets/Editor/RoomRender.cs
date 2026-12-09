@@ -327,12 +327,23 @@ public static class RoomRender
         return ok;
     }
 
-    private static double MeanLuminance(Texture2D tex)
+    // One frame's pixels, read once per render: RGB24 bytes, bottom row first, with the size they were rendered at.
+    private struct Frame
     {
-        Color32[] px = tex.GetPixels32();
+        public byte[] rgb; public int width, height;
+        public static Frame Read(Texture2D tex)
+        {
+            return new Frame { rgb = tex.GetRawTextureData(), width = tex.width, height = tex.height };
+        }
+        public int PixelCount { get { return width * height; } }
+    }
+
+    private static double MeanLuminance(Frame f)
+    {
+        int n = f.PixelCount;
         double sum = 0;
-        for (int i = 0; i < px.Length; i++) sum += (0.2126 * px[i].r + 0.7152 * px[i].g + 0.0722 * px[i].b) / 255.0;
-        return px.Length > 0 ? sum / px.Length : 0;
+        for (int i = 0; i < n; i++) sum += (0.2126 * f.rgb[i * 3] + 0.7152 * f.rgb[i * 3 + 1] + 0.0722 * f.rgb[i * 3 + 2]) / 255.0;
+        return n > 0 ? sum / n : 0;
     }
 
     // Views derived from RouteGraph route points (KTD12). The scene is the room frame turned 180 degrees about the vertical axis (see RenderViewCatalog): Unity position = (-x, h, -y); yaw = heading + 180.
@@ -539,6 +550,11 @@ public static class RoomRender
         return ReactorSim.Instruments.ErrorColourScan.Fraction(tex.GetRawTextureData(), tex.format == TextureFormat.RGB24 ? 3 : 4);
     }
 
+    private static double PinkFraction(Frame f)
+    {
+        return ReactorSim.Instruments.ErrorColourScan.Fraction(f.rgb, 3);
+    }
+
     // Negative control for the scan (ci.sh runs it): a synthetic all-magenta frame must FAIL the limit, a normal frame must pass.
     public static void PinkSelfTest()
     {
@@ -615,20 +631,17 @@ public static class RoomRender
                 return false;
             }
             File.WriteAllBytes(path, png);
-            lastMeanLuminance = MeanLuminance(tex);
-            double pink = PinkFraction(tex);
-            bool pinkOk = pink <= MaxPinkFraction;
-            Debug.Log("[RoomRender] pink " + label + " fraction=" + pink.ToString("F5") + " limit=" + MaxPinkFraction.ToString("F5") + (pinkOk ? " OK" : " FAIL"));
-            if (!pinkOk)
-            {
-                Debug.LogError("[RoomRender] FAIL " + label + ": " + (pink * 100.0).ToString("F3") + "% of pixels are the error colour (a pink, unsupported-shader surface)");
-                return false;
-            }
-            if (!SmearScan(tex, label)) return false;
-            if (!CrtContrastScan(cam, tex, label)) return false;
-            if (!NearWhiteScan(tex, label)) return false;
-            if (!StripHueScan(cam, tex, label)) return false;
-            if (!FixtureScan(cam, tex, label)) return false;
+            Frame frame = Frame.Read(tex);
+            lastMeanLuminance = MeanLuminance(frame);
+            // Every scan runs and logs its own result; the view passes only when all of them did.
+            bool ok = true;
+            ok &= PinkScan(frame, label);
+            ok &= SmearScan(frame, label);
+            ok &= CrtContrastScan(cam, frame, label);
+            ok &= NearWhiteScan(frame, label);
+            ok &= StripHueScan(cam, frame, label);
+            ok &= FixtureScan(cam, frame, label);
+            if (!ok) return false;
             Debug.Log("[RoomRender] OK " + path + " " + png.Length);
             return true;
         }
@@ -650,6 +663,15 @@ public static class RoomRender
         }
     }
 
+    private static bool PinkScan(Frame f, string label)
+    {
+        double pink = PinkFraction(f);
+        bool pinkOk = pink <= MaxPinkFraction;
+        Debug.Log("[RoomRender] pink " + label + " fraction=" + pink.ToString("F5") + " limit=" + MaxPinkFraction.ToString("F5") + (pinkOk ? " OK" : " FAIL"));
+        if (!pinkOk) Debug.LogError("[RoomRender] FAIL " + label + ": " + (pink * 100.0).ToString("F3") + "% of pixels are the error colour (a pink, unsupported-shader surface)");
+        return pinkOk;
+    }
+
     // Smear scan (control-room polish U1, AE1): the ceiling and upper back wall must show no cloud-like blotches. Regions are fractions of the
     // frame (x, y from the top-left, width, height) placed on clear ceiling and wall in the seat and stand views, away from fixtures, signs and clocks.
     private struct ScanRegion
@@ -664,11 +686,11 @@ public static class RoomRender
         { "seat", new[] { new ScanRegion("ceiling", 0.5f, 0.0f, 0.2f, 0.06f) } },
     };
 
-    private static bool SmearScan(Texture2D tex, string label)
+    private static bool SmearScan(Frame f, string label)
     {
         ScanRegion[] regions;
         if (!SmearRegions.TryGetValue(label, out regions)) return true;
-        byte[] rgb = tex.GetRawTextureData();   // RGB24, bottom row first
+        byte[] rgb = f.rgb;   // RGB24, bottom row first
         bool ok = true;
         foreach (var r in regions)
         {
@@ -694,14 +716,10 @@ public static class RoomRender
     internal const byte NearWhiteChannel = 230;
     internal const double MaxNearWhiteShare = 0.005;
 
-    private static bool NearWhiteScan(Texture2D tex, string label)
+    private static bool NearWhiteScan(Frame f, string label)
     {
         if (label != "seat" && label != "stand" && label != "seat-tier-top") return true;
-        Color32[] px = tex.GetPixels32();
-        int white = 0;
-        for (int i = 0; i < px.Length; i++)
-            if (px[i].r >= NearWhiteChannel && px[i].g >= NearWhiteChannel && px[i].b >= NearWhiteChannel) white++;
-        double share = px.Length > 0 ? (double)white / px.Length : 0.0;
+        double share = ReactorSim.Instruments.BlobScan.NearWhiteShare(f.rgb, 3, f.width, f.height, 0, 0, f.width, f.height, NearWhiteChannel);
         bool ok = share <= MaxNearWhiteShare;
         Debug.Log("[RoomRender] nearwhite " + label + " share=" + share.ToString("F5") + " limit=" + MaxNearWhiteShare.ToString("F5") + (ok ? " OK" : " FAIL"));
         if (!ok) Debug.LogError("[RoomRender] FAIL " + label + ": " + (share * 100.0).ToString("F2") + "% of pixels are near-white (washed out)");
@@ -724,7 +742,7 @@ public static class RoomRender
         return label.StartsWith("window-seat-tier-") || label.StartsWith("desk-seat-tier-");
     }
 
-    private static bool StripHueScan(Camera cam, Texture2D tex, string label)
+    private static bool StripHueScan(Camera cam, Frame frame, string label)
     {
         if (!IsStripHueLabel(label)) return true;
         bool window = label.StartsWith("window-seat-tier-");
@@ -736,15 +754,15 @@ public static class RoomRender
         }
         string cls = window ? "window strip" : "desk strip";
         if (strips.Count == 0) { Debug.LogError("[RoomRender] FAIL " + label + ": no " + cls + " renderers in the scene"); return false; }
-        Color32[] with = tex.GetPixels32();
-        Color32[] without;
+        byte[] with = frame.rgb;
+        byte[] without;
         var off = new Texture2D(Width, Height, TextureFormat.RGB24, false);
         try
         {
             foreach (var r in strips) r.enabled = false;
             cam.Render();
             off.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
-            without = off.GetPixels32();
+            without = off.GetRawTextureData();   // a second frame (strips hidden), read once
         }
         finally
         {
@@ -752,12 +770,13 @@ public static class RoomRender
             UnityEngine.Object.DestroyImmediate(off);
         }
         long n = 0, sr = 0, sg = 0, sb = 0, white = 0;
-        for (int i = 0; i < with.Length; i++)
+        for (int i = 0, count = frame.PixelCount; i < count; i++)
         {
-            Color32 p = with[i], q = without[i];
-            if (Math.Abs(p.r - q.r) < StripChangeChannel && Math.Abs(p.g - q.g) < StripChangeChannel && Math.Abs(p.b - q.b) < StripChangeChannel) continue;
-            n++; sr += p.r; sg += p.g; sb += p.b;
-            if (p.r >= NearWhiteChannel && p.g >= NearWhiteChannel && p.b >= NearWhiteChannel) white++;
+            int o = i * 3;
+            int pr = with[o], pg = with[o + 1], pb = with[o + 2];
+            if (Math.Abs(pr - without[o]) < StripChangeChannel && Math.Abs(pg - without[o + 1]) < StripChangeChannel && Math.Abs(pb - without[o + 2]) < StripChangeChannel) continue;
+            n++; sr += pr; sg += pg; sb += pb;
+            if (pr >= NearWhiteChannel && pg >= NearWhiteChannel && pb >= NearWhiteChannel) white++;
         }
         if (n < MinStripPixels)
         {
@@ -785,10 +804,10 @@ public static class RoomRender
     internal const float FixtureRectExpand = 0.1f;
     internal const double MaxUpperThirdNearWhite = 0.01;
 
-    private static bool FixtureScan(Camera cam, Texture2D tex, string label)
+    private static bool FixtureScan(Camera cam, Frame f, string label)
     {
         if (label != "window-seat-half-power" && label != "stand") return true;
-        byte[] rgb = tex.GetRawTextureData();   // bottom row first; the top 40 percent of the frame are the last rows
+        byte[] rgb = f.rgb;   // bottom row first; the top 40 percent of the frame are the last rows
         bool ok = true;
         if (label == "window-seat-half-power")
         {
@@ -817,9 +836,9 @@ public static class RoomRender
     internal const double CrtContrastMin = 4.5;
     private const int MinCrtPixels = 40;
 
-    private static double RelLuma(Color32 c)
+    private static double RelLuma(byte r, byte g, byte b)
     {
-        return 0.2126 * Lin(c.r) + 0.7152 * Lin(c.g) + 0.0722 * Lin(c.b);
+        return 0.2126 * Lin(r) + 0.7152 * Lin(g) + 0.0722 * Lin(b);
     }
 
     private static double Lin(byte v)
@@ -828,7 +847,7 @@ public static class RoomRender
         return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
     }
 
-    private static bool CrtContrastScan(Camera cam, Texture2D tex, string label)
+    private static bool CrtContrastScan(Camera cam, Frame frame, string label)
     {
         if (label != "seat" && label != "stand" && label != "seat-tier-top" && label != "seat-tier-low") return true;
         bool ok = true;
@@ -855,9 +874,12 @@ public static class RoomRender
             int y0 = Mathf.RoundToInt(minY), y1 = Mathf.RoundToInt(maxY);
             if (x0 < 0 || y0 < 0 || x1 >= Width || y1 >= Height || y1 - y0 < MinCrtPixels) continue;
             var lums = new List<double>((x1 - x0) * (y1 - y0));
-            Color32[] px = tex.GetPixels32();
             for (int y = y0; y < y1; y++)
-                for (int x = x0; x < x1; x++) lums.Add(RelLuma(px[y * Width + x]));
+                for (int x = x0; x < x1; x++)
+                {
+                    int o = (y * Width + x) * 3;
+                    lums.Add(RelLuma(frame.rgb[o], frame.rgb[o + 1], frame.rgb[o + 2]));
+                }
             lums.Sort();
             double lo = lums[lums.Count / 2], hi = lums[(int)(lums.Count * 0.99)];
             double ratio = (hi + 0.05) / (lo + 0.05);
