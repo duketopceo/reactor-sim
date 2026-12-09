@@ -116,7 +116,7 @@ The polish stack (#42 to #44) shipped with review residuals. Some are visible: t
 - KTD14. **Side reach views.** `RoomRender.HandsViews` gains `hands-reach-left` and `hands-reach-right` with reach 1 and azimuth -40 and +40 degrees, and the camera yawed by the same angle. They join `RenderViewCatalog`, its test rows, and the `PerfBudget` report-only list.
 - KTD15. **Arm joints: more segments on the arm tubes only.** Raise shoulder, upper arm, elbow and forearm loft segments from 10 to 12 while legs stay at 10, and confirm the total stays at or under 3000 triangles. If it does not fit, add a low-poly sphere cap at the shoulder and elbow instead and record the count.
 - KTD16. **One PR.** Units commit separately. The change touches one surface and its gates; the Blender regeneration is small (one class move, crew arm segments). Alternative considered: three PRs by area, rejected because the look and perf units share one re-baseline.
-- KTD17. **The Mac is the Unity host.** (session-settled: user-directed — chosen over the Windows box node4: it is not set up for Unity.)
+- KTD17. **The Mac is the Unity host.** (session-settled: user-directed — chosen over the Windows test machine: it is not set up for Unity.)
 - KTD18. **Merge when green; ask before bypassing the approval rule.** (session-settled: user-directed — chosen over default admin merge: the owner approves each admin merge individually; master needs one approval.)
 - KTD19. **Perf and capture tolerance.** Reuse the recorded policy: gating counters at baseline plus the larger of 5 percent and 5 calls; a moved baseline needs a justified note in `design/perf-baseline.json`. Capture thresholds move only with a recorded before and after and the same intent.
 

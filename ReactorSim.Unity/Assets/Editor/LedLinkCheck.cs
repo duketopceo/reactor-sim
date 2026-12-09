@@ -154,9 +154,23 @@ public static class LedLinkCheck
         Debug.LogError("[LedLinkCheck] FAIL " + msg);
     }
 
+    private const double FrameWaitTimeoutSeconds = 30.0;
+
+    // Waits for n player frames (Time.frameCount advances once per rendered frame, unlike EditorApplication.update callbacks) so
+    // ControlRoom3DBinder.Update has run before the LED materials are read. The timeout keeps a stalled player from hanging the check.
     private static IEnumerator Frames(int n)
     {
-        for (int i = 0; i < n; i++) yield return null;
+        int target = Time.frameCount + n;
+        double deadline = EditorApplication.timeSinceStartup + FrameWaitTimeoutSeconds;
+        while (Time.frameCount < target)
+        {
+            if (EditorApplication.timeSinceStartup > deadline)
+            {
+                Fail("settle: Time.frameCount did not advance by " + n + " frames within " + FrameWaitTimeoutSeconds + " s");
+                yield break;
+            }
+            yield return null;
+        }
     }
 
     private static IEnumerator Execute()

@@ -1238,14 +1238,22 @@ public static class ControlRoomSceneBuilder
     // meshes (shared materials) combine at build/enter-play instead of costing a draw each. Not flagged: anything under a
     // moving or bound pivot (INT_, BIND_, CRT_, PART_ covers, out-of-service parts), the reactor hall (HallBuilder flags its
     // own), procedure clipboards, the plant-overview wall (its view drives it), screens and counter windows (their materials
-    // are swapped at runtime), anything with its own behaviour, and disabled renderers (collision proxies).
+    // are swapped at runtime), anything with its own behaviour (the CeilingPart marker is not one), and disabled renderers (collision proxies).
+    // Any behaviour disqualifies a renderer except the CeilingPart marker, which only tags a part for the top-view hide and the fixture scan.
+    static bool HasBehaviour(GameObject go)
+    {
+        foreach (var mb in go.GetComponents<MonoBehaviour>())
+            if (mb != null && !(mb is CeilingPart)) return true;
+        return false;
+    }
+
     public static int MarkStaticBatching(GameObject crRoot)
     {
         int flagged = 0;
         foreach (var r in crRoot.GetComponentsInChildren<MeshRenderer>(true))
         {
             var go = r.gameObject;
-            if (!r.enabled || go.layer == HallLayer || go.GetComponent<MonoBehaviour>() != null) continue;
+            if (!r.enabled || go.layer == HallLayer || HasBehaviour(go)) continue;
             if (StaticExcluded(go.transform, crRoot.transform)) continue;
             bool screenMaterial = false;
             foreach (var m in r.sharedMaterials)
