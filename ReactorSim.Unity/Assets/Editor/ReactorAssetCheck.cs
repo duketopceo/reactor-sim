@@ -83,6 +83,7 @@ public static class ReactorAssetCheck
             Require(glow.sharedMaterial.IsKeywordEnabled("_EMISSION"), "Unity core material has emission enabled");
             AssetManifestCheck.Validate(hall);
             CheckReliefAnchors(hall);
+            CheckCrewMesh();
             Debug.Log("[ReactorAssetCheck] PASS");
             if (Application.isBatchMode) EditorApplication.Exit(0);
         }
@@ -92,6 +93,32 @@ public static class ReactorAssetCheck
             if (Application.isBatchMode) EditorApplication.Exit(1);
             else throw;
         }
+    }
+
+    public const int CrewTriangleLimit = 3000;
+
+    // The crew triangle budget is checked on the imported mesh, not only the manifest estimate: every submesh of every renderer in Crew.fbx.
+    private static void CheckCrewMesh()
+    {
+        var crew = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Blender/Crew.fbx");
+        Require(crew != null, "Assets/Blender/Crew.fbx imports");
+        long triangles = 0;
+        int meshes = 0;
+        foreach (var filter in crew.GetComponentsInChildren<MeshFilter>(true))
+            triangles += Count(filter.sharedMesh, ref meshes);
+        foreach (var skinned in crew.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            triangles += Count(skinned.sharedMesh, ref meshes);
+        Require(meshes > 0, "Crew.fbx has meshes");
+        Require(triangles <= CrewTriangleLimit, "Crew.fbx imported triangles " + triangles + " <= " + CrewTriangleLimit);
+    }
+
+    private static long Count(Mesh mesh, ref int meshes)
+    {
+        if (mesh == null) return 0;
+        meshes++;
+        long indices = 0;
+        for (int sub = 0; sub < mesh.subMeshCount; sub++) indices += mesh.GetIndexCount(sub);
+        return indices / 3;
     }
 
     // Phase 1 U3 (KTD5): the relief and bypass anchors are authored into the hall itself. The binder finds them by name prefix, so a missing

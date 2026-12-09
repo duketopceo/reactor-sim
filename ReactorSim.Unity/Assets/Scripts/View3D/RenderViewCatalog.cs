@@ -74,7 +74,7 @@ namespace ReactorSim
             list.Add(new ViewDef { Name = "crew", AnchorName = "STAND_Center", RoomId = RouteGraph.ControlRoomId, RootName = "CrewAvatars", X = cx, Y = cy, H = eye, HeadingDeg = 0f });
             // Control-room polish U6 and U7: the crew from behind, and the local operator's hands at the seat (rest, looking down, reaching).
             list.Add(new ViewDef { Name = "crew-back", AnchorName = "STAND_Center", RoomId = RouteGraph.ControlRoomId, RootName = "CrewAvatars", X = cx, Y = cy, H = eye, HeadingDeg = 0f });
-            foreach (string hands in new[] { "hands-seat", "hands-down", "hands-reach" })
+            foreach (string hands in new[] { "hands-seat", "hands-down", "hands-reach", "hands-reach-left", "hands-reach-right" })
                 list.Add(new ViewDef { Name = hands, AnchorName = "CAM_Seat_A1", RoomId = RouteGraph.ControlRoomId, RootName = "CrewAvatars", X = cx, Y = cy, H = eye, HeadingDeg = 0f });
             Views = list;
         }

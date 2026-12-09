@@ -22,7 +22,7 @@ namespace ReactorSim
         /// <summary>Views that are rendered and measured but never gated: the crew views, the first-person hands views and the nine plant-state views (RenderViewCatalog.States).</summary>
         public static readonly string[] ReportOnlyViews =
         {
-            "crew", "crew-back", "hands-seat", "hands-down", "hands-reach",
+            "crew", "crew-back", "hands-seat", "hands-down", "hands-reach", "hands-reach-left", "hands-reach-right",
             "window-seat-shutdown", "window-seat-half-power", "window-seat-scram",
             "window-stand-shutdown", "window-stand-half-power", "window-stand-scram",
             "hall-deck-shutdown", "hall-deck-half-power", "hall-deck-scram",

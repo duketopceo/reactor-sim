@@ -448,9 +448,11 @@ public static class RoomRender
     // Control-room polish U7: first-person hands. A local-body avatar (head, hat and torso on the hidden layer, hands and forearms on the limbs layer)
     // is placed at the seat with the seat camera, so the render shows exactly what the operator sees. hands-seat is the seat view itself, hands-down
     // looks 30 degrees lower, and hands-reach raises the right arm toward the view centre. The live operator body is hidden meanwhile so the two never overlap.
-    private static readonly (string name, float pitchDeg, float reach)[] HandsViews =
+    // The side reach views turn the camera and the reach target by the same azimuth (the runtime clamp CrewAvatarPoseModel.MaxReachYawDeg is 40 degrees).
+    private static readonly (string name, float pitchDeg, float reach, float azimuthDeg)[] HandsViews =
     {
-        ("hands-seat", 0f, 0f), ("hands-down", 30f, 0f), ("hands-reach", 12f, 1f),
+        ("hands-seat", 0f, 0f, 0f), ("hands-down", 30f, 0f, 0f), ("hands-reach", 12f, 1f, 0f),
+        ("hands-reach-left", 12f, 1f, -40f), ("hands-reach-right", 12f, 1f, 40f),
     };
 
     private static bool AddHandsViews(View?[] baseViews, List<NamedView> result)
@@ -465,12 +467,13 @@ public static class RoomRender
         foreach (var def in HandsViews)
         {
             var v = seat;
-            v.rot = seat.rot * Quaternion.Euler(def.pitchDeg, 0f, 0f);
+            v.rot = seat.rot * Quaternion.Euler(def.pitchDeg, def.azimuthDeg, 0f);
             GameObject body = null;
             var hiddenLive = new List<GameObject>();
             float reach = def.reach;
+            float azimuth = def.azimuthDeg;
             string label = def.name;
-            Debug.Log($"[RoomRender] view {label} pos={v.pos} forward={v.rot * Vector3.forward} fov={v.fov} reach={reach}");
+            Debug.Log($"[RoomRender] view {label} pos={v.pos} forward={v.rot * Vector3.forward} fov={v.fov} reach={reach} azimuth={azimuth}");
             result.Add(new NamedView
             {
                 name = label,
@@ -486,7 +489,7 @@ public static class RoomRender
                     avatar.AssignLocalBodyLayers();
                     body.transform.position = new Vector3(seat.pos.x, seat.pos.y - OperatorMath.SeatedEyeHeight, seat.pos.z);
                     body.transform.rotation = Quaternion.Euler(0f, seat.rot.eulerAngles.y, 0f);
-                    avatar.SetReach(reach, 0f);
+                    avatar.SetReach(reach, azimuth);
                     avatar.Show(OperatorPose.Seated, 0f, 0f);
                 },
                 cleanup = () =>
