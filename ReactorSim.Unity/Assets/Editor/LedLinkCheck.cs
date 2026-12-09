@@ -179,13 +179,14 @@ public static class LedLinkCheck
         foreach (var r in binder.GetComponentsInChildren<Renderer>(true))
         {
             string n = r.gameObject.name;
-            if (n.StartsWith("LedLinkAmber_", StringComparison.Ordinal)) amber[n.Substring("LedLinkAmber_".Length)] = r;
-            else if (n.StartsWith("LedLink_", StringComparison.Ordinal)) green[n.Substring("LedLink_".Length)] = r;
+            if (n.StartsWith(ControlRoom3DBinder.LinkAmberPrefix, StringComparison.Ordinal)) amber[n.Substring(ControlRoom3DBinder.LinkAmberPrefix.Length)] = r;
+            else if (n.StartsWith(ControlRoom3DBinder.LinkGreenPrefix, StringComparison.Ordinal)) green[n.Substring(ControlRoom3DBinder.LinkGreenPrefix.Length)] = r;
         }
         if (green.Count != oracle.Count || amber.Count != oracle.Count)
             Fail("link LED meshes: " + green.Count + " green, " + amber.Count + " amber, expected " + oracle.Count + " panels");
         for (int i = 0; i < oracle.Count; i++)
             if (!green.ContainsKey(oracle.KeyOf(i)) || !amber.ContainsKey(oracle.KeyOf(i))) Fail("no LED mesh pair for panel " + oracle.KeyOf(i));
+        if (oracle.TryIndexOf(Pressurizer) < 0) Fail("setup: panel " + Pressurizer + " is missing from the runtime inventory, so the heater phases test nothing");
 
         lock (bridge.SimLock)
         {
@@ -214,8 +215,7 @@ public static class LedLinkCheck
         Check("heater back on", green, amber, false, false);
 
         Debug.Log("[LedLinkCheck] " + (failures == 0 ? "OK" : "FAIL " + failures));
-        if (failures != 0) SessionState.SetInt(CodeKey, 1);
-        else SessionState.SetInt(CodeKey, 0);
+        SessionState.SetInt(CodeKey, failures != 0 ? 1 : 0);
     }
 
     private static bool IsLit(Renderer r, string litName)
@@ -231,6 +231,7 @@ public static class LedLinkCheck
         lock (bridge.SimLock) { snap = bridge.Sim.CaptureSnapshot(); }
         var ctx = LampContext.Default;
         var sb = new StringBuilder();
+        bool pressurizerChecked = false;
         for (int i = 0; i < oracle.Count; i++)
         {
             string key = oracle.KeyOf(i);
@@ -240,11 +241,13 @@ public static class LedLinkCheck
             else if (key != Pressurizer && baseline.ContainsKey(key) && baseline[key] != alarm) Fail(phase + ": panel " + key + " changed state though only the heater moved");
             Renderer g, a;
             if (!green.TryGetValue(key, out g) || !amber.TryGetValue(key, out a)) continue;
-            bool gLit = IsLit(g, "LedLinkGreen_Lit"), aLit = IsLit(a, "LedLinkAmber_Lit");
+            bool gLit = IsLit(g, ControlRoom3DBinder.LedGreenLitName), aLit = IsLit(a, ControlRoom3DBinder.LedAmberLitName);
+            if (key == Pressurizer) pressurizerChecked = true;
             if (gLit == alarm) Fail(phase + ": " + key + " green " + (gLit ? "lit" : "dark") + " but alarm=" + alarm);
             if (aLit != alarm) Fail(phase + ": " + key + " amber " + (aLit ? "lit" : "dark") + " but alarm=" + alarm);
             sb.Append(key).Append(alarm ? "=AMBER " : "=green ");
         }
+        if (!pressurizerChecked) Fail(phase + ": the pressurizer LED pair was never checked");
         Debug.Log("[LedLinkCheck] " + phase + ": " + sb);
     }
 }
