@@ -4,6 +4,7 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib_common import make_mat, reset_scene
+import room_layout as RL  # pure Python: the cap classes live in design/control-room/layout.json
 
 def build_materials():
     materials = {}
@@ -36,8 +37,14 @@ def build_materials():
     # master materials, so the importer binds no trim sheet to them and they keep these constants.
     materials["M_SignPanel"] = make_mat("M_SignPanel", (0.035, 0.040, 0.050), metallic=0.0, roughness=0.85)
     materials["M_GaugeFaceFlat"] = make_mat("M_GaugeFaceFlat", (0.85, 0.86, 0.82), metallic=0.05, roughness=0.40)
+    # Control cap colours by function (control-room polish KTD8). One shared material per class, built from layout.json cap_classes; the classes
+    # that name an existing material (trip -> M_ScramRed, auxiliary -> M_BezelBlack) add nothing. Not masters, so they keep these constants.
+    # The materials are created after M_BezelBlack below.
     # 9. Painted bezel / instrument trim (dials, CRT bezels, switch collars)
     materials["M_BezelBlack"] = make_mat("M_BezelBlack", (0.04, 0.05, 0.06), metallic=0.75, roughness=0.40)
+    for cls_id, cls in RL.load_layout()["cap_classes"]["classes"].items():
+        if cls["material"] not in materials:
+            materials[cls["material"]] = make_mat(cls["material"], RL.hex_to_linear(cls["hex"]), metallic=0.10, roughness=0.35)
     # Assert all 8 core materials exist
     required = ["M_PanelSlate", "M_ConsoleBeige", "M_BrushedSteel", "M_DarkRubber", "M_CrtScreen", "M_GaugeFace", "M_AnnunciatorEmissive", "M_ContainmentGlass"]
     for r in required:

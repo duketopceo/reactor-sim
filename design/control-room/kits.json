@@ -25,6 +25,6 @@
     "K23":  {"name": "Out_Of_Service_Tag",       "face_w": 0.08, "face_h": 0.05, "depth": 0.005,"mount": ["vertical", "bench"], "role": "tag",       "pivot": "none", "note": "hangs over a needs_core_model row's kit (KTD6)"}
   },
   "circular_bezel_inner_frac": 0.4545,
-  "label_plate": {"height": 0.025, "gap": 0.01, "note": "every placed kit gets a label plate below it (above it on the bench); text height per KTD8 for its viewpoint distance"},
-  "spacing": {"min_gap": 0.03, "note": "minimum clear gap between neighbouring kit footprints including label plates"}
+  "label_plate": {"height": 0.032, "gap": 0.01, "note": "every placed kit gets a label plate below it (above it on the bench); text height per KTD8 for its viewpoint distance"},
+  "spacing": {"min_gap": 0.03, "bench_gap": 0.045, "bench_row_gap": 0.035, "group_gap": 0.08, "note": "min_gap is the minimum clear gap between neighbouring cells (kit footprint plus label plate) on a vertical panel. The bench is the surface the operator works, so it opens up: bench_gap between cells of a row, bench_row_gap between rows, and group_gap extra where a bench row changes functional group (the system and subsystem above a row's function). bench_row_gap is the smaller of the two because the deepest bench panel (steam feedwater) has 0.004 m of depth to spare."}
 }

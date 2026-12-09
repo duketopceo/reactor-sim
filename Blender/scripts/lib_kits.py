@@ -36,6 +36,7 @@ FOOTPRINTS = {
 }
 _PIVOT_GRAMMAR = {kid: k["pivot"] for kid, k in _CATALOGUE["kits"].items()}
 LABEL_PLATE = _CATALOGUE["label_plate"]  # {"height", "gap"}
+CAP_CLASSES = RL.load_layout()["cap_classes"]["classes"]  # class id -> {"hex", "material", "use"}
 # Clear inner half-width of the circular gauges' bezel frame as a share of face_w. The dial's scale numerals must fit
 # inside it (GaugeScaleTests and InstrumentCheck read the same number from kits.json).
 BEZEL_INNER_FRAC = float(_CATALOGUE["circular_bezel_inner_frac"])
@@ -120,10 +121,20 @@ def lerp(a, b, t):
 
 
 class Ctx:
-    def __init__(self, kid, ctl_id, root, mover, col, label, label_size=None):
+    def __init__(self, kid, ctl_id, root, mover, col, label, label_size=None, plate_w=None, plate_extra=0.0, cap_class=None):
         self.kid, self.ctl_id, self.root, self.mover, self.col, self.label = kid, ctl_id, root, mover, col, label
         self.label_size = label_size  # FONT size for plate / tile text; None = LABEL_TEXT_SIZE (plate) or 0.012 (tile)
+        self.plate_w = plate_w        # label plate width in metres; None = as wide as the kit, at least MIN_PLATE_W
+        self.plate_extra = plate_extra  # extra distance between the kit's edge and its plate (a row's plates share one line)
         self.m = mats()
+        # Cap colour by function (layout.json cap_classes): the grip, handle or button cap of a control, and its guard cover. With no
+        # class (the kit sheet, make_panel_kits) the caps keep their original red.
+        self.cap_set = cap_class is not None
+        if cap_class is None:
+            self.cap, self.guard = self.m["M_ScramRed"], self.m["M_ScramRed"]
+        else:
+            self.cap = self.m[CAP_CLASSES[cap_class]["material"]]
+            self.guard = self.m[CAP_CLASSES["protection"]["material"]]
         fp = FOOTPRINTS.get(kid)
         self.fw = fp["face_w"] if fp else 0.0
         self.fh = fp["face_h"] if fp else 0.0
@@ -131,6 +142,10 @@ class Ctx:
 
     def nm(self, n):
         return "%s_%s" % (self.ctl_id, n)
+
+    def cap_or(self, legacy):
+        """The class cap material when the kit was built for a classed control row, else `legacy` (kit parts that were never red)."""
+        return self.cap if self.cap_set else legacy
 
     def box(self, n, center, dims, mat, parent=None, raw=False):
         return add_box(n if raw else self.nm(n), center, dims, mat, self.col, parent or self.root, metric_uv=True)
@@ -214,8 +229,8 @@ def _label_plate(ctx, text, mount):
     as the kit but at least MIN_PLATE_W (the grid cell width); the text scales down to fit the plate, it never widens it."""
     h, gap = LABEL_PLATE["height"], LABEL_PLATE["gap"]
     t = 0.01  # K22 depth
-    w = max(ctx.fw, MIN_PLATE_W)
-    z = -(ctx.fh / 2.0 + gap + h / 2.0)
+    w = ctx.plate_w if ctx.plate_w is not None else max(ctx.fw, MIN_PLATE_W)
+    z = -(ctx.fh / 2.0 + ctx.plate_extra + gap + h / 2.0)
     plate = ctx.box("LabelPlate", (0, t / 2.0, z), (w, t, h), ctx.m["M_SignPanel"])
     plate["aux"] = 1
     make_text(ctx.col, ctx.nm("LabelText"), text, ctx.label_size or LABEL_TEXT_SIZE, ctx.m["M_GaugeFaceFlat"], ctx.root,
@@ -265,7 +280,7 @@ def _merge_static(ctx):
 def _register(kid):
     def deco(body):
         def builder(ctl_id, pivot_name=None, label=None, parent=None, location=(0, 0, 0), rotation=(0, 0, 0),
-                    out_of_service=False, mount="vertical", label_size=None):
+                    out_of_service=False, mount="vertical", label_size=None, plate_w=None, plate_extra=0.0, cap_class=None):
             root_name = "CTL_" + ctl_id
             if root_name in bpy.data.objects:
                 raise ValueError("duplicate kit root " + root_name)
@@ -285,7 +300,7 @@ def _register(kid):
             root["out_of_service"] = bool(out_of_service)
             if label:
                 root["label"] = label
-            ctx = Ctx(kid, ctl_id, root, mover, col, label, label_size)
+            ctx = Ctx(kid, ctl_id, root, mover, col, label, label_size, plate_w, plate_extra, cap_class)
             body(ctx)
             _merge_static(ctx)
             pose =POSE_CONTRACT.get(kid)
@@ -305,10 +320,12 @@ def _register(kid):
 
 
 def build_kit(kit_id, ctl_id, pivot_name=None, label=None, parent=None, location=(0, 0, 0), rotation=(0, 0, 0),
-              out_of_service=False, mount="vertical", label_size=None):
+              out_of_service=False, mount="vertical", label_size=None, plate_w=None, plate_extra=0.0, cap_class=None):
     if kit_id not in BUILDERS:
         raise KeyError("unknown kit id " + kit_id)
-    return BUILDERS[kit_id](ctl_id, pivot_name, label, parent, location, rotation, out_of_service, mount, label_size)
+    if cap_class is not None and cap_class not in CAP_CLASSES:
+        raise KeyError("unknown cap class " + cap_class)
+    return BUILDERS[kit_id](ctl_id, pivot_name, label, parent, location, rotation, out_of_service, mount, label_size, plate_w, plate_extra, cap_class)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -469,7 +486,7 @@ def _k07(ctx):
     ctx.cyl("PivotBoss", (0, 0.034, 0), 0.011, 0.012, m["M_BrushedSteel"], axis="Y", verts=16)
     piv = ctx.pivot((0, 0.02, 0))  # rod-bank dials rotate about local X (the T-handle pitches)
     ctx.box("Shaft", (0, 0.017, 0), (0.016, 0.034, 0.016), m["M_BrushedSteel"], piv)
-    ctx.box("Handle", (0, 0.034, 0), (0.07, 0.012, 0.016), m["M_ScramRed"], piv)
+    ctx.box("Handle", (0, 0.034, 0), (0.07, 0.012, 0.016), ctx.cap, piv)
     for i, x in enumerate((-0.022, 0.0, 0.022)):  # grip ridges across the T-handle
         ctx.box("Grip%d" % i, (x, 0.034, 0), (0.006, 0.012, 0.018), m["M_DarkRubber"], piv)
 
@@ -484,7 +501,7 @@ def _k08(ctx):
     ctx.box("Index", (0, 0.024, 0.050), (0.006, 0.004, 0.008), m["M_GaugeNeedle"])  # fixed pointer at 12 o'clock
     piv = ctx.pivot((0, 0.02, 0))
     ctx.cyl("Skirt", (0, 0.006, 0), 0.034, 0.012, m["M_BrushedSteel"], piv, verts=32)
-    ctx.cyl("Knob", (0, 0.026, 0), 0.026, 0.040, m["M_BezelBlack"], piv, verts=32)
+    ctx.cyl("Knob", (0, 0.026, 0), 0.026, 0.040, ctx.cap_or(m["M_BezelBlack"]), piv, verts=32)
     ctx.cyl("KnobCap", (0, 0.0475, 0), 0.020, 0.005, m["M_BrushedSteel"], piv, verts=24)
     ctx.box("Pointer", (0, 0.0505, 0.016), (0.008, 0.004, 0.024), m["M_GaugeNeedle"], piv)
 
@@ -502,7 +519,7 @@ def _k09(ctx):
                      (0.006, 0.003, 0.010), m["M_AmberGlow"])
         mk.rotation_euler = (0, -th, 0)
     piv = ctx.pivot((0, 0.02, 0))
-    ctx.box("Grip", (0, 0.022, 0.022), (0.024, 0.040, 0.050), m["M_ScramRed"], piv)
+    ctx.box("Grip", (0, 0.022, 0.022), (0.024, 0.040, 0.050), ctx.cap, piv)
     ctx.box("GripIndex", (0, 0.043, 0.040), (0.008, 0.004, 0.014), m["M_GaugeFaceFlat"], piv)
     ctx.cyl("Hub", (0, 0.030, 0), 0.020, 0.020, m["M_BrushedSteel"], piv, verts=16)
     ctx.cyl("HubCap", (0, 0.041, 0), 0.012, 0.004, m["M_BezelBlack"], piv, verts=16)
@@ -531,8 +548,8 @@ def _k10(ctx):
     ctx.cyl("HubCap", (0, 0.021, 0), 0.016, 0.004, m["M_BezelBlack"], piv, verts=20)
     for sx, sz in ((0.10, 0.0), (-0.10, 0.0), (0.0, -0.10)):  # grips on the three free spoke ends
         ctx.cyl("Grip%d_%d" % (int(sx * 100), int(sz * 100)), (sx, 0.020, sz), 0.012, 0.040,
-                m["M_ScramRed"], piv, verts=16)
-    ctx.cyl("Grip", (0, 0.020, 0.10), 0.012, 0.040, m["M_ScramRed"], piv, verts=16)
+                ctx.cap, piv, verts=16)
+    ctx.cyl("Grip", (0, 0.020, 0.10), 0.012, 0.040, ctx.cap, piv, verts=16)
 
 
 @_register("K11")
@@ -543,15 +560,15 @@ def _k11(ctx):
     ctx.box("Lamp_Green", (0.017, 0.034, 0.04), (0.02, 0.008, 0.02), m["M_GreenGlow"])
     piv = ctx.pivot((0, 0.03, -0.015))
     ctx.box("Bat", (0, 0.015, 0), (0.012, 0.030, 0.012), m["M_BrushedSteel"], piv)
-    ctx.box("BatTip", (0, 0.031, 0), (0.016, 0.008, 0.016), m["M_ScramRed"], piv)
+    ctx.box("BatTip", (0, 0.031, 0), (0.016, 0.008, 0.016), ctx.cap, piv)
     # guarded toggle: a flip-up red cover over the bat on a bottom hinge; U3 flips it open when armed.
     # Children are hinge-local: the hood sits above the hinge line, its free edge toward +Z (up-face).
     guard = ctx.aux_pivot("PART_Guard", (0, 0.036, -0.045))
     ctx.box("GuardHinge", (0, 0, 0), (0.064, 0.006, 0.006), m["M_BrushedSteel"], guard)
-    ctx.box("GuardTop", (0, 0.032, 0.040), (0.062, 0.005, 0.080), m["M_ScramRed"], guard)
+    ctx.box("GuardTop", (0, 0.032, 0.040), (0.062, 0.005, 0.080), ctx.guard, guard)
     for sx in (-1, 1):
-        ctx.box("GuardCheek%d" % sx, (sx * 0.029, 0.008, 0.040), (0.005, 0.030, 0.080), m["M_ScramRed"], guard)
-    ctx.box("GuardLip", (0, 0.018, 0.076), (0.062, 0.016, 0.005), m["M_ScramRed"], guard)
+        ctx.box("GuardCheek%d" % sx, (sx * 0.029, 0.008, 0.040), (0.005, 0.030, 0.080), ctx.guard, guard)
+    ctx.box("GuardLip", (0, 0.018, 0.076), (0.062, 0.016, 0.005), ctx.guard, guard)
 
 
 @_register("K12")
@@ -569,7 +586,7 @@ def _k12(ctx):
     # NOTE: the binder rotates INT_DIAL pivots, so the round thumb turns in place; the pivot sits at track mid.
     piv = ctx.pivot((0, 0.04, 0))
     ctx.cyl("Thumb", (0, 0.010, 0), 0.030, 0.020, m["M_BrushedSteel"], piv, verts=24)
-    ctx.cyl("ThumbGrip", (0, 0.021, 0), 0.020, 0.006, m["M_BezelBlack"], piv, verts=20)
+    ctx.cyl("ThumbGrip", (0, 0.021, 0), 0.020, 0.006, ctx.cap_or(m["M_BezelBlack"]), piv, verts=20)
     ctx.box("ThumbMark", (0, 0.025, 0.016), (0.006, 0.004, 0.024), m["M_GaugeNeedle"], piv)
 
 
@@ -580,7 +597,7 @@ def _k19(ctx):
     ctx.cyl("Bezel", (0, 0.024, 0), 0.029, 0.004, m["M_BezelBlack"], verts=24)
     ctx.cyl("Ring", (0, 0.027, 0), 0.026, 0.010, m["M_BrushedSteel"], verts=24)
     piv = ctx.pivot((0, 0.02, 0))
-    ctx.cyl("Cap", (0, 0.010, 0), 0.020, 0.020, m["M_GaugeFaceFlat"], piv, verts=24)
+    ctx.cyl("Cap", (0, 0.010, 0), 0.020, 0.020, ctx.cap_or(m["M_GaugeFaceFlat"]), piv, verts=24)
     ctx.cyl("CapDome", (0, 0.021, 0), 0.012, 0.004, m["M_BezelBlack"], piv, verts=20)
 
 

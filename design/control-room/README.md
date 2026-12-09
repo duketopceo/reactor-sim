@@ -19,7 +19,7 @@ needs: one row per physical device. Blender placement, Unity checks, binding tes
 | `phase` | `room` (works today), `backend` (U8 or a small Core snapshot addition), `electrical` (U10), `plumbing` (U12). |
 | `section`, `panel`, `slot` | Board placement. `section` is one of `reactor`, `primary`, `safety`, `steam`, `turbine`, `electrical` (R4 order); `panel` is a panel id in `layout.json`; `slot` is `<surface>:<row>:<col>` with surface `bench` or `vert`. On `vert`, rows 0-2 are the annunciator band and rows 3 and up the instrument band. See the `_doc` of `layout.json`. |
 | `label` | Full plain-language name, used for hover text. Never carries a `[type note: ...]`. |
-| `short_label` | Terse control-board label (`PZR LVL`, `AUX`, `CWP A`) engraved on the plate or lens. Required. It must fit at the KTD8 text height from the row's operating point: see "Label fit" below. |
+| `short_label` | Terse control-board label (`LVL DMD`, `AUX`, `CWP A`) engraved on the plate or lens. Required. It must fit at the KTD8 text height from the row's operating point: see "Label fit" below. |
 | `type_note` | Why the row's physical type differs from the KTD5 default (empty when it does not). |
 | `overview` | `y` when the device must also read from `STAND_Center` (annunciators, main gauges). |
 | `paired_indicator` | For a control, the `id` of the row that shows its effect. |
@@ -55,13 +55,43 @@ Per-loop rows: loop A binds to today's lumped value, loop B is `needs_core_model
 ## Label fit
 
 Engraved text should subtend `checks.min_text_deg` (0.9 degrees) from the row's `STAND_<section>` point. The required
-cap height is the eye-to-label distance times tan(0.9 degrees): 17 to 32 mm for the board as laid out. Plates are one
-line, `max(kit face_w, grid.min_plate_width)` wide minus 8 mm, so the budget is a handful of characters: about 4 on a
-K19 or K20 plate, 5 on K11, 8 on K12, 9 on K08, 11 on K02 and 18 on K01. A K05 tile shows its `short_label` on the lens
-as one line of 5 characters or fewer, or two lines split at a space, each of 5 or fewer. The generator engraves each
-row at its own height. `python3 -B Blender/scripts/room_layout.py` fails when any `short_label` is wider than its
-plate at that height (glyph advance modelled as 0.6 times the cap height). The engraved height is capped by the plate
-(19 mm on the 25 mm plate), so rows that need more than that are reported as a note, not an error.
+cap height is the eye-to-label distance times tan(0.9 degrees): 17 to 32 mm for the board as laid out. A plate is one
+line, `max(kit face_w, minimum)` wide minus 8 mm, where the minimum is `grid.min_plate_width` (0.06 m) on a vertical
+panel and `grid.bench_min_plate_width` (0.12 m) on the bench, or the panel's own `bench_min_plate_width` where the panel
+has no width to spare (feedwater 0.08 m, buses 0.11 m). A K05 tile shows its `short_label` on the lens as one line of 5
+characters or fewer, or two lines split at a space, each of 5 or fewer.
+
+The generator engraves each row at the smallest of three heights: the angle-required height, the plate height minus 6 mm
+(26 mm on the 32 mm plate), and the height at which the text exactly fills the plate width. The width model is the real
+glyph advance of the generator's font (`GLYPH_ADV` in `room_layout.py`, measured from Blender, cap height 0.682 of the
+font size), so the check predicts the width `make_text` builds. Height may still be clamped by up to ~18% by `make_text`'s vertex-extent clamp (glyph overshoot; about 24 labels, worst `alarm_grid_freq_off` "FREQ"); all labels still clear the floor.
+`python3 -B Blender/scripts/room_layout.py` fails (`SELFCHECK_FAIL`) when a label would engrave under the floor in
+`layout.json` `label_plate` (`min_cap_mm` 12 on a plate, `min_tile_cap_mm` 11.5 on a tile lens), when a bench gap is wrong,
+when a cell overlaps, or when a control row has no cap class. `scripts/ci.sh` runs it, and `InventoryLabelTests` checks the
+same floor in C#. Rows that need more height than the plate or width allows are reported as a note, not an error. The
+full name and live value stay readable in the hover tooltip.
+
+## Desk grid
+
+Bench cells keep `kits.json` `spacing.bench_gap` (0.045 m) between neighbours in a row, `bench_row_gap` (0.035 m) between
+rows (the feedwater panel, the deepest at 0.596 m of the 0.6 m bench, sets that limit) and an extra `group_gap` (0.08 m)
+where a row changes functional group, the `system / subsystem` above the row's `function`. Vertical panels keep
+`spacing.min_gap` (0.03 m): their gauge rows are already full width. Within a row every label plate sits on one line at the
+row's front edge and the kits are centred on one band above it, so rows read as rows whatever the kit heights. A panel's
+rows move to other slots when the bench is too deep or too narrow for the new spacing (the feedwater panel is three rows:
+feed demand and regulating valves, the three pump switches, then the four pump buttons), but ids, bindings and pivot names
+never move: `InventoryTests.DeskRegrid_KeepsEveryRowsIdBindingPivotKitAndPanelOwnership` pins them.
+
+## Cap colours
+
+`layout.json` `cap_classes` colours every control cap by function: `trip` red (SCRAM), `protection` yellow (reset, mode
+selector, alarm acknowledge, and the guard cover of every guarded switch), `reactivity` amber (rods, boron, heaters,
+throttle, auto load, grid demand), `flow` blue (pressure, level and flow setpoints, pumps, valves, NaOH and ion exchange),
+`electrical` white (breakers, governor and voltage), `auxiliary` dark grey (clock, assistant, mission). Rules are ordered
+and the first match on the binding kind or the section wins; a control with no rule fails the self-check. The classes differ
+by at least 0.15 in relative luminance from each other and by at least 15 degrees of hue where both are chromatic, so they
+separate without colour. Trip, electrical and auxiliary reuse `M_ScramRed`, `M_GaugeFaceFlat` and `M_BezelBlack`, because every new material
+is a draw-call cost; the other three are new shared materials `M_CapProtection`, `M_CapReactivity` and `M_CapFlow`.
 
 ## Rollup
 

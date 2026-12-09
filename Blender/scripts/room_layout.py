@@ -196,9 +196,10 @@ def plan_row(row, kits):
 # Panels
 
 class Panel(object):
-    def __init__(self, section, pid, title, width, start_deg, mid_deg, cx, cy, yaw, colour):
+    def __init__(self, section, pid, title, width, start_deg, mid_deg, cx, cy, yaw, colour, bench_min_plate=None):
         self.section, self.id, self.title, self.width = section, pid, title, width
         self.start_deg, self.mid_deg, self.cx, self.cy, self.yaw, self.colour = start_deg, mid_deg, cx, cy, yaw, colour
+        self.bench_min_plate = bench_min_plate   # per-panel override of grid.bench_min_plate_width (a panel with no width to spare)
 
     @property
     def key(self):
@@ -222,7 +223,7 @@ def build_panels(layout):
             t = math.radians(mid)
             panels.append(Panel(sec["id"], p["id"], p["title"], p["width"], a, mid,
                                 r6(cx0 + R * math.sin(t)), r6(cy0 + R * math.cos(t)),
-                                r6(math.pi - t), sec["mimic_colour"]))
+                                r6(math.pi - t), sec["mimic_colour"], p.get("bench_min_plate_width")))
             a += da
     return panels
 
@@ -297,21 +298,65 @@ def parse_slot(row):
     return p[0], r, c
 
 
-def cell_size(layout, kits, kit_id):
+def plate_width(layout, kits, kit_id, surf="vert", panel=None):
+    """Width of a kit's label plate: as wide as the kit, but never narrower than the grid's minimum for the surface. The bench
+    minimum (grid.bench_min_plate_width, or the panel's own override) is wider, so the desk labels can be engraved larger."""
+    g = layout["grid"]
+    minimum = g["min_plate_width"]
+    if surf == "bench":
+        override = panel.bench_min_plate if panel is not None else None
+        minimum = override if override is not None else g.get("bench_min_plate_width", minimum)
+    return max(kits["kits"][kit_id]["face_w"], minimum)
+
+
+def cell_size(layout, kits, kit_id, surf="vert", panel=None):
     k = kits["kits"][kit_id]
     g = layout["grid"]
     if kit_id in g["no_label_plate_kits"]:
         return k["face_w"], k["face_h"]
     lp = layout["label_plate"]
-    return max(k["face_w"], g["min_plate_width"]), k["face_h"] + lp["height"] + lp["gap"]
+    return plate_width(layout, kits, kit_id, surf, panel), k["face_h"] + lp["height"] + lp["gap"]
+
+
+def row_group(row):
+    """Functional group of a row for the bench group gaps: the path above `function` (system / subsystem), so every knob of
+    one subsystem sits together and a wider gap opens where the subsystem changes."""
+    return row["system"].strip() + "/" + row["subsystem"].strip()
+
+
+def spacing_for(kits):
+    """-> (vertical gap, bench column gap, bench row gap, extra group gap), all metres, from kits.json `spacing`."""
+    sp = kits["spacing"]
+    gap = sp["min_gap"]
+    return gap, sp.get("bench_gap", gap), sp.get("bench_row_gap", sp.get("bench_gap", gap)), sp.get("group_gap", 0.0)
+
+
+def line_gaps(cells, surf, kits):
+    """Gap in front of each cell of a row (0 for the first): the surface gap, nothing between touching annunciator tiles, and the
+    extra group gap where a bench row changes functional group."""
+    gap, bench_gap, _row_gap, group_gap = spacing_for(kits)
+    out = [0.0]
+    for i in range(1, len(cells)):
+        a, b = cells[i - 1][1], cells[i][1]
+        if a["kit"] == "K05" and b["kit"] == "K05":
+            out.append(0.0)
+            continue
+        g = bench_gap if surf == "bench" else gap
+        if surf == "bench" and row_group(a) != row_group(b):
+            g += group_gap
+        out.append(g)
+    return out
 
 
 class Placement(object):
-    """Panel-local pose of one inventory row's kit, plus its cell extents for the fit checks."""
-    def __init__(self, row, panel, surface, lx, ly, lz, pitch_deg, u0, u1, v0, v1):
+    """Panel-local pose of one inventory row's kit, plus its cell extents for the fit checks. `plate_extra` is the extra
+    distance between the kit's edge and its label plate: every plate of a row sits on one line at the row's front edge
+    while the kits are centred on the row's kit band, so a short kit in a row of tall ones does not drag its plate along."""
+    def __init__(self, row, panel, surface, lx, ly, lz, pitch_deg, u0, u1, v0, v1, plate_extra=0.0):
         self.row, self.panel, self.surface = row, panel, surface
         self.lx, self.ly, self.lz, self.pitch_deg = lx, ly, lz, pitch_deg
         self.u0, self.u1, self.v0, self.v1 = u0, u1, v0, v1   # u from the left edge; v = z (vert) or slope distance s (bench)
+        self.plate_extra = plate_extra
 
     @property
     def mount(self):
@@ -325,7 +370,7 @@ def place_rows(layout, kits, rows):
     """-> {row id: Placement}. Raises ValueError/KeyError on a row with no slot, an unknown kit or panel, or a cell
     that does not fit inside its panel (same accounting as InventoryTests.EveryPanel_FitsItsGrid)."""
     panels = {p.key: p for p in build_panels(layout)}
-    gap = kits["spacing"]["min_gap"]
+    gap, bench_gap, bench_row_gap, _group_gap = spacing_for(kits)
     margin = layout["grid"]["edge_margin"]
     ann_rows = int(layout["vertical"]["annunciator_rows"])
     ann_top = layout["vertical"]["usable_to"]
@@ -333,6 +378,7 @@ def place_rows(layout, kits, rows):
     inst_floor = layout["vertical"]["usable_from"]
     tilt = layout["vertical"]["annunciator_tilt_deg"]
     bg = bench_geometry(layout)
+    lp = layout["label_plate"]
 
     groups = {}
     order = []
@@ -369,19 +415,17 @@ def place_rows(layout, kits, rows):
             for i, (co, r) in enumerate(cells):
                 if co != i:
                     raise ValueError("%s/%s %s row %d: columns are not contiguous from 0 (%s)" % (key[0], key[1], surf, ro, r["id"]))
-            sizes = [cell_size(layout, kits, r["kit"]) for _, r in cells]
-            row_w = 0.0
-            for i, (w, h) in enumerate(sizes):
-                row_w += w
-                if i > 0:
-                    touching = cells[i][1]["kit"] == "K05" and cells[i - 1][1]["kit"] == "K05"
-                    row_w += 0.0 if touching else gap
+            sizes = [cell_size(layout, kits, r["kit"], surf, panel) for _, r in cells]
+            gaps = line_gaps(cells, surf, kits)
+            row_w = sum(w for w, _ in sizes) + sum(gaps)
             row_h = max(h for _, h in sizes)
+            plated = [kits["kits"][r["kit"]]["face_h"] for _, r in cells if r["kit"] not in layout["grid"]["no_label_plate_kits"]]
+            band_h = max(plated) if plated else 0.0       # the kit band of a plated row: the tallest kit
             if row_w + 2 * margin > pw + EPS:
                 raise ValueError("%s/%s %s row %d: needs %.3f m, panel is %.3f m" % (key[0], key[1], surf, ro, row_w + 2 * margin, pw))
             if surf == "bench":
                 if not first:
-                    cursor += gap
+                    cursor += bench_row_gap
                 first = False
                 v_lo, v_hi = cursor, cursor + row_h
                 cursor = v_hi
@@ -408,28 +452,30 @@ def place_rows(layout, kits, rows):
                     raise ValueError("%s/%s instrument row %d bottom %.3f is below %.3f" % (key[0], key[1], ro, v_lo, inst_floor))
             u = (pw - row_w) / 2.0
             for i, ((co, r), (w, h)) in enumerate(zip(cells, sizes)):
-                if i > 0:
-                    touching = cells[i][1]["kit"] == "K05" and cells[i - 1][1]["kit"] == "K05"
-                    u += 0.0 if touching else gap
+                u += gaps[i]
                 u0, u1 = u, u + w
                 uc = u0 + w / 2.0
                 kit = kits["kits"][r["kit"]]
                 fh = kit["face_h"]
                 lx = -(uc - pw / 2.0)
+                extra = (band_h - fh) / 2.0 if r["kit"] not in layout["grid"]["no_label_plate_kits"] else 0.0
                 if surf == "bench":
-                    # far-aligned: the label plate sits in FRONT of the kit (toward the operator), where a knob or lever
-                    # on the slope cannot hide its text; the plate takes the near end of the cell
-                    s = v_lo + layout["label_plate"]["height"] + layout["label_plate"]["gap"] + fh / 2.0
+                    # The label plate sits in FRONT of the kit (toward the operator), where a knob or lever on the slope cannot
+                    # hide its text. All plates of a row share one line at the row's front edge; kits centre on the kit band.
+                    s = v_lo + lp["height"] + lp["gap"] + band_h / 2.0
                     ly = bg["hd"] - s * math.cos(bg["slope"])
                     lz = bg["front_h"] + s * math.sin(bg["slope"])
                     pitch = 90.0 - layout["bench"]["slope_deg"]
-                    cell = (v_lo, v_hi)
-                else:
-                    lz = v_hi - fh / 2.0                     # top-aligned: label plate hangs below the kit
+                elif ro < ann_rows:
+                    lz = v_hi - fh / 2.0
                     ly = 0.0
-                    pitch = -tilt if ro < ann_rows else 0.0
-                    cell = (v_lo, v_hi)
-                out[r["id"]] = Placement(r, panel, surf, r6(lx), r6(ly), r6(lz), pitch, r6(u0), r6(u1), r6(cell[0]), r6(cell[1]))
+                    pitch = -tilt
+                else:
+                    # instrument row: plates on one line along the row's bottom edge, kits centred above them
+                    lz = v_lo + lp["height"] + lp["gap"] + band_h / 2.0
+                    ly = 0.0
+                    pitch = 0.0
+                out[r["id"]] = Placement(r, panel, surf, r6(lx), r6(ly), r6(lz), pitch, r6(u0), r6(u1), r6(v_lo), r6(v_hi), r6(extra))
                 u += w
     missing = [r["id"] for r in rows if r["id"] not in out]
     if missing:
@@ -501,20 +547,96 @@ def hex_to_linear(h):
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# Cap colours by function (control-room polish KTD8): layout.json cap_classes
+
+def relative_luminance(hex_colour):
+    """WCAG relative luminance of '#rrggbb' (sRGB): linear light, 0 black to 1 white."""
+    r, g, b = hex_to_linear(hex_colour)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def hue_saturation(hex_colour):
+    """-> (hue in degrees 0..360, HSV saturation 0..1) of '#rrggbb'."""
+    h = hex_colour.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    mx, mn = max(r, g, b), min(r, g, b)
+    d = mx - mn
+    if d == 0:
+        return 0.0, 0.0
+    if mx == r:
+        hue = ((g - b) / d) % 6
+    elif mx == g:
+        hue = (b - r) / d + 2
+    else:
+        hue = (r - g) / d + 4
+    return hue * 60.0, d / mx
+
+
+def cap_class(layout, row):
+    """-> class id for a control row: the first rule in layout.json cap_classes.rules matching the row's binding kind or section.
+    Raises ValueError when no rule matches, so a new control cannot ship without a colour."""
+    kind = binding_parts(row)[0]
+    for rule in layout["cap_classes"]["rules"]:
+        if kind in rule.get("kinds", ()) or row["section"] in rule.get("sections", ()):
+            if rule["class"] not in layout["cap_classes"]["classes"]:
+                raise ValueError("cap rule names undefined class %r" % rule["class"])
+            return rule["class"]
+    raise ValueError("%s: no cap class rule covers kind %r in section %r" % (row["id"], kind, row["section"]))
+
+
+def cap_class_errors(layout, rows):
+    """Problems with the cap classes: an unmapped control row, or two classes too close in luminance or (both chromatic) hue."""
+    errors = []
+    cc = layout["cap_classes"]
+    for r in rows:
+        if r["role"] == "control":
+            try:
+                cap_class(layout, r)
+            except ValueError as e:
+                errors.append(str(e))
+    names = sorted(cc["classes"])
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            ha, hb = cc["classes"][a]["hex"], cc["classes"][b]["hex"]
+            dl = abs(relative_luminance(ha) - relative_luminance(hb))
+            if dl < cc["min_luminance_delta"] - 1e-9:
+                errors.append("cap classes %s and %s differ by %.3f in luminance (min %.2f)" % (a, b, dl, cc["min_luminance_delta"]))
+            (h1, s1), (h2, s2) = hue_saturation(ha), hue_saturation(hb)
+            if s1 >= 0.25 and s2 >= 0.25:
+                dh = abs((h1 - h2 + 180.0) % 360.0 - 180.0)
+                if dh < cc["min_hue_delta_deg"] - 1e-9:
+                    errors.append("cap classes %s and %s differ by %.0f deg in hue (min %d)" % (a, b, dh, cc["min_hue_delta_deg"]))
+    return errors
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # Engraved-label fit (KTD8): a label must subtend >= checks.min_text_deg from the row's operating point.
 #
 # Text height H is the cap height. Required H = distance(eye at STAND_<section>, label centre) * tan(min_text_deg).
-# Glyph advance is modelled as GLYPH_ADV_PER_H * H per character (average for the generator's font).
+# The engraved height is the smallest of that, what the plate (or tile lens) is tall enough to carry, and what its width
+# allows: make_text scales text down to fit, so a label wider than its plate silently loses height. The width model is the
+# real glyph advance of the generator's font (GLYPH_ADV, in font-size units, measured from Blender's default font; kerning is
+# nil), so this module predicts the width make_text builds; make_text may still clamp the height by up to ~18% on vertex extent incl. glyph overshoot, and every label still clears the floor.
 # Plate labels are one line on a plate max(kit face_w, grid.min_plate_width) wide (minus PLATE_TEXT_PAD), and at most
 # plate height - PLATE_TEXT_VPAD tall. Annunciator tiles (K05) carry their short_label on the lens: one line, or two
 # lines split at a space (wrap_tile_label), each line <= TILE_TEXT_W wide with line cap <= TILE_LINE_MAX_H.
-CAP_PER_SIZE = 0.72        # Blender FONT curve: cap height / size
-GLYPH_ADV_PER_H = 0.6      # average glyph advance as a fraction of the cap height
+CAP_PER_SIZE = 0.682       # Blender FONT curve: cap height / size, measured on "H"
+GLYPH_ADV = {"A": 0.667, "B": 0.563, "C": 0.708, "D": 0.75, "E": 0.5, "F": 0.469, "G": 0.74, "H": 0.729, "I": 0.25,
+             "J": 0.25, "K": 0.656, "L": 0.49, "M": 0.781, "N": 0.781, "O": 0.823, "P": 0.51, "Q": 0.823, "R": 0.604,
+             "S": 0.458, "T": 0.604, "U": 0.708, "V": 0.604, "W": 1.042, "X": 0.708, "Y": 0.604, "Z": 0.646,
+             "0": 0.5, "1": 0.5, "2": 0.5, "3": 0.5, "4": 0.5, "5": 0.5, "6": 0.5, "7": 0.5, "8": 0.5, "9": 0.5,
+             "+": 0.584, "-": 0.323, ".": 0.219, "/": 0.281, "%": 0.68, "&": 0.625, "'": 0.188, " ": 0.278}
+GLYPH_ADV_FALLBACK = 0.9   # an unmeasured character is assumed wide
 PLATE_TEXT_PAD = 0.008     # lib_kits._label_plate: max_width = plate width - 0.008
 PLATE_TEXT_VPAD = 0.006    # lib_kits._label_plate: max_height = plate height - 0.006
 TILE_TEXT_W = 0.064        # lib_kits._k05: lens text max_width
 TILE_LINE_MAX_H = 0.018    # two lines in the 0.044 m lens text box
 TILE_ONE_LINE_MAX = 5      # a tile label of this many chars or fewer stays on one line
+
+
+def text_advance(text):
+    """Width of a line of text in font-size units (the sum of glyph advances; the ink is a little narrower)."""
+    return sum(GLYPH_ADV.get(c, GLYPH_ADV_FALLBACK) for c in text)
 
 
 def wrap_tile_label(text, limit=TILE_ONE_LINE_MAX):
@@ -527,10 +649,13 @@ def wrap_tile_label(text, limit=TILE_ONE_LINE_MAX):
 
 
 def label_fit(layout, kits, rows, placements):
-    """-> {row id: dict(kind, h_req, h, chars, n_max, width, avail, fits, height_limited)}.
-    h is the engraved cap height: the required height, capped by what the plate/lens can carry. `height_limited` is
-    True when that cap is below h_req (the KTD8 angle is out of reach for the plate height); `fits` is the width test
-    at h (so make_text does not shrink the text)."""
+    """-> {row id: dict(kind, h_req, h, h_cap, h_fit, text, width, avail, fits, limit)}.
+    h is the engraved cap height: the angle-required height, capped by what the plate/lens is tall enough to carry (h_cap)
+    and by what its width allows at the real glyph advance (h_fit). `limit` names the binding bound ("angle", "height" or
+    "width"). `h` and `width` are the model's prediction: make_text clamps on the vertex extent including glyph overshoot, so the
+    built height can still come out up to ~18% under h (about 24 labels, the worst being alarm_grid_freq_off "FREQ"); every
+    label still clears the floor. `fits` is the width test at h, true by construction here; the self-check separately fails a label whose h is
+    under the data floor `label_plate.min_cap_mm` (a label the plate cannot carry legibly)."""
     t = math.tan(math.radians(layout["checks"]["min_text_deg"]))
     lp = layout["label_plate"]
     bg = bench_geometry(layout)
@@ -545,25 +670,26 @@ def label_fit(layout, kits, rows, placements):
             wx, wy, wz = pl.world()
             h_cap = TILE_LINE_MAX_H
             avail = TILE_TEXT_W
-            chars = max(len(x) for x in wrap_tile_label(text).split("\n"))
+            line = max(wrap_tile_label(text).split("\n"), key=text_advance)
             kind = "tile"
         else:
-            off = kit["face_h"] / 2.0 + lp["gap"] + lp["height"] / 2.0
+            off = kit["face_h"] / 2.0 + pl.plate_extra + lp["gap"] + lp["height"] / 2.0
             if pl.surface == "bench":
                 wx, wy, wz = panel_to_world(pl.panel, pl.lx, pl.ly - off * math.cos(bg["slope"]), pl.lz + off * math.sin(bg["slope"]))
             else:
                 wx, wy, wz = panel_to_world(pl.panel, pl.lx, pl.ly, pl.lz - off)
             h_cap = lp["height"] - PLATE_TEXT_VPAD
-            avail = max(kit["face_w"], layout["grid"]["min_plate_width"]) - PLATE_TEXT_PAD
-            chars = len(text)
+            avail = plate_width(layout, kits, r["kit"], pl.surface, pl.panel) - PLATE_TEXT_PAD
+            line = text
             kind = "plate"
         d = math.sqrt((wx - op["pos"][0]) ** 2 + (wy - op["pos"][1]) ** 2 + (wz - op["eye_height"]) ** 2)
         h_req = d * t
-        h = min(h_req, h_cap)
-        width = chars * GLYPH_ADV_PER_H * h
-        out[r["id"]] = {"kind": kind, "h_req": h_req, "h": h, "chars": chars, "width": width, "avail": avail,
-                        "n_max": int(avail / (GLYPH_ADV_PER_H * h) + 1e-9), "fits": width <= avail + 1e-9,
-                        "height_limited": h_req > h_cap + 1e-9}
+        h_fit = avail * CAP_PER_SIZE / text_advance(line)
+        h = min(h_req, h_cap, h_fit)
+        width = text_advance(line) * h / CAP_PER_SIZE
+        limit = "angle" if h == h_req else ("height" if h == h_cap else "width")
+        out[r["id"]] = {"kind": kind, "h_req": h_req, "h": h, "h_cap": h_cap, "h_fit": h_fit, "text": line, "width": width,
+                        "avail": avail, "fits": width <= avail + 1e-9, "limit": limit}
     return out
 
 
@@ -625,8 +751,23 @@ def selfcheck(verbose=True):
                 if a.u0 < b.u1 - 1e-6 and b.u0 < a.u1 - 1e-6 and a.v0 < b.v1 - 1e-6 and b.v0 < a.v1 - 1e-6:
                     errors.append("%s overlaps %s on %s" % (a.row["id"], b.row["id"], k))
 
+    # 1a. bench spacing: neighbouring cells of a row keep bench_gap, plus group_gap exactly where the functional group changes; a row's
+    # plates share one line (equal v0), and the kits of a row are centred on one band
+    gap, bench_gap, bench_row_gap, group_gap = spacing_for(kits)
+    by_row = {}
+    for pl in placements.values():
+        by_row.setdefault((pl.panel.key, pl.surface, round(pl.v0, 6)), []).append(pl)
+    for (pk, surf, _v0), pls in by_row.items():
+        if surf != "bench":
+            continue
+        pls.sort(key=lambda p: p.u0)
+        for a, b in zip(pls, pls[1:]):
+            want = bench_gap + (group_gap if row_group(a.row) != row_group(b.row) else 0.0)
+            if abs((b.u0 - a.u1) - want) > 1e-5:
+                errors.append("%s and %s: gap %.3f m, want %.3f m" % (a.row["id"], b.row["id"], b.u0 - a.u1, want))
+
     # 1b. engraved labels: every row has a short_label that fits its plate (tile lens) at the engraved text height,
-    # so make_text never shrinks it; labels carry no type note (those live in type_note)
+    # so make_text keeps its width (its vertex-extent clamp may trim height by up to ~18%); labels carry no type note (those live in type_note)
     fits = label_fit(layout, kits, rows, placements)
     for r in rows:
         if not r["short_label"].strip():
@@ -635,11 +776,16 @@ def selfcheck(verbose=True):
         if "[type note" in r["label"] or "[type note" in r["short_label"]:
             errors.append("%s: type note inside label (use the type_note column)" % r["id"])
         f = fits[r["id"]]
+        floor = layout["label_plate"]["min_cap_mm"] / 1000.0 if f["kind"] == "plate" else layout["label_plate"]["min_tile_cap_mm"] / 1000.0
         if not f["fits"]:
-            errors.append("%s: short_label %r is %d chars, %s fits %d at %.1f mm cap height (%.0f mm needed for %.1f deg; %.0f of %.0f mm wide)"
-                          % (r["id"], r["short_label"], f["chars"], "tile line" if f["kind"] == "tile" else "plate", f["n_max"],
-                             f["h"] * 1000, f["h_req"] * 1000, layout["checks"]["min_text_deg"], f["width"] * 1000, f["avail"] * 1000))
-    limited = [(rid, f) for rid, f in fits.items() if f["height_limited"]]
+            errors.append("%s: short_label %r is %.0f of %.0f mm wide at %.1f mm cap height" % (r["id"], r["short_label"], f["width"] * 1000, f["avail"] * 1000, f["h"] * 1000))
+        elif f["h"] < floor - 1e-9:
+            errors.append("%s: short_label %r engraves at %.1f mm cap height on its %s, under the %.1f mm floor (it needs %.0f mm of width at the floor, the %s has %.0f mm)"
+                          % (r["id"], r["short_label"], f["h"] * 1000, "plate" if f["kind"] == "plate" else "tile lens", floor * 1000,
+                             text_advance(f["text"]) * floor / CAP_PER_SIZE * 1000, "plate" if f["kind"] == "plate" else "lens", f["avail"] * 1000))
+    limited = [(rid, f) for rid, f in fits.items() if f["h"] < f["h_req"] - 1e-9]
+
+    errors.extend(cap_class_errors(layout, rows))
 
     # 2. pivot names valid against the documented grammar (+ the C# when present)
     kinds, pages, selectors = _csharp_names()
@@ -715,12 +861,17 @@ def selfcheck(verbose=True):
         print("rows=%d oos=%d ints=%d gauges=%d panels=%d cameras=%s" % (len(rows), n_oos, n_int, n_gauge, len(panels), [c["name"] for c in cams]))
         if kinds is None:
             print("note: C# intent kinds not found; kind check skipped")
-        hs = [f["h"] for f in fits.values()]
-        print("labels: %d rows, engraved cap height %.1f-%.1f mm, widest label uses %.0f%% of its plate" %
-              (len(fits), min(hs) * 1000, max(hs) * 1000, 100 * max(f["width"] / f["avail"] for f in fits.values())))
+        hs = [f["h"] for f in fits.values() if f["kind"] == "plate"]
+        ts = [f["h"] for f in fits.values() if f["kind"] == "tile"]
+        by = {}
+        for f in fits.values():
+            by[f["limit"]] = by.get(f["limit"], 0) + 1
+        print("labels: %d rows; plate cap height %.1f-%.1f mm (mean %.1f), tile cap height %.1f-%.1f mm; widest label uses %.0f%% of its plate; bound by %s"
+              % (len(fits), min(hs) * 1000, max(hs) * 1000, 1000 * sum(hs) / len(hs), min(ts) * 1000, max(ts) * 1000,
+                 100 * max(f["width"] / f["avail"] for f in fits.values()), ", ".join("%s %d" % kv for kv in sorted(by.items()))))
         if limited:
             worst = max(limited, key=lambda t: t[1]["h_req"] - t[1]["h"])
-            print("note: %d rows need more cap height for %.1f deg than the plate/lens carries (worst %s: %.1f mm needed, %.1f mm engraved)"
+            print("note: %d rows carry less cap height than the %.1f deg target (worst %s: %.1f mm needed, %.1f mm engraved)"
                   % (len(limited), layout["checks"]["min_text_deg"], worst[0], worst[1]["h_req"] * 1000, worst[1]["h"] * 1000))
         dups = {n: ids for n, ids in names.items() if len(ids) > 1}
         print("duplicate pivot names (Blender adds .001, parser strips it): %d" % len(dups))
