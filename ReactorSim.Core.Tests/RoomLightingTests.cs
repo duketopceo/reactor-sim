@@ -72,8 +72,9 @@ namespace ReactorSim.Core.Tests
         {
             Assert.True(RoomLighting.FixtureEmissionScale >= 0.8f, "emissive ceiling panels carry the fill");
             Assert.True(RoomLighting.Luma(RoomLighting.FixtureEmissionTint) >= 0.9);
-            Assert.InRange(RoomLighting.WallFill, 0.05f, 0.4f);
-            Assert.InRange(RoomLighting.CeilingFill, RoomLighting.WallFill, 0.5f);   // the ceiling is the source side of the room
+            Assert.InRange(RoomLighting.WallFill, 0.04f, 0.16f);   // R1: the fill really emits now, so it stays a lift and not a second light
+            Assert.InRange(RoomLighting.CeilingFill, RoomLighting.WallFill, 0.16f);   // the ceiling is the source side of the room
+            Assert.True(RoomLighting.CeilingFill < RoomLighting.FixtureEmissionScale * RoomLighting.ExportedFixtureEmission, "the ceiling fill is dimmer than the fixture panels");
         }
 
         // Control-room polish U2 (KTD3, KTD4): drama from emissive fixtures, spot pools, ambient falloff and a post-only vignette.
@@ -111,8 +112,8 @@ public void AmbientStaysAtTheFlatRoomLevel_ForHallAndWing_WhileTheFillsDrop()
             // Ambient is global (RenderSettings), so scaling it darkened the hall, corridor and turbine views by 18 to 23 percent; the room's
             // falloff comes from the lower fills, the spot pools and the room-only vignette instead.
             Assert.Equal(1.0f, RoomLighting.AmbientIntensity);
-            Assert.True(RoomLighting.WallFill <= 0.15f);
-            Assert.True(RoomLighting.CeilingFill <= 0.20f && RoomLighting.CeilingFill >= RoomLighting.WallFill - 0.001f);
+            Assert.InRange(RoomLighting.WallFill, 0.04f, 0.16f);
+            Assert.True(RoomLighting.CeilingFill <= 0.16f && RoomLighting.CeilingFill >= RoomLighting.WallFill - 0.001f);
         }
 
         [Fact]

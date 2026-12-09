@@ -55,6 +55,7 @@ public static class LayoutCheck
             failures = CheckAnchors(ctx);
             failures += CheckWalkPaths(ctx);
             failures += CheckWall(ctx);
+            failures += CheckFillEmission(ctx);
             int rowFailures = 0, warnings = 0;
             foreach (var row in ctx.Rows)
             {
@@ -277,6 +278,33 @@ public static class LayoutCheck
     // Status-wall click targets (Phase 1 U2, R3): every wall component node needs a collider and a wall DiegeticInteractable, and the
     // click must reach it with nothing in the way from the standing centre and the seat (the first collider the sight line meets is the
     // node's own). The door-side map itself is never covered: nothing here adds geometry over it.
+    // R1: the wall and ceiling fill is the emission on the stepped Wall_* / Ceiling material copies. The fill only reaches the screen
+    // when _EMISSION stays enabled and the material is RealtimeEmissive; a GI flag of None switches the keyword back off.
+    private static int CheckFillEmission(Context ctx)
+    {
+        int failures = 0, checkedCopies = 0;
+        foreach (var r in ctx.Root.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            string n = r.gameObject.name;
+            if (!n.StartsWith("Wall_") && n != "Ceiling") continue;
+            foreach (var m in r.sharedMaterials)
+            {
+                if (m == null || !m.HasProperty("_EmissionColor")) continue;
+                checkedCopies++;
+                if (!m.IsKeywordEnabled("_EMISSION") || m.globalIlluminationFlags != MaterialGlobalIlluminationFlags.RealtimeEmissive
+                    || m.GetColor("_EmissionColor").maxColorComponent <= 0f)
+                {
+                    Debug.LogError("[LayoutCheck] FAIL fill " + n + " (" + m.name + "): _EMISSION " + m.IsKeywordEnabled("_EMISSION")
+                        + ", flags " + m.globalIlluminationFlags + ", emission " + m.GetColor("_EmissionColor"));
+                    failures++;
+                }
+            }
+        }
+        if (checkedCopies == 0) { Debug.LogError("[LayoutCheck] FAIL fill: no Wall_* or Ceiling material copies found"); failures++; }
+        Debug.Log("[LayoutCheck] fill emission: " + checkedCopies + " wall/ceiling material copies checked, " + failures + " failing");
+        return failures;
+    }
+
     private static int CheckWall(Context ctx)
     {
         int failures = 0;

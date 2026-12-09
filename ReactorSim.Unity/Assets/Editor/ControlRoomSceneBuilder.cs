@@ -694,7 +694,7 @@ public static class ControlRoomSceneBuilder
         if (emissive && m.HasProperty("_EmissionColor"))
         {
             m.EnableKeyword("_EMISSION");
-            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             m.SetColor("_EmissionColor", new Color(0.25f, 0.55f, 1f) * 0.4f);
         }
         return m;
@@ -909,7 +909,7 @@ public static class ControlRoomSceneBuilder
                 if (fill > 0f && copy.HasProperty("_EmissionColor"))
                 {
                     copy.EnableKeyword("_EMISSION");
-                    copy.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                    copy.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
                     copy.SetColor("_EmissionColor", copy.color * fill);
                 }
                 mats[i] = copy;
