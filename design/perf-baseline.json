@@ -1,4 +1,5 @@
 {
+  "u9_note": "Control-room polish residuals U9 (KTD19): re-baseline after U1 to U8, medians of three RenderPerf runs on the finished tree (seat batches 48, 48, 48 and setpass 43, 43, 43; stand batches 64, 64, 63; window-seat batches 156, 156, 156 and setpass 55, 55, 55, triangles 64239 to 64241; window-stand batches 84, 84, 84 and setpass 39, 39, 39; hall-deck batches 42 and setpass 35 on all three; top batches 64, 64, 64 report-only, setpass 59, 59, 59). Moved baselines: seat 47/41 -> 48/43, stand 61 -> 64 batches, window-seat 144/53 -> 156/55, window-stand 81/35 -> 84/39, hall-deck 41/31 -> 42/35; triangles seat 53047 -> 53163, stand 270838 -> 269810, top 328191 -> 328315, window-seat 57658 -> 64241, window-stand 41673 -> 46741. Cause of the SetPass rise (+2 on every view, +4 on window-stand and hall-deck): U1 makes the wall and ceiling fill materials RealtimeEmissive so _EMISSION stays on, a second shader variant next to the non-emissive surfaces. Measured: with the flag reverted to None on one scene rebuild, SetPass fell seat 43 -> 41, stand 42 -> 40, top 59 -> 57, window-seat 55 -> 54, window-stand 39 -> 37, hall-deck 35 -> 33. Cause of the batch rise on window-seat (+12), and by inference +3 on stand and window-stand: not isolated by measurement. Ruled out by measurement: the fill emission flag (window-seat batches 159 with it reverted, one rebuild) and the two new cap materials M_CapElectrical and M_CapAuxiliary from U7 (window-seat 155 with the cap fbx and policy reverted to the pre-U7 state, one rebuild; seat SetPass 43 either way). The remaining candidates are U2 (strip runtime material copies and per-tier strip emission) and U5 (link LEDs bound per panel lamp state); both add emissive-distinct draws in the window views, which see the desk strips and LED rows. Window-seat triangles rose 11 percent and window-stand 12 percent; the cause is not isolated: both experiments left them unchanged at 64241, so neither the fill emission flag nor the U7 cap and panel-kit meshes account for it, and no gate depends on it (room views do not gate triangles; the wing target is 400000). A scene rebuild moves batches by up to about 3 either way on window-seat (155 to 159 across the three scene builds measured here), so a single run within the new limit of 163 is not a regression signal. Crew, crew-back and hands views changed in U8 and are report-only. Top view (orchestrator decision, deviation from KTD7): top SetPass is bimodal, 59 in about 19 of 20 runs and 66 in about 1 of 20 (a whole-run alternative state with 7 versus 8 batch groups); the warm-up experiment did not remove it (see pc_note_flake). The top baseline is set to 61, the limit becomes max(floor(61 * 1.05) = 64, 61 + 5) = 66, so both measured states pass; U1 raised the common state from the earlier 57 to 59, the alternative 66 is the earlier worst run. Top batches stay report-only.",
   "schema": 1,
   "u13_note": "top batches re-measured after the Linear colour-space switch (U13): five scene builds (each re-bakes occlusion) gave 9, 9, 11, 13, 13; median 11, so the baseline moves 7 -> 11 and the gate limit becomes 16. Every other gated view stayed inside its previous spread; setpass_calls and triangles did not move.",
   "pc_note_flake": "Control-room polish residuals U6 (KTD6, KTD7). Top view batches are report-only (report_only in views.top): the native Batches Count recorder never reports in Unity 6, so the figure is derived as draw calls minus batched draw calls plus batch groups, a difference of two numbers near 900 that settles at 63 to 67 and is not a stable gate. Twenty RenderPerf runs on an unchanged tree logged the raw recorders per frame (see the diag line in RenderPerf): every run had 300 valid frames, no invalid recorder, and a positive derived value (draw 926 to 928, saved 869 to 870, groups 7 to 8), so the unavailable-counter flake did not reproduce and the cause is taken as the derived figure rather than recorder invalidity; the batches counter stays reported but can no longer fail the run, and top SetPass and triangles still gate. KTD7 warm-up experiment (120 frames plus SetPass unchanged for 30 frames, cap 300) on top SetPass: before, 60 warm-up frames, 20 runs gave 59 in 19 and 66 in 1 (spread 7); after, five runs gave 59, 59, 66, 59, 59 (spread 7). The spread did not drop to 3 or less (the 66 is a whole-run alternative state with one fewer batch group, not warm-up noise), so the warm-up change was reverted, warm-up stays at 60 frames, and the top SetPass baseline stays at 60 (limit 65; a 66 run still fails the gate, about 1 run in 12 observed).",
@@ -15,82 +16,82 @@
   "measured_spread": {
     "seat": {
       "batches": {
-        "min": 42,
-        "max": 43
+        "min": 48,
+        "max": 48
       },
       "setpass_calls": {
-        "min": 38,
-        "max": 42
+        "min": 43,
+        "max": 43
       },
       "triangles": {
-        "min": 51336,
-        "max": 51336
+        "min": 53163,
+        "max": 53163
       }
     },
     "stand": {
       "batches": {
-        "min": 60,
-        "max": 62
+        "min": 63,
+        "max": 64
       },
       "setpass_calls": {
         "min": 42,
         "max": 42
       },
       "triangles": {
-        "min": 270838,
-        "max": 270838
+        "min": 269810,
+        "max": 269810
       }
     },
     "top": {
       "batches": {
-        "min": 53,
-        "max": 56
-      },
-      "setpass_calls": {
-        "min": 57,
+        "min": 64,
         "max": 64
       },
+      "setpass_calls": {
+        "min": 59,
+        "max": 66
+      },
       "triangles": {
-        "min": 324308,
-        "max": 324308
+        "min": 328315,
+        "max": 328315
       }
     },
     "window-seat": {
       "batches": {
-        "min": 143,
-        "max": 143
+        "min": 156,
+        "max": 156
       },
       "setpass_calls": {
-        "min": 49,
-        "max": 49
+        "min": 55,
+        "max": 55
       },
       "triangles": {
-        "min": 55911,
-        "max": 55911
+        "min": 64239,
+        "max": 64241
       }
     },
     "window-stand": {
       "batches": {
-        "min": 81,
-        "max": 81
+        "min": 84,
+        "max": 84
       },
       "setpass_calls": {
-        "min": 35,
-        "max": 35
+        "min": 39,
+        "max": 39
       },
       "triangles": {
-        "min": 41673,
-        "max": 41673
+        "min": 46741,
+        "max": 46741
       }
     },
     "hall-deck": {
       "batches": {
-        "min": 41,
-        "max": 41
+        "min": 42,
+        "max": 42
       },
       "setpass_calls": {
-        "min": 31,
-        "max": 31
+        "min": 35,
+        "max": 35
       },
       "triangles": {
         "min": 16394,
@@ -100,49 +101,49 @@
   },
   "views": {
     "seat": {
-      "batches": 47,
-      "setpass_calls": 41,
-      "triangles": 53047,
-      "frame_ms_p50": 1.823,
-      "frame_ms_p95": 2.296
+      "batches": 48,
+      "setpass_calls": 43,
+      "triangles": 53163,
+      "frame_ms_p50": 1.933,
+      "frame_ms_p95": 2.287
     },
     "stand": {
-      "batches": 61,
+      "batches": 64,
       "setpass_calls": 42,
-      "triangles": 270838,
-      "frame_ms_p50": 2.979,
-      "frame_ms_p95": 3.584
+      "triangles": 269810,
+      "frame_ms_p50": 2.905,
+      "frame_ms_p95": 3.608
     },
     "top": {
       "report_only": [
         "batches"
       ],
-      "batches": 72,
-      "setpass_calls": 60,
-      "triangles": 328191,
-      "frame_ms_p50": 3.085,
-      "frame_ms_p95": 3.759
+      "batches": 64,
+      "setpass_calls": 61,
+      "triangles": 328315,
+      "frame_ms_p50": 3.182,
+      "frame_ms_p95": 3.876
     },
     "window-seat": {
-      "batches": 144,
-      "setpass_calls": 53,
-      "triangles": 57658,
-      "frame_ms_p50": 2.018,
-      "frame_ms_p95": 2.499
+      "batches": 156,
+      "setpass_calls": 55,
+      "triangles": 64241,
+      "frame_ms_p50": 2.024,
+      "frame_ms_p95": 2.422
     },
     "window-stand": {
-      "batches": 81,
-      "setpass_calls": 35,
-      "triangles": 41673,
-      "frame_ms_p50": 1.702,
-      "frame_ms_p95": 2.124
+      "batches": 84,
+      "setpass_calls": 39,
+      "triangles": 46741,
+      "frame_ms_p50": 1.795,
+      "frame_ms_p95": 2.108
     },
     "hall-deck": {
-      "batches": 41,
-      "setpass_calls": 31,
+      "batches": 42,
+      "setpass_calls": 35,
       "triangles": 16394,
-      "frame_ms_p50": 1.608,
-      "frame_ms_p95": 1.984
+      "frame_ms_p50": 1.519,
+      "frame_ms_p95": 1.951
     }
   },
   "history": {
