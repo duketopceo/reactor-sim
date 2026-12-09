@@ -153,8 +153,8 @@ public class ControlRoom3DBinder : MonoBehaviour
         foreach (var r in GetComponentsInChildren<Renderer>(true))
         {
             string n = r.gameObject.name;
-            bool window = n.StartsWith("Window_Strip");
-            bool desk = n.StartsWith("DeskEdge_");
+            bool window = n.StartsWith(RoomLighting.WindowStripPrefix);
+            bool desk = n.StartsWith(RoomLighting.DeskStripPrefix);
             if (!window && !desk) continue;
             Material src = r.sharedMaterial;
             if (src == null) continue;
@@ -204,7 +204,9 @@ public class ControlRoom3DBinder : MonoBehaviour
         public int Panel;   // index into panelLamps; -1 for a mesh whose suffix is no layout panel (left dark)
     }
 
-    private const string LinkGreenPrefix = "LedLink_", LinkAmberPrefix = "LedLinkAmber_";
+    public const string LinkGreenPrefix = "LedLink_", LinkAmberPrefix = "LedLinkAmber_";
+    public const string LedGreenLitName = "LedLinkGreen_Lit", LedGreenDarkName = "LedLinkGreen_Dark";
+    public const string LedAmberLitName = "LedLinkAmber_Lit", LedAmberDarkName = "LedLinkAmber_Dark";
     private readonly List<LinkLed> linkGreen = new List<LinkLed>();
     private readonly List<LinkLed> linkAmber = new List<LinkLed>();
     private PanelLamps panelLamps;
@@ -259,8 +261,8 @@ public class ControlRoom3DBinder : MonoBehaviour
 
     private void BuildLedMaterials()
     {
-        if (ledGreenLit == null && linkGreen.Count > 0) { ledGreenLit = LedMaterial(linkGreen[0].Renderer, "LedLinkGreen_Lit"); ledGreenDark = LedMaterial(linkGreen[0].Renderer, "LedLinkGreen_Dark"); }
-        if (ledAmberLit == null && linkAmber.Count > 0) { ledAmberLit = LedMaterial(linkAmber[0].Renderer, "LedLinkAmber_Lit"); ledAmberDark = LedMaterial(linkAmber[0].Renderer, "LedLinkAmber_Dark"); }
+        if (ledGreenLit == null && linkGreen.Count > 0) { ledGreenLit = LedMaterial(linkGreen[0].Renderer, LedGreenLitName); ledGreenDark = LedMaterial(linkGreen[0].Renderer, LedGreenDarkName); }
+        if (ledAmberLit == null && linkAmber.Count > 0) { ledAmberLit = LedMaterial(linkAmber[0].Renderer, LedAmberLitName); ledAmberDark = LedMaterial(linkAmber[0].Renderer, LedAmberDarkName); }
         if (ledPowerLit == null && powerLeds.Count > 0) { ledPowerLit = LedMaterial(powerLeds[0].Renderer, "LedPower_Lit"); ledPowerDark = LedMaterial(powerLeds[0].Renderer, "LedPower_Dark"); }
     }
 
@@ -295,13 +297,6 @@ public class ControlRoom3DBinder : MonoBehaviour
 
     private bool[] panelAlarm = new bool[0];
 
-    /// <summary>Whether any alarm lamp on the panel (key section_panel) was lit at the last LED update.</summary>
-    public bool PanelInAlarm(string panelKey)
-    {
-        int i = panelLamps != null ? panelLamps.TryIndexOf(panelKey) : -1;
-        return i >= 0 && i < panelAlarm.Length && panelAlarm[i];
-    }
-
     private void ShowLinkLed(LinkLed led, bool snapshotPresent, bool amberRow, Material litMat, Material darkMat)
     {
         bool alarm = led.Panel >= 0 && led.Panel < panelAlarm.Length && panelAlarm[led.Panel];
@@ -309,7 +304,7 @@ public class ControlRoom3DBinder : MonoBehaviour
         ShowLed(led.Renderer, lit, litMat, darkMat);
     }
 
-    private void UpdateLeds(bool snapshotPresent, PlantSnapshot snapshot)
+    private void UpdateLeds(bool snapshotPresent, PlantSnapshot snapshot, LampContext ctx)
     {
         if (panelLamps == null) return;
         bool post = CameraSetup.SupportsPost;
@@ -317,7 +312,6 @@ public class ControlRoom3DBinder : MonoBehaviour
         long mask = 0;
         if (snapshotPresent)
         {
-            var ctx = CurrentLampContext();
             for (int i = 0; i < panelAlarm.Length; i++)
             {
                 panelAlarm[i] = panelLamps.AnyAlarm(i, snapshot, ctx);
@@ -454,19 +448,20 @@ public class ControlRoom3DBinder : MonoBehaviour
     private void Update()
     {
         RefreshStrips();
-        if (bridge == null || bridge.Sim == null) { UpdateLeds(false, null); return; }
+        if (bridge == null || bridge.Sim == null) { UpdateLeds(false, null, default(LampContext)); return; }
         var s = bridge.GetSnapshot();
-        UpdateLeds(s != null, s);
-        if (s == null) return;
+        if (s == null) { UpdateLeds(false, null, default(LampContext)); return; }
         if (curSnap == null) { curSnap = s; prevSnap = s; }
         else if (s.SimSeconds != curSnap.SimSeconds) { prevSnap = curSnap; curSnap = s; }
+        var ctx = CurrentLampContext();
+        UpdateLeds(true, s, ctx);
 
         ExpirePending(s);
         UpdateHud();
         UpdateHoverHighlight();
         UpdateGauges();
         UpdateCounters();
-        UpdateLamps(s);
+        UpdateLamps(s, ctx);
         UpdateControlVisuals(s);
     }
 
@@ -526,7 +521,7 @@ public class ControlRoom3DBinder : MonoBehaviour
     private bool lampPost;
     private bool lampPostSeen;
 
-    private void UpdateLamps(PlantSnapshot s)
+    private void UpdateLamps(PlantSnapshot s, LampContext ctx)
     {
         bool post = CameraSetup.SupportsPost;
         if (!lampPostSeen || post != lampPost)
@@ -535,7 +530,6 @@ public class ControlRoom3DBinder : MonoBehaviour
             lampPost = post;
             for (int i = 0; i < lampList.Count; i++) lampList[i].Shown = 0;   // rewrite every tile at the new tier's gain
         }
-        var ctx = CurrentLampContext();
         if (LampPredicates.Evaluate("MODE", s, ctx)) modeLitUntil = Time.time + ModeLampSeconds;
         // Annunciator acknowledge (U17): raised alarms flash until AcknowledgeAlarms, hold steady after, clear with the condition.
         alarmSnap = s;

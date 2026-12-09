@@ -14,6 +14,7 @@ namespace ReactorSim.View3D
 
         private readonly List<string> keys = new List<string>();
         private readonly List<List<string>> lamps = new List<List<string>>();
+        private readonly List<List<string>> alarmLamps = new List<List<string>>();
         private readonly Dictionary<string, int> index = new Dictionary<string, int>(StringComparer.Ordinal);
 
         public int Count { get { return keys.Count; } }
@@ -45,12 +46,17 @@ namespace ReactorSim.View3D
                     map.index[key] = i;
                     map.keys.Add(key);
                     map.lamps.Add(new List<string>());
+                    map.alarmLamps.Add(new List<string>());
                 }
                 string binding = row.binding ?? "";
                 if (binding.StartsWith(LampPrefix, StringComparison.Ordinal))
                 {
                     string name = binding.Substring(LampPrefix.Length);
-                    if (name.Length > 0 && !map.lamps[i].Contains(name)) map.lamps[i].Add(name);
+                    if (name.Length > 0 && !map.lamps[i].Contains(name))
+                    {
+                        map.lamps[i].Add(name);
+                        if (LampPredicates.IsAlarm(name)) map.alarmLamps[i].Add(name);
+                    }
                 }
             }
             return map;
@@ -60,9 +66,9 @@ namespace ReactorSim.View3D
         public bool AnyAlarm(int panel, PlantSnapshot snapshot, LampContext context)
         {
             if (snapshot == null || panel < 0 || panel >= lamps.Count) return false;
-            var names = lamps[panel];
+            var names = alarmLamps[panel];
             for (int i = 0; i < names.Count; i++)
-                if (LampPredicates.IsAlarm(names[i]) && LampPredicates.Evaluate(names[i], snapshot, context)) return true;
+                if (LampPredicates.Evaluate(names[i], snapshot, context)) return true;
             return false;
         }
     }

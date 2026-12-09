@@ -219,7 +219,7 @@ public static class RenderPerf
             if (nv.name == "hall-deck" || nv.name.StartsWith("hall-deck-", StringComparison.Ordinal)) { hallGate.enabled = false; if (hallRoot != null) hallRoot.SetActive(true); }
             else hallGate.viewCamera = cam;
         }
-        hiddenCeiling = nv.hideCeiling ? HideCeiling() : null;
+        hiddenCeiling = nv.hideCeiling ? CeilingPart.HideRenderers() : null;
         activeCleanup = nv.cleanup;   // assigned first so a prepare that throws part-way still gets its cleanup
         if (nv.prepare != null) nv.prepare();   // the crew view places its avatars so their cost is measured
         activeHold = nv.hold;
@@ -262,11 +262,6 @@ public static class RenderPerf
         }
         if (rt != null) { rt.Release(); UnityEngine.Object.Destroy(rt); rt = null; }
         sampling = false;
-    }
-
-    private static List<Renderer> HideCeiling()
-    {
-        return CeilingPart.HideRenderers();
     }
 
     private static double CpuFrameMs()

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using ReactorSim.Controls;
 using ReactorSim.Instruments;
@@ -109,8 +110,8 @@ namespace ReactorSim.Core.Tests
             for (int i = 0; i < map.Count; i++)
             {
                 Assert.False(map.AnyAlarm(i, snap, Ctx), map.KeyOf(i));
-                Assert.True(LedSource.LinkRowLit(true, false, false));
-                Assert.False(LedSource.LinkRowLit(true, false, true));
+                Assert.True(LedSource.LinkRowLit(true, map.AnyAlarm(i, snap, Ctx), false));
+                Assert.False(LedSource.LinkRowLit(true, map.AnyAlarm(i, snap, Ctx), true));
             }
         }
 
@@ -132,7 +133,7 @@ namespace ReactorSim.Core.Tests
         {
             var map = PanelLamps.Build(Inventory());
             int none = -1;
-            for (int i = 0; i < map.Count; i++) if (new List<string>(map.LampsOf(i)).Count == 0) { none = i; break; }
+            for (int i = 0; i < map.Count; i++) if (!map.LampsOf(i).Any()) { none = i; break; }
             Assert.True(none >= 0, "the shipped inventory has a panel with no lamps");
             var snap = Quiet();
             snap.HeaterPowerFrac = 0.0;

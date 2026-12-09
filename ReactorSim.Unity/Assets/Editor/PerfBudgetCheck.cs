@@ -84,10 +84,18 @@ public static class PerfBudgetCheck
         return report;
     }
 
+    private static Dictionary<string, PerfBudget.Baseline> reportOnlyBaseline;
+    private static bool reportOnlyLoaded;
+
     /// <summary>The counters design/perf-baseline.json lists as report_only for a view; empty when none or when the baseline cannot be read.</summary>
     internal static string[] ReportOnlyFor(string view)
     {
-        var baseline = LoadBaseline(Path.Combine(DesignData.RepoRoot, "design", "perf-baseline.json"));
+        if (!reportOnlyLoaded)
+        {
+            reportOnlyBaseline = LoadBaseline(Path.Combine(DesignData.RepoRoot, "design", "perf-baseline.json"));
+            reportOnlyLoaded = true;
+        }
+        var baseline = reportOnlyBaseline;
         PerfBudget.Baseline b;
         if (baseline == null || !baseline.TryGetValue(view, out b) || b.ReportOnly == null) return new string[0];
         return b.ReportOnly;

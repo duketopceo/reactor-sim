@@ -8,17 +8,17 @@ public static class BlobScan
     /// <summary>Number of bright blobs of at least minArea pixels in the region. rgb is packed pixels, red first, stride 3 or 4, row 0 first. Bad input scores 0.</summary>
     public static int Count(byte[] rgb, int stride, int width, int height, int x0, int y0, int w, int h, double lumaThreshold, int minArea)
     {
-        return Scan(rgb, stride, width, height, x0, y0, w, h, lumaThreshold, minArea, null, false);
+        return Scan(rgb, stride, width, height, x0, y0, w, h, lumaThreshold, minArea, null);
     }
 
     /// <summary>Like Count, but a blob counts only when the centre of its bounding box lies inside one of the rectangles (x, y, w, h in the same pixel rows as the region). No rectangles counts zero.</summary>
     public static int CountInRects(byte[] rgb, int stride, int width, int height, int x0, int y0, int w, int h, double lumaThreshold, int minArea, int[][] rects)
     {
         if (rects == null || rects.Length == 0) return 0;
-        return Scan(rgb, stride, width, height, x0, y0, w, h, lumaThreshold, minArea, rects, true);
+        return Scan(rgb, stride, width, height, x0, y0, w, h, lumaThreshold, minArea, rects);
     }
 
-    private static int Scan(byte[] rgb, int stride, int width, int height, int x0, int y0, int w, int h, double lumaThreshold, int minArea, int[][] rects, bool filter)
+    private static int Scan(byte[] rgb, int stride, int width, int height, int x0, int y0, int w, int h, double lumaThreshold, int minArea, int[][] rects)
     {
         if (rgb == null || stride < 3 || width <= 0 || height <= 0 || rgb.Length < (long)width * height * stride) return 0;
         int xa = x0 < 0 ? 0 : x0, ya = y0 < 0 ? 0 : y0, xb = x0 + w > width ? width : x0 + w, yb = y0 + h > height ? height : y0 + h;
@@ -55,7 +55,7 @@ public static class BlobScan
                 if (py < rh - 1 && bright[p + rw]) { bright[p + rw] = false; stack[sp++] = p + rw; }
             }
             if (area < minArea) continue;
-            if (filter)
+            if (rects != null)
             {
                 double cx = xa + (minX + maxX) / 2.0 + 0.5, cy = ya + (minY + maxY) / 2.0 + 0.5;
                 if (!InAnyRect(rects, cx, cy)) continue;

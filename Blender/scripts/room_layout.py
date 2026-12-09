@@ -14,6 +14,7 @@
 import contextlib
 import csv
 import io
+import itertools
 import json
 import math
 import os
@@ -595,11 +596,10 @@ def min_luminance_margin(layout):
     cc = layout["cap_classes"]
     names = sorted(cc["classes"])
     best = None
-    for i, a in enumerate(names):
-        for b in names[i + 1:]:
-            dl = abs(relative_luminance(cc["classes"][a]["hex"]) - relative_luminance(cc["classes"][b]["hex"]))
-            if best is None or dl < best[0]:
-                best = (dl, (a, b))
+    for a, b in itertools.combinations(names, 2):
+        dl = abs(relative_luminance(cc["classes"][a]["hex"]) - relative_luminance(cc["classes"][b]["hex"]))
+        if best is None or dl < best[0]:
+            best = (dl, (a, b))
     return best
 
 
@@ -630,14 +630,13 @@ def cap_class_errors(layout, rows):
     if margin < gate - 1e-9:
         errors.append("cap classes %s and %s differ by %.3f in luminance (min %.2f plus %.2f headroom)" % (pair[0], pair[1], margin, cc["min_luminance_delta"], cc["min_luminance_headroom"]))
     names = sorted(cc["classes"])
-    for i, a in enumerate(names):
-        for b in names[i + 1:]:
-            ha, hb = cc["classes"][a]["hex"], cc["classes"][b]["hex"]
-            (h1, s1), (h2, s2) = hue_saturation(ha), hue_saturation(hb)
-            if s1 >= 0.25 and s2 >= 0.25:
-                dh = abs((h1 - h2 + 180.0) % 360.0 - 180.0)
-                if dh < cc["min_hue_delta_deg"] - 1e-9:
-                    errors.append("cap classes %s and %s differ by %.0f deg in hue (min %d)" % (a, b, dh, cc["min_hue_delta_deg"]))
+    for a, b in itertools.combinations(names, 2):
+        ha, hb = cc["classes"][a]["hex"], cc["classes"][b]["hex"]
+        (h1, s1), (h2, s2) = hue_saturation(ha), hue_saturation(hb)
+        if s1 >= 0.25 and s2 >= 0.25:
+            dh = abs((h1 - h2 + 180.0) % 360.0 - 180.0)
+            if dh < cc["min_hue_delta_deg"] - 1e-9:
+                errors.append("cap classes %s and %s differ by %.0f deg in hue (min %d)" % (a, b, dh, cc["min_hue_delta_deg"]))
     return errors
 
 
@@ -755,6 +754,12 @@ def _csharp_names():
 NEGATIVE_CONTROL_FLOOR_MM = 100.0   # far above any achievable cap (a plate is 32 mm tall)
 
 
+def label_floor_m(layout, kind):
+    """The legibility floor in metres for a label of this kind: label_plate.min_cap_mm on a plate, min_tile_cap_mm on a tile lens."""
+    lp = layout["label_plate"]
+    return (lp["min_cap_mm"] if kind == "plate" else lp["min_tile_cap_mm"]) / 1000.0
+
+
 def selfcheck(verbose=True, min_cap_mm=None):
     layout, kits, rows = load_layout(), load_kits(), load_inventory()
     if min_cap_mm is not None:
@@ -811,7 +816,7 @@ def selfcheck(verbose=True, min_cap_mm=None):
         if "[type note" in r["label"] or "[type note" in r["short_label"]:
             errors.append("%s: type note inside label (use the type_note column)" % r["id"])
         f = fits[r["id"]]
-        floor = layout["label_plate"]["min_cap_mm"] / 1000.0 if f["kind"] == "plate" else layout["label_plate"]["min_tile_cap_mm"] / 1000.0
+        floor = label_floor_m(layout, f["kind"])
         if f["h"] < floor - 1e-9:
             errors.append("%s: short_label %r engraves at %.1f mm cap height on its %s, under the %.1f mm floor (it needs %.0f mm of width at the floor, the %s has %.0f mm)"
                           % (r["id"], r["short_label"], f["h"] * 1000, "plate" if f["kind"] == "plate" else "tile lens", floor * 1000,

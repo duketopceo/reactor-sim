@@ -753,7 +753,7 @@ public static class RoomRender
         foreach (var mr in UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
         {
             string name = mr.gameObject.name;
-            if (mr.enabled && (window ? name.StartsWith("Window_Strip") : name.StartsWith("DeskEdge_"))) strips.Add(mr);
+            if (mr.enabled && (window ? name.StartsWith(RoomLighting.WindowStripPrefix) : name.StartsWith(RoomLighting.DeskStripPrefix))) strips.Add(mr);
         }
         string cls = window ? "window strip" : "desk strip";
         if (strips.Count == 0) { Debug.LogError("[RoomRender] FAIL " + label + ": no " + cls + " renderers in the scene"); return false; }
@@ -786,13 +786,13 @@ public static class RoomRender
             Debug.LogError("[RoomRender] FAIL " + label + ": " + cls + " covers " + n + " pixels in frame, under " + MinStripPixels + " (the check measured nothing)");
             return false;
         }
-        double mr0 = sr / (double)n, mg0 = sg / (double)n, mb0 = sb / (double)n;
-        double ratio = window ? mb0 / Math.Max(1.0, mr0) : mr0 / Math.Max(1.0, mb0);
+        double meanR = sr / (double)n, meanG = sg / (double)n, meanB = sb / (double)n;
+        double ratio = window ? meanB / Math.Max(1.0, meanR) : meanR / Math.Max(1.0, meanB);
         double min = window ? MinWindowBlueOverRed : MinDeskRedOverBlue;
         double whiteShare = (double)white / n;
-        double gOverB = mg0 / Math.Max(1.0, mb0);
+        double gOverB = meanG / Math.Max(1.0, meanB);
         bool pass = ratio >= min && whiteShare <= MaxStripNearWhiteShare && (!window || gOverB <= MaxWindowGreenOverBlue);
-        Debug.Log("[RoomRender] strip hue " + label + " " + cls + " pixels=" + n + " mean=(" + mr0.ToString("F0") + "," + mg0.ToString("F0") + "," + mb0.ToString("F0") + ") dominance=" + ratio.ToString("F2") + " min=" + min.ToString("F2")
+        Debug.Log("[RoomRender] strip hue " + label + " " + cls + " pixels=" + n + " mean=(" + meanR.ToString("F0") + "," + meanG.ToString("F0") + "," + meanB.ToString("F0") + ") dominance=" + ratio.ToString("F2") + " min=" + min.ToString("F2")
             + " nearwhite=" + whiteShare.ToString("F4") + " limit=" + MaxStripNearWhiteShare.ToString("F4") + (pass ? " OK" : " FAIL"));
         if (!pass) Debug.LogError("[RoomRender] FAIL " + label + ": " + cls + " lost its hue (dominance " + ratio.ToString("F2") + ", g/b " + gOverB.ToString("F2") + ", near-white " + whiteShare.ToString("F4") + ")");
         return pass;

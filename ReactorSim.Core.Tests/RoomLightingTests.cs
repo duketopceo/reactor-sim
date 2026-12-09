@@ -72,7 +72,7 @@ namespace ReactorSim.Core.Tests
         {
             Assert.True(RoomLighting.FixtureEmissionScale >= 0.8f, "emissive ceiling panels carry the fill");
             Assert.True(RoomLighting.Luma(RoomLighting.FixtureEmissionTint) >= 0.9);
-            Assert.InRange(RoomLighting.WallFill, 0.04f, 0.16f);   // R1: the fill really emits now, so it stays a lift and not a second light
+            Assert.InRange(RoomLighting.WallFill, 0.04f, 0.16f);   // the fill emits, so it must stay a lift and not a second light
             Assert.InRange(RoomLighting.CeilingFill, RoomLighting.WallFill, 0.16f);   // the ceiling is the source side of the room
             Assert.True(RoomLighting.CeilingFill < RoomLighting.FixtureEmissionScale * RoomLighting.ExportedFixtureEmission, "the ceiling fill is dimmer than the fixture panels");
         }

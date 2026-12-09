@@ -276,9 +276,6 @@ public static class LayoutCheck
         return failures;
     }
 
-    // Status-wall click targets (Phase 1 U2, R3): every wall component node needs a collider and a wall DiegeticInteractable, and the
-    // click must reach it with nothing in the way from the standing centre and the seat (the first collider the sight line meets is the
-    // node's own). The door-side map itself is never covered: nothing here adds geometry over it.
     // R1: the wall and ceiling fill is the emission on the stepped Wall_* / Ceiling material copies. The fill only reaches the screen
     // when _EMISSION stays enabled and the material is RealtimeEmissive; a GI flag of None switches the keyword back off.
     private static int CheckFillEmission(Context ctx)
@@ -292,11 +289,10 @@ public static class LayoutCheck
             {
                 if (m == null || !m.HasProperty("_EmissionColor")) continue;
                 checkedCopies++;
-                if (!m.IsKeywordEnabled("_EMISSION") || m.globalIlluminationFlags != MaterialGlobalIlluminationFlags.RealtimeEmissive
-                    || m.GetColor("_EmissionColor").maxColorComponent <= 0f)
+                if (!FillEmission.Emits(m))
                 {
-                    Debug.LogError("[LayoutCheck] FAIL fill " + n + " (" + m.name + "): _EMISSION " + m.IsKeywordEnabled("_EMISSION")
-                        + ", flags " + m.globalIlluminationFlags + ", emission " + m.GetColor("_EmissionColor"));
+                    Debug.LogError("[LayoutCheck] FAIL fill " + n + " (" + m.name + "): " + FillEmission.State(m)
+                        + ", emission " + m.GetColor("_EmissionColor"));
                     failures++;
                 }
             }
@@ -335,6 +331,9 @@ public static class LayoutCheck
         return failures;
     }
 
+    // Status-wall click targets (Phase 1 U2, R3): every wall component node needs a collider and a wall DiegeticInteractable, and the
+    // click must reach it with nothing in the way from the standing centre and the seat (the first collider the sight line meets is the
+    // node's own). The door-side map itself is never covered: nothing here adds geometry over it.
     private static int CheckWall(Context ctx)
     {
         int failures = 0;

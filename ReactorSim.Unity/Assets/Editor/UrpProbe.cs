@@ -228,7 +228,11 @@ public static class UrpProbe
                 ledHue[key] = r.sharedMaterial.GetColor("_EmissionColor");
             }
             expect(ledHue.ContainsKey("green") && ledHue.ContainsKey("amber"), "no link LED emissive materials found");
-            Func<Color, Rgba, bool> same = (c, w) => Mathf.Abs(c.r - (float)w.R) < 0.02f && Mathf.Abs(c.g - (float)w.G) < 0.02f && Mathf.Abs(c.b - (float)w.B) < 0.02f;
+            Func<Color, Rgba, bool> same = (c, w) =>
+            {
+                Color wc = ThemeColors.ToColor(w);
+                return Mathf.Abs(c.r - wc.r) < 0.02f && Mathf.Abs(c.g - wc.g) < 0.02f && Mathf.Abs(c.b - wc.b) < 0.02f;
+            };
             Color g0, a0;
             if (ledHue.TryGetValue("green", out g0)) expect(same(g0, RoomLighting.LedGreen), "link LED green emission " + F(g0) + " is not RoomLighting.LedGreen");
             if (ledHue.TryGetValue("amber", out a0)) expect(same(a0, RoomLighting.LedAmber), "link LED amber emission " + F(a0) + " is not RoomLighting.LedAmber");

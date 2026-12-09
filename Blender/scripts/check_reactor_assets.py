@@ -199,9 +199,10 @@ def inspect_cap_materials():
     """Control-room polish R11: every cap class in layout.json cap_classes is built with a material whose base colour is the class hex
     in linear light, within 0.01 per channel (trip reuses M_ScramRed, which carries a hand-typed
     literal, so this is what catches it drifting from the data)."""
+    classes = RL.load_layout()["cap_classes"]["classes"]
     for name in ("ControlRoom", "PanelKits"):
         bpy.ops.wm.open_mainfile(filepath=os.path.join(ROOT, "Blender", name + ".blend"))
-        for cls_id, cls in RL.load_layout()["cap_classes"]["classes"].items():
+        for cls_id, cls in classes.items():
             material = bpy.data.materials.get(cls["material"])
             if material is None and name == "PanelKits":
                 continue   # the kit sheet only carries the class materials its sample kits use
@@ -210,7 +211,7 @@ def inspect_cap_materials():
             worst = max(abs(a - b) for a, b in zip(want, got))
             assert worst <= COLOUR_TOLERANCE, "%s: cap class %s material %s colour %s is %.3f off its hex %s (%s)" % (
                 name, cls_id, cls["material"], tuple(round(c, 3) for c in got), worst, cls["hex"], tuple(round(c, 3) for c in want))
-    print("CAP_MATERIALS_OK", len(RL.load_layout()["cap_classes"]["classes"]), "classes")
+    print("CAP_MATERIALS_OK", len(classes), "classes")
 
 
 def inspect_label_heights():
@@ -220,8 +221,8 @@ def inspect_label_heights():
     bpy.ops.wm.open_mainfile(filepath=os.path.join(ROOT, "Blender", "ControlRoom.blend"))
     layout, kits, rows = RL.load_layout(), RL.load_kits(), RL.load_inventory()
     fits = RL.label_fit(layout, kits, rows, RL.place_rows(layout, kits, rows))
-    plate_floor = layout["label_plate"]["min_cap_mm"] / 1000.0
-    tile_floor = layout["label_plate"]["min_tile_cap_mm"] / 1000.0
+    plate_floor = RL.label_floor_m(layout, "plate")
+    tile_floor = RL.label_floor_m(layout, "tile")
     by_row = {row["id"]: row for row in rows}
     seen, worst = 0, (None, 9.0)
     for obj in bpy.data.objects:
