@@ -42,6 +42,9 @@ dotnet test ReactorSim.Core.Tests -c Release --no-build --nologo
 say "control room layout self-check (every label fits its plate at the engraved cap height, grid spacing, cap classes; no SELFCHECK_FAIL)"
 python3 -B Blender/scripts/room_layout.py
 
+say "control room layout negative control (the label-fit check must reject an unreachable cap floor)"
+python3 -B Blender/scripts/room_layout.py --negative-control
+
 say "hall budget gate self-test (an over-budget run must fail)"
 bash scripts/test-check-captures.sh
 

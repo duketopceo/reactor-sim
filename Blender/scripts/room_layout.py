@@ -11,11 +11,14 @@
 # parented to its panel frame needs only a pitch about X (bench slope, annunciator tilt).
 # Slot columns grow toward the operator's RIGHT, so panel-local x = -(u - width/2) where u is measured from the
 # left edge of the panel.
+import contextlib
 import csv
+import io
 import json
 import math
 import os
 import re
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -573,34 +576,63 @@ def hue_saturation(hex_colour):
 
 
 def cap_class(layout, row):
-    """-> class id for a control row: the first rule in layout.json cap_classes.rules matching the row's binding kind or section.
-    Raises ValueError when no rule matches, so a new control cannot ship without a colour."""
+    """-> class id for a control row: the first rule in layout.json cap_classes.rules listing the row's binding kind.
+    There is no section fallback. Raises ValueError naming the row when no rule matches, so a new control cannot ship without a colour."""
     kind = binding_parts(row)[0]
     for rule in layout["cap_classes"]["rules"]:
-        if kind in rule.get("kinds", ()) or row["section"] in rule.get("sections", ()):
+        if kind in rule["kinds"]:
             if rule["class"] not in layout["cap_classes"]["classes"]:
                 raise ValueError("cap rule names undefined class %r" % rule["class"])
             return rule["class"]
     raise ValueError("%s: no cap class rule covers kind %r in section %r" % (row["id"], kind, row["section"]))
 
 
+CAP_CLASS_SNAPSHOT = os.path.join(DESIGN, "cap-class-snapshot.json")
+
+
+def min_luminance_margin(layout):
+    """-> (smallest pairwise luminance difference between cap classes, the pair) ."""
+    cc = layout["cap_classes"]
+    names = sorted(cc["classes"])
+    best = None
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            dl = abs(relative_luminance(cc["classes"][a]["hex"]) - relative_luminance(cc["classes"][b]["hex"]))
+            if best is None or dl < best[0]:
+                best = (dl, (a, b))
+    return best
+
+
 def cap_class_errors(layout, rows):
-    """Problems with the cap classes: an unmapped control row, or two classes too close in luminance or (both chromatic) hue."""
+    """Problems with the cap classes: an unmapped control row, a class that colours no row, a row whose class differs from the pinned
+    snapshot (design/control-room/cap-class-snapshot.json), or two classes too close in luminance (the gate plus min_luminance_headroom) or
+    (both chromatic) hue."""
     errors = []
     cc = layout["cap_classes"]
+    assigned = {}
     for r in rows:
         if r["role"] == "control":
             try:
-                cap_class(layout, r)
+                assigned[r["id"]] = cap_class(layout, r)
             except ValueError as e:
                 errors.append(str(e))
+    unused = sorted(set(cc["classes"]) - set(assigned.values()))
+    if unused and not errors:
+        errors.append("cap classes colour no control row: %s" % ", ".join(unused))
+    with open(CAP_CLASS_SNAPSHOT, encoding="utf-8") as f:
+        pinned = json.load(f)
+    if not errors and assigned != pinned:
+        for rid in sorted(set(assigned) | set(pinned)):
+            if assigned.get(rid) != pinned.get(rid):
+                errors.append("%s: cap class %r differs from the pinned snapshot %r (update cap-class-snapshot.json on purpose)" % (rid, assigned.get(rid), pinned.get(rid)))
+    gate = cc["min_luminance_delta"] + cc["min_luminance_headroom"]
+    margin, pair = min_luminance_margin(layout)
+    if margin < gate - 1e-9:
+        errors.append("cap classes %s and %s differ by %.3f in luminance (min %.2f plus %.2f headroom)" % (pair[0], pair[1], margin, cc["min_luminance_delta"], cc["min_luminance_headroom"]))
     names = sorted(cc["classes"])
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             ha, hb = cc["classes"][a]["hex"], cc["classes"][b]["hex"]
-            dl = abs(relative_luminance(ha) - relative_luminance(hb))
-            if dl < cc["min_luminance_delta"] - 1e-9:
-                errors.append("cap classes %s and %s differ by %.3f in luminance (min %.2f)" % (a, b, dl, cc["min_luminance_delta"]))
             (h1, s1), (h2, s2) = hue_saturation(ha), hue_saturation(hb)
             if s1 >= 0.25 and s2 >= 0.25:
                 dh = abs((h1 - h2 + 180.0) % 360.0 - 180.0)
@@ -620,14 +652,11 @@ def cap_class_errors(layout, rows):
 # Plate labels are one line on a plate max(kit face_w, grid.min_plate_width) wide (minus PLATE_TEXT_PAD), and at most
 # plate height - PLATE_TEXT_VPAD tall. Annunciator tiles (K05) carry their short_label on the lens: one line, or two
 # lines split at a space (wrap_tile_label), each line <= TILE_TEXT_W wide with line cap <= TILE_LINE_MAX_H.
-CAP_PER_SIZE = 0.682       # Blender FONT curve: cap height / size, measured on "H"
-GLYPH_ADV = {"A": 0.667, "B": 0.563, "C": 0.708, "D": 0.75, "E": 0.5, "F": 0.469, "G": 0.74, "H": 0.729, "I": 0.25,
-             "J": 0.25, "K": 0.656, "L": 0.49, "M": 0.781, "N": 0.781, "O": 0.823, "P": 0.51, "Q": 0.823, "R": 0.604,
-             "S": 0.458, "T": 0.604, "U": 0.708, "V": 0.604, "W": 1.042, "X": 0.708, "Y": 0.604, "Z": 0.646,
-             "0": 0.5, "1": 0.5, "2": 0.5, "3": 0.5, "4": 0.5, "5": 0.5, "6": 0.5, "7": 0.5, "8": 0.5, "9": 0.5,
-             "+": 0.584, "-": 0.323, ".": 0.219, "/": 0.281, "%": 0.68, "&": 0.625, "'": 0.188, " ": 0.278}
-GLYPH_ADV_FALLBACK = 0.9   # an unmeasured character is assumed wide
-PLATE_TEXT_PAD = 0.008     # lib_kits._label_plate: max_width = plate width - 0.008
+_METRICS = load_layout()["label_plate"]["metrics"]   # layout.json label_plate.metrics, shared with InventoryLabelTests
+CAP_PER_SIZE = _METRICS["cap_per_size"]            # Blender FONT curve: cap height / size, measured on "H"
+GLYPH_ADV = _METRICS["glyph_advance"]              # font-size units per character
+GLYPH_ADV_FALLBACK = _METRICS["fallback_advance"]  # an unmeasured character is assumed wide
+PLATE_TEXT_PAD = _METRICS["plate_text_pad"]        # lib_kits._label_plate: max_width = plate width - pad
 PLATE_TEXT_VPAD = 0.006    # lib_kits._label_plate: max_height = plate height - 0.006
 TILE_TEXT_W = 0.064        # lib_kits._k05: lens text max_width
 TILE_LINE_MAX_H = 0.018    # two lines in the 0.044 m lens text box
@@ -654,8 +683,8 @@ def label_fit(layout, kits, rows, placements):
     and by what its width allows at the real glyph advance (h_fit). `limit` names the binding bound ("angle", "height" or
     "width"). `h` and `width` are the model's prediction: make_text clamps on the vertex extent including glyph overshoot, so the
     built height can still come out up to ~18% under h (about 24 labels, the worst being alarm_grid_freq_off "FREQ"); every
-    label still clears the floor. `fits` is the width test at h, true by construction here; the self-check separately fails a label whose h is
-    under the data floor `label_plate.min_cap_mm` (a label the plate cannot carry legibly)."""
+    label still clears the floor. The self-check fails a label whose h is under the data floor
+    `label_plate.min_cap_mm` (a label the plate cannot carry legibly); `check_reactor_assets.py` measures the built meshes against the same floor."""
     t = math.tan(math.radians(layout["checks"]["min_text_deg"]))
     lp = layout["label_plate"]
     bg = bench_geometry(layout)
@@ -689,7 +718,7 @@ def label_fit(layout, kits, rows, placements):
         width = text_advance(line) * h / CAP_PER_SIZE
         limit = "angle" if h == h_req else ("height" if h == h_cap else "width")
         out[r["id"]] = {"kind": kind, "h_req": h_req, "h": h, "h_cap": h_cap, "h_fit": h_fit, "text": line, "width": width,
-                        "avail": avail, "fits": width <= avail + 1e-9, "limit": limit}
+                        "avail": avail, "limit": limit}
     return out
 
 
@@ -723,8 +752,14 @@ def _csharp_names():
     return kinds, pages, selectors
 
 
-def selfcheck(verbose=True):
+NEGATIVE_CONTROL_FLOOR_MM = 100.0   # far above any achievable cap (a plate is 32 mm tall)
+
+
+def selfcheck(verbose=True, min_cap_mm=None):
     layout, kits, rows = load_layout(), load_kits(), load_inventory()
+    if min_cap_mm is not None:
+        layout["label_plate"]["min_cap_mm"] = min_cap_mm
+        layout["label_plate"]["min_tile_cap_mm"] = min_cap_mm
     errors = []
     placements = place_rows(layout, kits, rows)
     panels = build_panels(layout)
@@ -777,9 +812,7 @@ def selfcheck(verbose=True):
             errors.append("%s: type note inside label (use the type_note column)" % r["id"])
         f = fits[r["id"]]
         floor = layout["label_plate"]["min_cap_mm"] / 1000.0 if f["kind"] == "plate" else layout["label_plate"]["min_tile_cap_mm"] / 1000.0
-        if not f["fits"]:
-            errors.append("%s: short_label %r is %.0f of %.0f mm wide at %.1f mm cap height" % (r["id"], r["short_label"], f["width"] * 1000, f["avail"] * 1000, f["h"] * 1000))
-        elif f["h"] < floor - 1e-9:
+        if f["h"] < floor - 1e-9:
             errors.append("%s: short_label %r engraves at %.1f mm cap height on its %s, under the %.1f mm floor (it needs %.0f mm of width at the floor, the %s has %.0f mm)"
                           % (r["id"], r["short_label"], f["h"] * 1000, "plate" if f["kind"] == "plate" else "tile lens", floor * 1000,
                              text_advance(f["text"]) * floor / CAP_PER_SIZE * 1000, "plate" if f["kind"] == "plate" else "lens", f["avail"] * 1000))
@@ -873,6 +906,10 @@ def selfcheck(verbose=True):
             worst = max(limited, key=lambda t: t[1]["h_req"] - t[1]["h"])
             print("note: %d rows carry less cap height than the %.1f deg target (worst %s: %.1f mm needed, %.1f mm engraved)"
                   % (len(limited), layout["checks"]["min_text_deg"], worst[0], worst[1]["h_req"] * 1000, worst[1]["h"] * 1000))
+        margin, pair = min_luminance_margin(layout)
+        print("cap class luminance: minimum pairwise margin %.3f (%s vs %s); gate %.2f plus %.2f headroom, %.3f spare"
+              % (margin, pair[0], pair[1], layout["cap_classes"]["min_luminance_delta"], layout["cap_classes"]["min_luminance_headroom"],
+                 margin - layout["cap_classes"]["min_luminance_delta"] - layout["cap_classes"]["min_luminance_headroom"]))
         dups = {n: ids for n, ids in names.items() if len(ids) > 1}
         print("duplicate pivot names (Blender adds .001, parser strips it): %d" % len(dups))
     if errors:
@@ -883,5 +920,23 @@ def selfcheck(verbose=True):
     return placements
 
 
+def negative_control():
+    """The label-fit check must be able to fail: raise the legibility floor above any achievable cap height and require the self-check to
+    reject every label. Exits 0 only when it does."""
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            selfcheck(verbose=False, min_cap_mm=NEGATIVE_CONTROL_FLOOR_MM)
+    except SystemExit as e:
+        if e.code not in (0, None):
+            rejected = sum(1 for ln in buf.getvalue().splitlines() if ln.startswith("SELFCHECK_FAIL"))
+            print("NEGATIVE_CONTROL_OK the self-check rejects a %.0f mm cap floor (%d findings)" % (NEGATIVE_CONTROL_FLOOR_MM, rejected))
+            return 0
+    print("NEGATIVE_CONTROL_FAIL the self-check accepted a %.0f mm cap floor, so the label-fit check cannot fail" % NEGATIVE_CONTROL_FLOOR_MM)
+    return 1
+
+
 if __name__ == "__main__":
+    if "--negative-control" in sys.argv[1:]:
+        raise SystemExit(negative_control())
     selfcheck()

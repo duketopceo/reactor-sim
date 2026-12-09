@@ -90,8 +90,8 @@ throttle, auto load, grid demand), `flow` blue (pressure, level and flow setpoin
 `electrical` white (breakers, governor and voltage), `auxiliary` dark grey (clock, assistant, mission). Rules are ordered
 and the first match on the binding kind or the section wins; a control with no rule fails the self-check. The classes differ
 by at least 0.15 in relative luminance from each other and by at least 15 degrees of hue where both are chromatic, so they
-separate without colour. Trip, electrical and auxiliary reuse `M_ScramRed`, `M_GaugeFaceFlat` and `M_BezelBlack`, because every new material
-is a draw-call cost; the other three are new shared materials `M_CapProtection`, `M_CapReactivity` and `M_CapFlow`.
+separate without colour. Trip reuses `M_ScramRed`; the other five are flat shared materials `M_CapProtection`, `M_CapReactivity`, `M_CapFlow`,
+`M_CapElectrical` and `M_CapAuxiliary`. No bezel or gauge-face material is recoloured for a cap.
 
 ## Rollup
 

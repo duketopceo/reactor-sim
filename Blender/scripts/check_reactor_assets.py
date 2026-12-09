@@ -21,6 +21,8 @@ CREW_MATERIALS = ("M_CrewCloth", "M_CrewReflective")   # control-room polish KTD
 OPTIONAL_CREW_PIVOTS = ("RS_CRW_ElbowL_PIV", "RS_CRW_ElbowR_PIV")   # CrewAvatar binds them when present; this model carries them
 CREW_TRIANGLE_LIMIT = 3000
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import room_layout as RL
 FIELDS = ("rs_id", "family", "status", "rs_bind", "priority", "lod", "collider",
           "material", "pivot", "est_tris", "license", "author", "asset", "object_path")
 REQUIRED = ("rs_id", "rs_bind", "rs_status", "rs_priority", "rs_lod",
@@ -186,6 +188,62 @@ def inspect_texel_density():
     print("TEXEL_DENSITY_OK faces", checked)
 
 
+COLOUR_TOLERANCE = 0.01
+
+
+def base_colour(material):
+    return tuple(material.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value)[:3]
+
+
+def inspect_cap_materials():
+    """Control-room polish R11: every cap class in layout.json cap_classes is built with a material whose base colour is the class hex
+    in linear light, within 0.01 per channel (trip reuses M_ScramRed, which carries a hand-typed
+    literal, so this is what catches it drifting from the data)."""
+    for name in ("ControlRoom", "PanelKits"):
+        bpy.ops.wm.open_mainfile(filepath=os.path.join(ROOT, "Blender", name + ".blend"))
+        for cls_id, cls in RL.load_layout()["cap_classes"]["classes"].items():
+            material = bpy.data.materials.get(cls["material"])
+            if material is None and name == "PanelKits":
+                continue   # the kit sheet only carries the class materials its sample kits use
+            assert material is not None, "%s has no material %s for cap class %s" % (name, cls["material"], cls_id)
+            want, got = RL.hex_to_linear(cls["hex"]), base_colour(material)
+            worst = max(abs(a - b) for a, b in zip(want, got))
+            assert worst <= COLOUR_TOLERANCE, "%s: cap class %s material %s colour %s is %.3f off its hex %s (%s)" % (
+                name, cls_id, cls["material"], tuple(round(c, 3) for c in got), worst, cls["hex"], tuple(round(c, 3) for c in want))
+    print("CAP_MATERIALS_OK", len(RL.load_layout()["cap_classes"]["classes"]), "classes")
+
+
+def inspect_label_heights():
+    """Control-room polish R13: every built label mesh carries at least the legibility floor, label_plate.min_cap_mm on a plate and
+    min_tile_cap_mm on a tile lens. A plate label is one line, so its cap height is the mesh height. A tile label can be two lines, so the
+    line pitch (one font size per extra line) is taken out of the mesh height first. Prints the worst built-to-layout ratio."""
+    bpy.ops.wm.open_mainfile(filepath=os.path.join(ROOT, "Blender", "ControlRoom.blend"))
+    layout, kits, rows = RL.load_layout(), RL.load_kits(), RL.load_inventory()
+    fits = RL.label_fit(layout, kits, rows, RL.place_rows(layout, kits, rows))
+    plate_floor = layout["label_plate"]["min_cap_mm"] / 1000.0
+    tile_floor = layout["label_plate"]["min_tile_cap_mm"] / 1000.0
+    by_row = {row["id"]: row for row in rows}
+    seen, worst = 0, (None, 9.0)
+    for obj in bpy.data.objects:
+        if obj.type != "MESH" or not (obj.name.endswith("_LabelText") or obj.name.endswith("_TileText")):
+            continue
+        rid = obj.name.rsplit("_", 1)[0]
+        fit = fits[rid]
+        ys = [v.co.y for v in obj.data.vertices]
+        lines = RL.wrap_tile_label(RL.display_label(by_row[rid])).count("\n") + 1 if fit["kind"] == "tile" else 1
+        built = (max(ys) - min(ys)) / (1.0 + (lines - 1) / RL.CAP_PER_SIZE)
+        floor = plate_floor if fit["kind"] == "plate" else tile_floor
+        assert built >= floor - 1e-4, "%s: built %s label is %.1f mm cap height, under the %.1f mm floor" % (rid, fit["kind"], built * 1000, floor * 1000)
+        ratio = built / fit["h"]
+        if ratio < worst[1]:
+            worst = (rid, ratio)
+        seen += 1
+    assert seen == len(rows), "%d label meshes for %d inventory rows" % (seen, len(rows))
+    print("LABEL_HEIGHTS_OK %d labels, worst built/layout ratio %.3f (%s)" % (seen, worst[1], worst[0]))
+
+
 if __name__ == "__main__":
     inspect()
     inspect_texel_density()
+    inspect_cap_materials()
+    inspect_label_heights()

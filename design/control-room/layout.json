@@ -174,28 +174,29 @@
   "gap": 0.01,
   "min_cap_mm": 12.0,
   "min_tile_cap_mm": 11.5,
+  "metrics": {"_doc": "Label text metrics shared by Blender/scripts/room_layout.py and ReactorSim.Core.Tests/InventoryLabelTests. glyph_advance is the advance of each character in font-size units for the generator's font (Blender's default, kerning nil); fallback_advance is assumed for an unmeasured character; cap_per_size is cap height over font size; plate_text_pad is lib_kits._label_plate max_width = plate width - pad.", "cap_per_size": 0.682, "plate_text_pad": 0.008, "fallback_advance": 0.9, "glyph_advance": {"A": 0.667, "B": 0.563, "C": 0.708, "D": 0.75, "E": 0.5, "F": 0.469, "G": 0.74, "H": 0.729, "I": 0.25, "J": 0.25, "K": 0.656, "L": 0.49, "M": 0.781, "N": 0.781, "O": 0.823, "P": 0.51, "Q": 0.823, "R": 0.604, "S": 0.458, "T": 0.604, "U": 0.708, "V": 0.604, "W": 1.042, "X": 0.708, "Y": 0.604, "Z": 0.646, "+": 0.584, "-": 0.323, ".": 0.219, "/": 0.281, "%": 0.68, "&": 0.625, "'": 0.188, " ": 0.278, "0": 0.5, "1": 0.5, "2": 0.5, "3": 0.5, "4": 0.5, "5": 0.5, "6": 0.5, "7": 0.5, "8": 0.5, "9": 0.5}},
   "note": "every placed kit gets a label plate below it (above it on the bench); text height per KTD8 for its viewpoint distance"
  },
  "cap_classes": {
-  "_doc": "Control cap colours by function (control-room polish KTD8). Every control row (role control) maps to exactly one class: the first rule whose `kinds` contains the row's binding kind (the word after intent: or core:) or whose `sections` contains its section wins, so kind rules sit above section rules. hex is the class colour (sRGB). `material` is the Blender material the cap is built with: trip, electrical and auxiliary reuse the existing M_ScramRed, M_GaugeFaceFlat and M_BezelBlack so the desk adds only three draw-call materials (the top view has no setpass headroom); their hex is that material's colour. The six classes differ in relative luminance (WCAG, linear) by at least min_luminance_delta from each other, and the chromatic ones differ in hue by at least min_hue_delta_deg, so they separate in monochrome as well as in colour (InventoryTests.CapClasses_*). Guard covers on guarded switches (K11) are always the protection colour.",
+  "_doc": "Control cap colours by function (control-room polish KTD8). Every control row (role control) maps to exactly one class: the first rule whose `kinds` contains the row's binding kind (the word after intent: or core:) wins. There are no section fallback rules: a control whose kind no rule lists fails the layout self-check naming its row, so a new control must be classed on purpose. HeaterPower is flow: it sets pressurizer heat, which controls primary pressure, and flow is the pressure and level setpoint class. hex is the class colour (sRGB). `material` is the Blender material the cap is built with: trip reuses the existing M_ScramRed (its hex is that material's colour, checked within 0.01); the other five classes have their own flat shared materials built from the hex (no shared bezel or gauge-face material is recoloured for a cap). The six classes differ in relative luminance (WCAG, linear) by at least min_luminance_delta from each other, and the chromatic ones differ in hue by at least min_hue_delta_deg, so they separate in monochrome as well as in colour (Blender/scripts/room_layout.py self-check; check_reactor_assets.py asserts each class material equals its hex). Guard covers on guarded switches (K11) are always the protection colour.",
   "min_luminance_delta": 0.15,
+  "min_luminance_headroom": 0.03,
   "min_hue_delta_deg": 15,
   "classes": {
    "trip": {"hex": "#ed3030", "material": "M_ScramRed", "use": "trip and SCRAM"},
-   "protection": {"hex": "#e0df38", "material": "M_CapProtection", "use": "protection arming and re-arming, alarm acknowledge, guard covers"},
-   "reactivity": {"hex": "#ffb21a", "material": "M_CapReactivity", "use": "reactivity and power setpoints"},
-   "flow": {"hex": "#56a8f5", "material": "M_CapFlow", "use": "flow, pressure and level setpoints, pumps and valves"},
-   "electrical": {"hex": "#edefea", "material": "M_GaugeFaceFlat", "use": "generator, breakers and electrical distribution"},
-   "auxiliary": {"hex": "#383f45", "material": "M_BezelBlack", "use": "clock, assistant and mission controls"}
+   "protection": {"hex": "#e9e83b", "material": "M_CapProtection", "use": "protection arming and re-arming, alarm acknowledge, guard covers"},
+   "reactivity": {"hex": "#ffbb1a", "material": "M_CapReactivity", "use": "reactivity and power setpoints"},
+   "flow": {"hex": "#58acfb", "material": "M_CapFlow", "use": "flow, pressure and level setpoints, pumps and valves"},
+   "electrical": {"hex": "#f8faf5", "material": "M_CapElectrical", "use": "generator, breakers and electrical distribution"},
+   "auxiliary": {"hex": "#242a2e", "material": "M_CapAuxiliary", "use": "clock, assistant and mission controls"}
   },
   "rules": [
    {"kinds": ["Scram"], "class": "trip"},
    {"kinds": ["ResetScram", "ResetBopTrips", "OperatingMode", "AcknowledgeAlarms"], "class": "protection"},
-   {"kinds": ["RodBankTarget", "AllRodsTarget", "BorateRate", "DiluteRate", "HeaterPower", "SteamDemand", "TurbineAutoLoad", "GridDemand"], "class": "reactivity"},
+   {"kinds": ["RodBankTarget", "AllRodsTarget", "BorateRate", "DiluteRate", "SteamDemand", "TurbineAutoLoad", "GridDemand"], "class": "reactivity"},
    {"kinds": ["PauseClock", "ResumeClock", "SetTimeScale", "SkipAhead", "AssistTier", "SelectMission"], "class": "auxiliary"},
-   {"kinds": ["NaohRate", "IonExchangeRate"], "class": "flow"},
-   {"sections": ["electrical"], "class": "electrical"},
-   {"sections": ["primary", "steam", "turbine"], "class": "flow"}
+   {"kinds": ["NaohRate", "IonExchangeRate", "HeaterPower", "ChargingPumpRun", "LetdownValvePos", "PorvBlockValve", "PrimaryFlow", "PrimaryLevel", "RcpARun", "RcpBRun", "ReliefValve", "Spray", "AuxFeedPumpRun", "CondensatePumpARun", "CondensatePumpBRun", "FeedRegValveA", "FeedRegValveB", "FeedwaterFlow", "MsivA", "MsivB", "PumpStartDesk", "PumpStopDesk", "CircPumpARun", "CircPumpBRun", "CoolingWater", "SteamDump", "VacuumPump"], "class": "flow"},
+   {"kinds": ["AuxXfmrBreaker", "BusTieBreaker", "DieselBreaker", "DieselStart", "GeneratorBreaker", "GovernorLower", "GovernorRaise", "OffsiteBreaker", "SyncSelect", "UnitXfmrBreaker", "VoltageLower", "VoltageRaise"], "class": "electrical"}
   ]
  },
  "title_plate": {
