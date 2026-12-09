@@ -44,10 +44,9 @@ namespace ReactorSim.View3D
         public const float ControlRoomFixturePeak = 2.1f;
         public const float ControlRoomFixtureEmissionScale = ControlRoomFixturePeak / ExportedFixtureEmission;
 
-        // Accent strips (emissive geometry, no lights): a cool strip around the reactor window frame and a warm strip along each desk edge.
+        // Accent strips (emissive geometry, no lights; the HDR gain is DisplayGlow's WindowStrip and DeskStrip, 1.0 without post-processing): a cool strip around the reactor window frame and a warm strip along each desk edge.
         public static readonly Rgba WindowStripColor = new Rgba(0.05, 0.35, 1.00);
         public static readonly Rgba DeskStripColor = new Rgba(1.00, 0.68, 0.30);
-        public const float StripEmission = 1.5f;
 
         // The CRT glass emission (share of the phosphor colour): a faint tint so a live screen reads lit at stand distance.
         public const float CrtFaceGlow = 0.03f;

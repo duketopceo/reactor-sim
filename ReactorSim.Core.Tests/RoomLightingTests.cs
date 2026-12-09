@@ -131,9 +131,9 @@ public void AmbientStaysAtTheFlatRoomLevel_ForHallAndWing_WhileTheFillsDrop()
         }
 
         [Fact]
-        public void AccentStrips_AreEmissiveAboveOne_AndWarmVersusCool()
+        public void AccentStrips_BloomOnPostTiers_AndWarmVersusCool()
         {
-            Assert.True(RoomLighting.StripEmission > 1.0f);
+            Assert.True(DisplayGlow.Gain(GlowClass.WindowStrip, true) > 1.0 && DisplayGlow.Gain(GlowClass.DeskStrip, true) > 1.0, "strips bloom on post tiers");
             Assert.True(RoomLighting.DeskStripColor.R > RoomLighting.DeskStripColor.B, "the desk strip is warm");
             Assert.True(RoomLighting.WindowStripColor.B > RoomLighting.WindowStripColor.R, "the window strip is cool");
         }

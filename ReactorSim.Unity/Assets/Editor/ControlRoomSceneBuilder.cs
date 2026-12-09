@@ -497,7 +497,7 @@ public static class ControlRoomSceneBuilder
                 if (rr.gameObject.name.StartsWith("DeskEdge_")) { emissiveSrc = rr.sharedMaterial; break; }
             Material strip = emissiveSrc != null ? new Material(emissiveSrc) { name = "M_WindowStrip" } : MakeMaterial("M_WindowStrip", cool * 0.5f, false, true);
             SetBaseColour(strip, cool * 0.5f);
-            strip.SetColor("_EmissionColor", cool * RoomLighting.StripEmission);
+            strip.SetColor("_EmissionColor", cool * DisplayGlow.GainF(GlowClass.WindowStrip, false));
             float xo0 = xl - ft - sw, xo1 = xr + ft + sw, yo0 = ySill - ft * 0.5f - sw, yo1 = yHead + ft * 0.5f + sw;
             WindowBox(win.transform, "Window_StripL", xo0, xl - ft, yo0, yo1, zs, 0.02f, strip, false);
             WindowBox(win.transform, "Window_StripR", xr + ft, xo1, yo0, yo1, zs, 0.02f, strip, false);
@@ -1009,7 +1009,7 @@ public static class ControlRoomSceneBuilder
         Debug.Log("[Phase2SceneBuilder] surface detail policy: " + tiled.Count + " tiled master copies on " + renderers + " renderers, " + door + " soft door leaf.");
     }
 
-    // Accent strip: an emissive copy of the strip's material at the strip HDR level (post tiers bloom it; the strip colours and emission are baked HDR, so on no-post tiers they are not reduced to gain 1 the way DisplayGlow classes are).
+    // Accent strip: an emissive copy of the strip's material baked at gain 1.0, the no-post value, so the hue cannot clip to white; ControlRoom3DBinder raises it to the DisplayGlow strip target on post tiers.
     private static readonly Dictionary<string, Material> stripMaterials = new Dictionary<string, Material>();
     private static readonly Dictionary<string, Material> fixtureMaterials = new Dictionary<string, Material>();
 
@@ -1027,7 +1027,7 @@ public static class ControlRoomSceneBuilder
             var copy = new Material(mats[i]) { name = mats[i].name + "_Strip" };
             Color c = ThemeColors.ToColor(colour);
             SetBaseColour(copy, c * 0.5f);
-            copy.SetColor("_EmissionColor", c * RoomLighting.StripEmission);
+            copy.SetColor("_EmissionColor", c * DisplayGlow.GainF(GlowClass.DeskStrip, false));
             stripMaterials[key] = copy;
             mats[i] = copy;
         }

@@ -285,6 +285,17 @@ public static class RoomRender
         NamedView? seat = null;
         foreach (var nv in views) if (nv.name == "seat") { seat = nv; break; }
         if (seat == null) { Debug.LogError("[RoomRender] FAIL low-tier lit check: no seat view"); return false; }
+        NamedView? win = null;
+        foreach (var nv in views) if (nv.name == "window-seat") { win = nv; break; }
+        if (win == null) { Debug.LogError("[RoomRender] FAIL low-tier strip check: no window-seat view"); return false; }
+        var deskEdge = FindInScene("DeskEdge_reactor_nuclear_boron");
+        var deskR = deskEdge != null ? deskEdge.GetComponent<Renderer>() : null;
+        if (deskR == null) { Debug.LogError("[RoomRender] FAIL low-tier strip check: no DeskEdge_reactor_nuclear_boron in the scene"); return false; }
+        View deskView = seat.Value.view;
+        Vector3 toDesk = deskR.bounds.center - deskView.pos;
+        deskView.rot = toDesk.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(toDesk.normalized, Vector3.up) : deskView.rot;
+        deskView.ortho = false;
+        deskView.fov = 60f;
         int prev = QualitySettings.GetQualityLevel();
         int top = QualitySettings.names.Length - 1;
         string dir = Path.Combine(DesignData.RepoRoot, "out", "render");
@@ -297,6 +308,15 @@ public static class RoomRender
             QualitySettings.SetQualityLevel(0, true);
             if (!RenderView(seat.Value.view, Path.Combine(dir, "unity-seat-tier-low.png"), "seat-tier-low", seat.Value.cullingMask)) return false;
             lo = lastMeanLuminance;
+            // The seat frame holds neither the window nor a desk edge, so the strip hue check (R2, AE1) renders the window-seat view for the window strip and
+            // a seat view aimed at a desk edge for the desk strip, each on both no-post tiers (Very Low, Low).
+            for (int level = 0; level <= 1; level++)
+            {
+                QualitySettings.SetQualityLevel(level, true);
+                string suffix = level == 0 ? "verylow" : "low";
+                if (!RenderView(win.Value.view, Path.Combine(dir, "unity-window-seat-tier-" + suffix + ".png"), "window-seat-tier-" + suffix, win.Value.cullingMask)) return false;
+                if (!RenderView(deskView, Path.Combine(dir, "unity-desk-seat-tier-" + suffix + ".png"), "desk-seat-tier-" + suffix, seat.Value.cullingMask)) return false;
+            }
         }
         finally { QualitySettings.SetQualityLevel(prev, true); }
         double ratio = hi > 0 ? lo / hi : 0;
@@ -584,6 +604,8 @@ public static class RoomRender
             CameraSetup.Configure(cam);
             cam.useOcclusionCulling = occlusion;   // the top view hides the ceiling renderers, which the baked occlusion would still honour
             cam.targetTexture = rt;
+            var binder = UnityEngine.Object.FindAnyObjectByType<ControlRoom3DBinder>();
+            if (binder != null) binder.RefreshStrips();   // a quality-level switch in this frame has not reached the binder's Update yet
             cam.Render();
 
             RenderTexture.active = rt;
@@ -614,6 +636,7 @@ public static class RoomRender
             if (!SmearScan(tex, label)) return false;
             if (!CrtContrastScan(cam, tex, label)) return false;
             if (!NearWhiteScan(tex, label)) return false;
+            if (!StripHueScan(cam, tex, label)) return false;
             if (!FixtureScan(tex, label)) return false;
             Debug.Log("[RoomRender] OK " + path + " " + png.Length);
             return true;
@@ -692,6 +715,74 @@ public static class RoomRender
         Debug.Log("[RoomRender] nearwhite " + label + " share=" + share.ToString("F5") + " limit=" + MaxNearWhiteShare.ToString("F5") + (ok ? " OK" : " FAIL"));
         if (!ok) Debug.LogError("[RoomRender] FAIL " + label + ": " + (share * 100.0).ToString("F2") + "% of pixels are near-white (washed out)");
         return ok;
+    }
+
+    // Accent strip hue on the no-post tiers (control-room polish U2, R2, AE1). Strip pixels are exactly the pixels that change when the strip renderers of the
+    // checked class are switched off and the view is rendered again (so occlusion and angle cost nothing). The window strip must stay blue-dominant and the
+    // desk strip warm (red over blue), and neither may reach near-white: the failure this guards is an HDR emission clipping toward white on a tier without
+    // post-processing. The log line per class carries the measured values.
+    internal const int StripChangeChannel = 24;
+    internal const int MinStripPixels = 200;
+    internal const double MinWindowBlueOverRed = 1.6;
+    internal const double MinDeskRedOverBlue = 1.55;
+    internal const double MaxWindowGreenOverBlue = 0.70;
+    internal const double MaxStripNearWhiteShare = 0.02;
+
+    private static bool IsStripHueLabel(string label)
+    {
+        return label.StartsWith("window-seat-tier-") || label.StartsWith("desk-seat-tier-");
+    }
+
+    private static bool StripHueScan(Camera cam, Texture2D tex, string label)
+    {
+        if (!IsStripHueLabel(label)) return true;
+        bool window = label.StartsWith("window-seat-tier-");
+        var strips = new List<Renderer>();
+        foreach (var mr in UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+        {
+            string name = mr.gameObject.name;
+            if (mr.enabled && (window ? name.StartsWith("Window_Strip") : name.StartsWith("DeskEdge_"))) strips.Add(mr);
+        }
+        string cls = window ? "window strip" : "desk strip";
+        if (strips.Count == 0) { Debug.LogError("[RoomRender] FAIL " + label + ": no " + cls + " renderers in the scene"); return false; }
+        Color32[] with = tex.GetPixels32();
+        Color32[] without;
+        var off = new Texture2D(Width, Height, TextureFormat.RGB24, false);
+        try
+        {
+            foreach (var r in strips) r.enabled = false;
+            cam.Render();
+            off.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
+            without = off.GetPixels32();
+        }
+        finally
+        {
+            foreach (var r in strips) r.enabled = true;
+            UnityEngine.Object.DestroyImmediate(off);
+        }
+        long n = 0, sr = 0, sg = 0, sb = 0, white = 0;
+        for (int i = 0; i < with.Length; i++)
+        {
+            Color32 p = with[i], q = without[i];
+            if (Math.Abs(p.r - q.r) < StripChangeChannel && Math.Abs(p.g - q.g) < StripChangeChannel && Math.Abs(p.b - q.b) < StripChangeChannel) continue;
+            n++; sr += p.r; sg += p.g; sb += p.b;
+            if (p.r >= NearWhiteChannel && p.g >= NearWhiteChannel && p.b >= NearWhiteChannel) white++;
+        }
+        if (n < MinStripPixels)
+        {
+            Debug.LogError("[RoomRender] FAIL " + label + ": " + cls + " covers " + n + " pixels in frame, under " + MinStripPixels + " (the check measured nothing)");
+            return false;
+        }
+        double mr0 = sr / (double)n, mg0 = sg / (double)n, mb0 = sb / (double)n;
+        double ratio = window ? mb0 / Math.Max(1.0, mr0) : mr0 / Math.Max(1.0, mb0);
+        double min = window ? MinWindowBlueOverRed : MinDeskRedOverBlue;
+        double whiteShare = (double)white / n;
+        double gOverB = mg0 / Math.Max(1.0, mb0);
+        bool pass = ratio >= min && whiteShare <= MaxStripNearWhiteShare && (!window || gOverB <= MaxWindowGreenOverBlue);
+        Debug.Log("[RoomRender] strip hue " + label + " " + cls + " pixels=" + n + " mean=(" + mr0.ToString("F0") + "," + mg0.ToString("F0") + "," + mb0.ToString("F0") + ") dominance=" + ratio.ToString("F2") + " min=" + min.ToString("F2")
+            + " nearwhite=" + whiteShare.ToString("F4") + " limit=" + MaxStripNearWhiteShare.ToString("F4") + (pass ? " OK" : " FAIL"));
+        if (!pass) Debug.LogError("[RoomRender] FAIL " + label + ": " + cls + " lost its hue (dominance " + ratio.ToString("F2") + ", g/b " + gOverB.ToString("F2") + ", near-white " + whiteShare.ToString("F4") + ")");
+        return pass;
     }
 
     // Fixture separation (control-room polish): in the half-power window-seat view two fixtures are in frame; each must read as its own bright panel

@@ -124,11 +124,65 @@ public class ControlRoom3DBinder : MonoBehaviour
         emissionColorId = Shader.PropertyToID("_EmissionColor");
         if (bridge == null)
             bridge = FindAnyObjectByType<PlantBridge>();
+        BindStrips();
         if (bridge == null) return;
 
         BindGauges();
         BindLamps();
         BindLeds();
+    }
+
+    // ---- accent strips (control-room polish U2, KTD2) ------------------------------------------------------
+    // The builder bakes the window and desk strip emission at gain 1.0, the no-post value. The binder keeps one runtime copy per strip material
+    // (never the scene's shared asset) and rewrites its emission on a tier change: DisplayGlow's strip target with post-processing, 1.0 without.
+    private sealed class StripGroup
+    {
+        public Material Material;
+        public Color Hue;
+        public GlowClass Glow;
+    }
+
+    private readonly List<StripGroup> strips = new List<StripGroup>();
+    private int stripState = -1;   // 0 no post, 1 post
+
+    private void BindStrips()
+    {
+        strips.Clear();
+        stripState = -1;
+        var bySource = new Dictionary<Material, StripGroup>();
+        foreach (var r in GetComponentsInChildren<Renderer>(true))
+        {
+            string n = r.gameObject.name;
+            bool window = n.StartsWith("Window_Strip");
+            bool desk = n.StartsWith("DeskEdge_");
+            if (!window && !desk) continue;
+            Material src = r.sharedMaterial;
+            if (src == null) continue;
+            StripGroup g;
+            if (!bySource.TryGetValue(src, out g))
+            {
+                g = new StripGroup
+                {
+                    Material = new Material(src) { name = src.name + "_Runtime" },
+                    Hue = ThemeColors.ToColor(window ? RoomLighting.WindowStripColor : RoomLighting.DeskStripColor),
+                    Glow = window ? GlowClass.WindowStrip : GlowClass.DeskStrip
+                };
+                bySource[src] = g;
+                strips.Add(g);
+            }
+            r.sharedMaterial = g.Material;
+        }
+    }
+
+    /// <summary>Applies the active tier's strip gain; Update calls it, and a render tool calls it after switching quality level in the same frame.</summary>
+    public void RefreshStrips()
+    {
+        bool post = CameraSetup.SupportsPost;
+        int state = post ? 1 : 0;
+        if (state == stripState) return;
+        stripState = state;
+        for (int i = 0; i < strips.Count; i++)
+            strips[i].Material.SetColor(emissionColorId, strips[i].Hue * DisplayGlow.GainF(strips[i].Glow, post));
     }
 
     // ---- LEDs (control-room polish U3; the honesty rule is LedSource) ----------------------------------------
@@ -196,6 +250,8 @@ public class ControlRoom3DBinder : MonoBehaviour
         DestroyMaterial(ref ledGreenLit); DestroyMaterial(ref ledGreenDark);
         DestroyMaterial(ref ledAmberLit); DestroyMaterial(ref ledAmberDark);
         DestroyMaterial(ref ledPowerLit); DestroyMaterial(ref ledPowerDark);
+        for (int i = 0; i < strips.Count; i++) { var m = strips[i].Material; DestroyMaterial(ref m); }
+        strips.Clear();
     }
 
     // The LED materials are per-binder runtime copies (new Material in LedMaterial), so they leak across scene loads unless destroyed with the binder.
@@ -349,6 +405,7 @@ public class ControlRoom3DBinder : MonoBehaviour
 
     private void Update()
     {
+        RefreshStrips();
         if (bridge == null || bridge.Sim == null) { UpdateLeds(false); return; }
         var s = bridge.GetSnapshot();
         UpdateLeds(s != null);
