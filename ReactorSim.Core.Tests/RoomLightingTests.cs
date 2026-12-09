@@ -76,6 +76,67 @@ namespace ReactorSim.Core.Tests
             Assert.InRange(RoomLighting.CeilingFill, RoomLighting.WallFill, 0.5f);   // the ceiling is the source side of the room
         }
 
+        // Control-room polish U2 (KTD3, KTD4): drama from emissive fixtures, spot pools, ambient falloff and a post-only vignette.
+        private const double BloomThreshold = 1.0;   // UrpSetup.BloomThreshold; only HDR emission blooms
+
+        [Fact]
+        public void ControlRoomFixtures_CarryHdrEmission_ThatBlooms_WhileTheWingKeepsItsOwnScale()
+        {
+            double peak = RoomLighting.Luma(RoomLighting.FixtureEmissionTint) * RoomLighting.ExportedFixtureEmission * RoomLighting.ControlRoomFixtureEmissionScale;
+            Assert.True(peak > BloomThreshold, "fixture emission " + peak + " must exceed the bloom threshold");
+            Assert.InRange(RoomLighting.ExportedFixtureEmission * RoomLighting.ControlRoomFixtureEmissionScale, 1.8f, 3.5f);
+            string blender = File.ReadAllText(TestRepo.Find("Blender", "scripts", "make_control_room.py"));
+            Assert.Contains("emission_strength=4.0)", blender);   // the exported level ExportedFixtureEmission is measured against
+            Assert.Equal(1.0f, RoomLighting.FixtureEmissionScale);   // WingBuilder reads this one; it does not move
+            string bloom = File.ReadAllText(TestRepo.Find("ReactorSim.Unity", "Assets", "Editor", "UrpSetup.cs"));
+            Assert.Contains("BloomThreshold = 1.0f", bloom);
+            Assert.InRange(double.Parse(Regex.Match(bloom, @"BloomIntensity = ([0-9.]+)f").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), 0.6, 1.1);
+        }
+
+        [Fact]
+        public void KeyLights_AreSpotPools_WithAConeThatLeavesTheEdgesDarker()
+        {
+            Assert.InRange(RoomLighting.KeySpotOuterDeg, 60f, 120f);
+            Assert.InRange(RoomLighting.KeySpotInnerDeg, 30f, RoomLighting.KeySpotOuterDeg - 15f);
+            string builder = File.ReadAllText(TestRepo.Find("ReactorSim.Unity", "Assets", "Editor", "ControlRoomSceneBuilder.cs"));
+            Assert.Contains("RoomLighting.KeySpotOuterDeg", builder);
+            Assert.Contains("KeyLightCount = 6", builder);   // the light count is exactly today's: no new realtime lights
+            string blender = File.ReadAllText(TestRepo.Find("Blender", "scripts", "make_control_room.py"));
+            Assert.Contains("lights.new(\"RoomLight_%d\" % i, \"SPOT\")", blender);
+        }
+
+        [Fact]
+public void AmbientStaysAtTheFlatRoomLevel_ForHallAndWing_WhileTheFillsDrop()
+        {
+            // Ambient is global (RenderSettings), so scaling it darkened the hall, corridor and turbine views by 18 to 23 percent; the room's
+            // falloff comes from the lower fills, the spot pools and the room-only vignette instead.
+            Assert.Equal(1.0f, RoomLighting.AmbientIntensity);
+            Assert.True(RoomLighting.WallFill <= 0.15f);
+            Assert.True(RoomLighting.CeilingFill <= 0.20f && RoomLighting.CeilingFill >= RoomLighting.WallFill - 0.001f);
+        }
+
+        [Fact]
+        public void Vignette_IsOnlyOnTheControlRoomVolume()
+        {
+            Assert.InRange(RoomLighting.VignetteIntensity, 0.1f, 0.5f);
+            string urp = File.ReadAllText(TestRepo.Find("ReactorSim.Unity", "Assets", "Editor", "UrpSetup.cs"));
+            Assert.Contains("vignette.intensity.Override(RoomLighting.VignetteIntensity)", urp);
+            Assert.Contains("profile.components.RemoveAll(c => c is Vignette)", urp);   // never on the global profile
+            Assert.Contains("RemoveObjectFromAsset(sub)", urp);   // and no orphan sub-asset left behind
+            Assert.Contains("go.layer = 2;", urp);   // the volume trigger never swallows click rays
+            Assert.Contains("volume.isGlobal = false;", urp);
+            // The no-post renderer has no post data, so only the post renderer (Medium and up) ever applies the volume.
+            Assert.Contains("data.postProcessData = postProcessing ?", urp);
+        }
+
+        [Fact]
+        public void AccentStrips_AreEmissiveAboveOne_AndWarmVersusCool()
+        {
+            Assert.True(RoomLighting.StripEmission > 1.0f);
+            Assert.True(RoomLighting.DeskStripColor.R > RoomLighting.DeskStripColor.B, "the desk strip is warm");
+            Assert.True(RoomLighting.WindowStripColor.B > RoomLighting.WindowStripColor.R, "the window strip is cool");
+        }
+
         private static readonly string[] SectionHex =
         {
             "reactor=#f2a900", "primary=#d64545", "safety=#e8e8e8", "steam=#5bc0eb", "turbine=#2e86c1", "electrical=#8e5bd1",

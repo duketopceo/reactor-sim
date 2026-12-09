@@ -5,6 +5,7 @@ using TMPro;
 using ReactorSim;
 using ReactorSim.Controls;
 using ReactorSim.Instruments;
+using ReactorSim.View3D;
 
 // Phase 2 diegetic 3D control-room binder: binds Blender pivots (BIND gauges/bars/lamps, INT controls)
 // to PlantSnapshot fields and PlantIntent submissions via PlantBridge.
@@ -127,6 +128,113 @@ public class ControlRoom3DBinder : MonoBehaviour
 
         BindGauges();
         BindLamps();
+        BindLeds();
+    }
+
+    // ---- LEDs (control-room polish U3; the honesty rule is LedSource) ----------------------------------------
+    // Panel link rows (LedLink_<panel> green, LedLinkAmber_<panel> amber) are Bound to one source: the plant snapshot being present. Monitor
+    // power LEDs (<CTL>_PowerLED) are Bound to their page: lit for a live CRT_ page, dark for a standby face. Emission rides DisplayGlow's gain.
+    private static readonly Color LedGreen = ThemeColors.ToColor(RoomLighting.LedGreen);
+    private static readonly Color LedAmber = ThemeColors.ToColor(RoomLighting.LedAmber);
+
+    private sealed class PowerLed
+    {
+        public Renderer Renderer;
+        public CrtScreenRenderer Page;   // the monitor's page renderer; null when the row has none
+    }
+
+    private readonly List<Renderer> linkGreen = new List<Renderer>();
+    private readonly List<Renderer> linkAmber = new List<Renderer>();
+    private readonly List<PowerLed> powerLeds = new List<PowerLed>();
+    private int ledState = -1;   // bit 0 snapshot present, bit 1 post-processing tier
+
+    private void BindLeds()
+    {
+        linkGreen.Clear(); linkAmber.Clear(); powerLeds.Clear();
+        foreach (var r in GetComponentsInChildren<Renderer>(true))
+        {
+            string n = r.gameObject.name;
+            if (n.StartsWith("LedLinkAmber_")) linkAmber.Add(r);
+            else if (n.StartsWith("LedLink_")) linkGreen.Add(r);
+            else if (n.EndsWith("_PowerLED"))
+            {
+                Transform ctl = r.transform;
+                while (ctl != null && !ctl.name.StartsWith("CTL_")) ctl = ctl.parent;
+                powerLeds.Add(new PowerLed { Renderer = r, Page = ctl != null ? ctl.GetComponentInChildren<CrtScreenRenderer>(true) : null });
+            }
+        }
+    }
+
+    private static bool IsLivePage(CrtScreenRenderer page)
+    {
+        return page != null && !page.screenName.StartsWith("STANDBY");
+    }
+
+    /// <summary>Number of panel link LED renderers bound (green, amber) and monitor power LEDs; the checks read it.</summary>
+    public int LedCount { get { return linkGreen.Count + linkAmber.Count + powerLeds.Count; } }
+
+    // LED emission rides on shared materials, never on per-renderer property blocks: a property block takes a renderer out of the SRP batcher, and
+    // forty-odd LED renderers did exactly that to the top and stand views' batch counts. Each LED class keeps one lit and one dark material; a state
+    // change swaps the shared reference and, on a tier change, rewrites the lit colour at the new gain.
+    private Material ledGreenLit, ledGreenDark, ledAmberLit, ledAmberDark, ledPowerLit, ledPowerDark;
+
+    private static Material LedMaterial(Renderer src, string name)
+    {
+        var m = new Material(src.sharedMaterial) { name = name };
+        return m;
+    }
+
+    private void BuildLedMaterials()
+    {
+        if (ledGreenLit == null && linkGreen.Count > 0) { ledGreenLit = LedMaterial(linkGreen[0], "LedLinkGreen_Lit"); ledGreenDark = LedMaterial(linkGreen[0], "LedLinkGreen_Dark"); }
+        if (ledAmberLit == null && linkAmber.Count > 0) { ledAmberLit = LedMaterial(linkAmber[0], "LedLinkAmber_Lit"); ledAmberDark = LedMaterial(linkAmber[0], "LedLinkAmber_Dark"); }
+        if (ledPowerLit == null && powerLeds.Count > 0) { ledPowerLit = LedMaterial(powerLeds[0].Renderer, "LedPower_Lit"); ledPowerDark = LedMaterial(powerLeds[0].Renderer, "LedPower_Dark"); }
+    }
+
+    private void OnDestroy()
+    {
+        DestroyMaterial(ref ledGreenLit); DestroyMaterial(ref ledGreenDark);
+        DestroyMaterial(ref ledAmberLit); DestroyMaterial(ref ledAmberDark);
+        DestroyMaterial(ref ledPowerLit); DestroyMaterial(ref ledPowerDark);
+    }
+
+    // The LED materials are per-binder runtime copies (new Material in LedMaterial), so they leak across scene loads unless destroyed with the binder.
+    private static void DestroyMaterial(ref Material m)
+    {
+        if (m == null) return;
+        if (Application.isPlaying) Destroy(m); else DestroyImmediate(m);
+        m = null;
+    }
+
+    private static void ColourLed(Material lit, Material dark, Color colour, GlowClass glow, bool post)
+    {
+        if (lit != null) lit.SetColor(emissionColorId, colour * DisplayGlow.GainF(glow, post));
+        if (dark != null) dark.SetColor(emissionColorId, Color.black);
+    }
+
+    private static void ShowLed(Renderer r, bool lit, Material litMat, Material darkMat)
+    {
+        if (r == null || litMat == null) return;
+        r.sharedMaterial = lit ? litMat : darkMat;
+    }
+
+    private void UpdateLeds(bool snapshotPresent)
+    {
+        bool post = CameraSetup.SupportsPost;
+        int state = (snapshotPresent ? 1 : 0) | (post ? 2 : 0);
+        if (state == ledState) return;
+        ledState = state;
+        BuildLedMaterials();
+        ColourLed(ledGreenLit, ledGreenDark, LedGreen, GlowClass.LedRow, post);
+        ColourLed(ledAmberLit, ledAmberDark, LedAmber, GlowClass.LedRow, post);
+        ColourLed(ledPowerLit, ledPowerDark, LedGreen, GlowClass.MonitorPowerLed, post);
+        for (int i = 0; i < linkGreen.Count; i++) ShowLed(linkGreen[i], LedSource.LinkRowLit(snapshotPresent, false), ledGreenLit, ledGreenDark);
+        for (int i = 0; i < linkAmber.Count; i++) ShowLed(linkAmber[i], LedSource.LinkRowLit(snapshotPresent, true), ledAmberLit, ledAmberDark);
+        for (int i = 0; i < powerLeds.Count; i++)
+        {
+            bool page = IsLivePage(powerLeds[i].Page);
+            ShowLed(powerLeds[i].Renderer, LedSource.MonitorPowerLit(page, snapshotPresent, false, !page), ledPowerLit, ledPowerDark);
+        }
     }
 
     // ---- binding -------------------------------------------------------------------------------------------
@@ -241,8 +349,9 @@ public class ControlRoom3DBinder : MonoBehaviour
 
     private void Update()
     {
-        if (bridge == null || bridge.Sim == null) return;
+        if (bridge == null || bridge.Sim == null) { UpdateLeds(false); return; }
         var s = bridge.GetSnapshot();
+        UpdateLeds(s != null);
         if (s == null) return;
         if (curSnap == null) { curSnap = s; prevSnap = s; }
         else if (s.SimSeconds != curSnap.SimSeconds) { prevSnap = curSnap; curSnap = s; }
@@ -309,8 +418,18 @@ public class ControlRoom3DBinder : MonoBehaviour
     private const float ModeLampSeconds = 6f;
     private float modeLitUntil;
 
+    private bool lampPost;
+    private bool lampPostSeen;
+
     private void UpdateLamps(PlantSnapshot s)
     {
+        bool post = CameraSetup.SupportsPost;
+        if (!lampPostSeen || post != lampPost)
+        {
+            lampPostSeen = true;
+            lampPost = post;
+            for (int i = 0; i < lampList.Count; i++) lampList[i].Shown = 0;   // rewrite every tile at the new tier's gain
+        }
         var ctx = CurrentLampContext();
         if (LampPredicates.Evaluate("MODE", s, ctx)) modeLitUntil = Time.time + ModeLampSeconds;
         // Annunciator acknowledge (U17): raised alarms flash until AcknowledgeAlarms, hold steady after, clear with the condition.
@@ -413,7 +532,8 @@ public class ControlRoom3DBinder : MonoBehaviour
         if (tile.Shown == code) return;
         Color c = on ? baseColor * pulse : LampOff;
         c.a = 1f;
-        Color emission = on ? baseColor * (2.2f * pulse) : Color.black;
+        // Tile emission is DisplayGlow's annunciator gain: 2.2 on post tiers (the lit tile blooms), exactly 1 below, so hue holds on every tier.
+        Color emission = on ? baseColor * (DisplayGlow.GainF(GlowClass.AnnunciatorTile, lampPost) * pulse) : Color.black;
         SetLampRaw(tile, code, c, emission);
     }
 

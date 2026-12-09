@@ -133,12 +133,12 @@ class Ctx:
         return "%s_%s" % (self.ctl_id, n)
 
     def box(self, n, center, dims, mat, parent=None, raw=False):
-        return add_box(n if raw else self.nm(n), center, dims, mat, self.col, parent or self.root)
+        return add_box(n if raw else self.nm(n), center, dims, mat, self.col, parent or self.root, metric_uv=True)
 
     def cyl(self, n, center, radius, length, mat, parent=None, axis="Y", verts=24, raw=False):
         rot = (math.pi / 2, 0, 0) if axis == "Y" else (0, 0, 0)
         return add_cylinder(n if raw else self.nm(n), center, radius, length, mat, self.col,
-                            parent or self.root, vertices=verts, rotation=rot)
+                            parent or self.root, vertices=verts, rotation=rot, metric_uv=True)
 
     def base(self, mat, thickness, n="Base"):
         """Exact-footprint backing plate: face_w x face_h, y 0..thickness."""
@@ -216,9 +216,9 @@ def _label_plate(ctx, text, mount):
     t = 0.01  # K22 depth
     w = max(ctx.fw, MIN_PLATE_W)
     z = -(ctx.fh / 2.0 + gap + h / 2.0)
-    plate = ctx.box("LabelPlate", (0, t / 2.0, z), (w, t, h), ctx.m["M_PanelSlate"])
+    plate = ctx.box("LabelPlate", (0, t / 2.0, z), (w, t, h), ctx.m["M_SignPanel"])
     plate["aux"] = 1
-    make_text(ctx.col, ctx.nm("LabelText"), text, ctx.label_size or LABEL_TEXT_SIZE, ctx.m["M_GaugeFace"], ctx.root,
+    make_text(ctx.col, ctx.nm("LabelText"), text, ctx.label_size or LABEL_TEXT_SIZE, ctx.m["M_GaugeFaceFlat"], ctx.root,
               (0, t + LABEL_EXTRUDE, z), max_width=w - 0.008, max_height=h - 0.006)
     ctx.root["label_w"] = w
     ctx.root["label_z"] = z
@@ -228,7 +228,7 @@ def _oos_tag(ctx):
     y = ctx.depth + 0.004
     # A pale tag with near-black lettering (the old light-on-dark-red tag was unreadable from the seat); the text fills
     # the tag: 2 lines of up to 7 characters at ~12 mm cap height.
-    tag = ctx.box("OosTag", (0, y, 0), (0.084, 0.005, 0.052), ctx.m["M_GaugeFace"])
+    tag = ctx.box("OosTag", (0, y, 0), (0.084, 0.005, 0.052), ctx.m["M_GaugeFaceFlat"])
     tag["aux"] = 1
     make_text(ctx.col, ctx.nm("OosText"), "OUT OF\nSERVICE", 0.018, ctx.m["M_DarkRubber"], ctx.root,
               (0, y + 0.0025 + 0.0005, 0), max_width=0.076, max_height=0.044, extrude=0.001)
@@ -326,7 +326,7 @@ def _gauge_circular(ctx, s):
     inner = BEZEL_INNER_FRAC * ctx.fw             # clear half-width inside the rails
     outer = 0.106 * s                             # the rails reach to just inside the footprint
     rail = outer - inner
-    ctx.box("Faceplate", (0, 0.032 * sy, 0), (2.0 * inner, 0.004, 2.0 * inner), m["M_GaugeFace"])
+    ctx.box("Faceplate", (0, 0.032 * sy, 0), (2.0 * inner, 0.004, 2.0 * inner), m["M_GaugeFaceFlat"])
     for sx in (-1, 1):
         ctx.box("Rail%d" % sx, (sx * (inner + rail / 2.0), 0.0335 * sy, 0), (rail, 0.005 * sy, 2.0 * outer), m["M_BezelBlack"])
     for sz in (-1, 1):
@@ -365,7 +365,7 @@ def _k02(ctx):
         ctx.box("Rail%d" % sx, (sx * 0.055, 0.032, 0), (0.010, 0.004, 0.30), m["M_BezelBlack"])
     for sz in (-1, 1):
         ctx.box("EndCap%d" % sz, (0, 0.032, sz * 0.153), (0.12, 0.004, 0.010), m["M_BezelBlack"])
-    ctx.box("Strip", (0, 0.032, 0), (0.10, 0.004, 0.30), m["M_GaugeFace"])
+    ctx.box("Strip", (0, 0.032, 0), (0.10, 0.004, 0.30), m["M_GaugeFaceFlat"])
     for i in range(11):
         ctx.box("Tick%d" % i, (-0.04, 0.037, -0.14 + i * 0.028), (0.03, 0.003, 0.003), m["M_DarkRubber"])
     ctx.box("TargetBug", (0, 0.037, 0.06), (0.10, 0.004, 0.012), m["M_AmberGlow"])
@@ -385,7 +385,7 @@ def _k03(ctx):
         ctx.box("Rail%d" % sx, (sx * 0.120, 0.032, 0), (0.008, 0.004, 0.17), m["M_BezelBlack"])
     for sz in (-1, 1):
         ctx.box("Cap%d" % sz, (0, 0.032, sz * 0.093), (0.24, 0.004, 0.008), m["M_BezelBlack"])
-    ctx.box("Faceplate", (0, 0.032, 0), (0.23, 0.004, 0.17), m["M_GaugeFace"])
+    ctx.box("Faceplate", (0, 0.032, 0), (0.23, 0.004, 0.17), m["M_GaugeFaceFlat"])
     ctx.ticks(ctx.root, (0, -0.025), 0.062, [i / 8.0 for i in range(9)], 0.0355, 0.012, m["M_DarkRubber"])
     ctx.box("Chip_Doppler", (-0.10, 0.0365, 0.07), (0.03, 0.004, 0.012), m["M_GreenGlow"])
     ctx.box("Chip_Xe", (0.10, 0.0365, 0.07), (0.03, 0.004, 0.012), m["M_AmberGlow"])
@@ -415,7 +415,7 @@ def _k05(ctx):
     lens.name = ctx.mover  # the binder reads the Renderer on the BIND_LAMP_* object itself
     ctx.set_mover(lens)
     if ctx.label:  # a tile carries its own text on the lens (no label plate), scaled to fit the lens
-        make_text(ctx.col, ctx.nm("TileText"), RL.wrap_tile_label(ctx.label, 5 if ctx.label_size else 9), ctx.label_size or 0.012, m["M_GaugeFace"], ctx.root,
+        make_text(ctx.col, ctx.nm("TileText"), RL.wrap_tile_label(ctx.label, 5 if ctx.label_size else 9), ctx.label_size or 0.012, m["M_GaugeFaceFlat"], ctx.root,
                   (0, 0.031, 0), max_width=0.064, max_height=0.044, extrude=0.0005)
 
 
@@ -479,7 +479,7 @@ def _k08(ctx):
     m = ctx.m
     ctx.base(m["M_PanelSlate"], 0.02)
     ctx.cyl("Bezel", (0, 0.021, 0), 0.050, 0.004, m["M_BezelBlack"], verts=32)
-    ctx.ticks(ctx.root, (0, 0), 0.047, [i / 8.0 for i in range(9)], 0.0235, 0.008, m["M_GaugeFace"],
+    ctx.ticks(ctx.root, (0, 0), 0.047, [i / 8.0 for i in range(9)], 0.0235, 0.008, m["M_GaugeFaceFlat"],
               sweep=ANIM["knob_sweep_z"], width=0.004)
     ctx.box("Index", (0, 0.024, 0.050), (0.006, 0.004, 0.008), m["M_GaugeNeedle"])  # fixed pointer at 12 o'clock
     piv = ctx.pivot((0, 0.02, 0))
@@ -494,7 +494,7 @@ def _k09(ctx):
     m = ctx.m
     ctx.base(m["M_PanelSlate"], 0.02)
     ctx.cyl("Bezel", (0, 0.021, 0), 0.055, 0.004, m["M_BezelBlack"], verts=32)
-    ctx.ticks(ctx.root, (0, 0), 0.05, [i / 3.0 for i in range(4)], 0.0235, 0.010, m["M_GaugeFace"],
+    ctx.ticks(ctx.root, (0, 0), 0.05, [i / 3.0 for i in range(4)], 0.0235, 0.010, m["M_GaugeFaceFlat"],
               sweep=ANIM["knob_sweep_z"], width=0.005)
     for i, f in enumerate((0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0)):  # detent marks at each selector stop
         th = math.radians(lerp(ANIM["knob_sweep_z"][0], ANIM["knob_sweep_z"][1], f))
@@ -503,7 +503,7 @@ def _k09(ctx):
         mk.rotation_euler = (0, -th, 0)
     piv = ctx.pivot((0, 0.02, 0))
     ctx.box("Grip", (0, 0.022, 0.022), (0.024, 0.040, 0.050), m["M_ScramRed"], piv)
-    ctx.box("GripIndex", (0, 0.043, 0.040), (0.008, 0.004, 0.014), m["M_GaugeFace"], piv)
+    ctx.box("GripIndex", (0, 0.043, 0.040), (0.008, 0.004, 0.014), m["M_GaugeFaceFlat"], piv)
     ctx.cyl("Hub", (0, 0.030, 0), 0.020, 0.020, m["M_BrushedSteel"], piv, verts=16)
     ctx.cyl("HubCap", (0, 0.041, 0), 0.012, 0.004, m["M_BezelBlack"], piv, verts=16)
 
@@ -514,7 +514,7 @@ def _k10(ctx):
     ctx.base(m["M_PanelSlate"], 0.01, "Flange")
     ctx.box("Pedestal", (0, 0.035, 0), (0.06, 0.05, 0.06), m["M_PanelSlate"])
     ctx.cyl("BackPlate", (0, 0.048, 0), 0.118, 0.004, m["M_BezelBlack"], verts=40)
-    ctx.ticks(ctx.root, (0, 0), 0.105, [i / 8.0 for i in range(9)], 0.0505, 0.010, m["M_GaugeFace"],
+    ctx.ticks(ctx.root, (0, 0), 0.105, [i / 8.0 for i in range(9)], 0.0505, 0.010, m["M_GaugeFaceFlat"],
               sweep=ANIM["knob_sweep_z"], width=0.004)
     ctx.box("Index", (0, 0.0515, 0.110), (0.008, 0.003, 0.012), m["M_GaugeNeedle"])
     piv = ctx.pivot((0, 0.07, 0))
@@ -580,7 +580,7 @@ def _k19(ctx):
     ctx.cyl("Bezel", (0, 0.024, 0), 0.029, 0.004, m["M_BezelBlack"], verts=24)
     ctx.cyl("Ring", (0, 0.027, 0), 0.026, 0.010, m["M_BrushedSteel"], verts=24)
     piv = ctx.pivot((0, 0.02, 0))
-    ctx.cyl("Cap", (0, 0.010, 0), 0.020, 0.020, m["M_GaugeFace"], piv, verts=24)
+    ctx.cyl("Cap", (0, 0.010, 0), 0.020, 0.020, m["M_GaugeFaceFlat"], piv, verts=24)
     ctx.cyl("CapDome", (0, 0.021, 0), 0.012, 0.004, m["M_BezelBlack"], piv, verts=20)
 
 
@@ -644,7 +644,7 @@ def _k17(ctx):
 @_register("K21")
 def _k21(ctx):
     m = ctx.m
-    ctx.base(m["M_PanelSlate"], 0.03)
+    ctx.base(m["M_SignPanel"], 0.03)
     # sign housing: bezel rails around the lit face, end caps at both extremes
     for sx in (-1, 1):
         ctx.box("Rail%d" % sx, (sx * (ctx.fw / 2.0 - 0.012), 0.032, 0), (0.024, 0.004, ctx.fh - 0.02), m["M_BezelBlack"])
@@ -657,15 +657,15 @@ def _k21(ctx):
 @_register("K22")
 def _k22(ctx):
     m = ctx.m
-    ctx.base(m["M_PanelSlate"], 0.01)
-    make_text(ctx.col, ctx.nm("PlateText"), ctx.label or "LABEL", 0.03, m["M_GaugeFace"], ctx.root,
+    ctx.base(m["M_SignPanel"], 0.01)
+    make_text(ctx.col, ctx.nm("PlateText"), ctx.label or "LABEL", 0.03, m["M_GaugeFaceFlat"], ctx.root,
               (0, 0.01 + LABEL_EXTRUDE, 0), max_width=ctx.fw - 0.02, max_height=ctx.fh - 0.01)
 
 
 @_register("K23")
 def _k23(ctx):
     m = ctx.m
-    ctx.base(m["M_GaugeFace"], 0.005)   # same pale tag + near-black lettering as _oos_tag
+    ctx.base(m["M_GaugeFaceFlat"], 0.005)   # same pale tag + near-black lettering as _oos_tag
     make_text(ctx.col, ctx.nm("TagText"), "OUT OF\nSERVICE", 0.018, m["M_DarkRubber"], ctx.root,
               (0, 0.005 + 0.0005, 0), max_width=0.072, max_height=0.042, extrude=0.001)
 
@@ -700,7 +700,7 @@ def _k18(ctx):
     m = ctx.m
     ctx.box("BinderBody", (0, 0, 0.6), (0.22, 0.02, 0.30), m["M_PanelSlate"])
     ctx.box("MetalClip", (0, 0.01, 0.72), (0.10, 0.02, 0.03), m["M_BrushedSteel"])
-    ctx.box("PageQuad", (0, 0.012, 0.60), (0.19, 0.005, 0.26), m["M_GaugeFace"])
+    ctx.box("PageQuad", (0, 0.012, 0.60), (0.19, 0.005, 0.26), m["M_GaugeFaceFlat"])
 
 
 # ---------------------------------------------------------------------------------------------------------------

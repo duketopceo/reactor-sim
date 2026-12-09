@@ -446,7 +446,7 @@ public static class RoomRender
         foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None))
         {
             string n = r.gameObject.name;
-            if (r.enabled && (n == "Ceiling" || n.StartsWith("Fixture_")))
+            if (r.enabled && (n == "Ceiling" || n.StartsWith("Fixture")))
             {
                 r.enabled = false;
                 hidden.Add(r);
@@ -548,6 +548,10 @@ public static class RoomRender
                 Debug.LogError("[RoomRender] FAIL " + label + ": " + (pink * 100.0).ToString("F3") + "% of pixels are the error colour (a pink, unsupported-shader surface)");
                 return false;
             }
+            if (!SmearScan(tex, label)) return false;
+            if (!CrtContrastScan(cam, tex, label)) return false;
+            if (!NearWhiteScan(tex, label)) return false;
+            if (!FixtureScan(tex, label)) return false;
             Debug.Log("[RoomRender] OK " + path + " " + png.Length);
             return true;
         }
@@ -567,6 +571,161 @@ public static class RoomRender
             UnityEngine.Object.Destroy(go);
             if (tex != null) UnityEngine.Object.Destroy(tex);
         }
+    }
+
+    // Smear scan (control-room polish U1, AE1): the ceiling and upper back wall must show no cloud-like blotches. Regions are fractions of the
+    // frame (x, y from the top-left, width, height) placed on clear ceiling and wall in the seat and stand views, away from fixtures, signs and clocks.
+    private struct ScanRegion
+    {
+        public string name; public float x, y, w, h;
+        public ScanRegion(string name, float x, float y, float w, float h) { this.name = name; this.x = x; this.y = y; this.w = w; this.h = h; }
+    }
+
+    private static readonly Dictionary<string, ScanRegion[]> SmearRegions = new Dictionary<string, ScanRegion[]>
+    {
+        { "stand", new[] { new ScanRegion("ceiling", 0.80f, 0.0f, 0.169f, 0.067f), new ScanRegion("wall", 0.3375f, 0.278f, 0.3125f, 0.156f) } },
+        { "seat", new[] { new ScanRegion("ceiling", 0.5f, 0.0f, 0.2f, 0.06f) } },
+    };
+
+    private static bool SmearScan(Texture2D tex, string label)
+    {
+        ScanRegion[] regions;
+        if (!SmearRegions.TryGetValue(label, out regions)) return true;
+        byte[] rgb = tex.GetRawTextureData();   // RGB24, bottom row first
+        bool ok = true;
+        foreach (var r in regions)
+        {
+            int x = Mathf.RoundToInt(r.x * Width), w = Mathf.RoundToInt(r.w * Width), h = Mathf.RoundToInt(r.h * Height);
+            int yTop = Mathf.RoundToInt(r.y * Height);
+            if (!ReactorSim.Instruments.SurfaceNoiseScan.IsMeasurable(Width, Height, x, Height - yTop - h, w, h))
+            {
+                Debug.LogError("[RoomRender] FAIL " + label + "." + r.name + ": smear region " + w + "x" + h + " px is under 3x3 blocks of " + ReactorSim.Instruments.SurfaceNoiseScan.DefaultBlock + " px at " + Width + "x" + Height + ", so it cannot be scored; use a larger ROOM_RENDER_SIZE");
+                ok = false;
+                continue;
+            }
+            double score = ReactorSim.Instruments.SurfaceNoiseScan.Score(rgb, 3, Width, Height, x, Height - yTop - h, w, h);
+            double limit = r.name == "ceiling" ? ReactorSim.Instruments.SurfaceNoiseScan.CeilingSmearLimit : ReactorSim.Instruments.SurfaceNoiseScan.SmearLimit;
+            bool pass = score <= limit;
+            Debug.Log("[RoomRender] smear " + label + "." + r.name + " score=" + score.ToString("F5") + " limit=" + limit.ToString("F5") + (pass ? " OK" : " FAIL"));
+            if (!pass) { Debug.LogError("[RoomRender] FAIL " + label + "." + r.name + ": surface smear score " + score.ToString("F5") + " over the limit"); ok = false; }
+        }
+        return ok;
+    }
+
+    // Near-white share (control-room polish U2, KTD4): bloom and HDR fixtures must not wash the seat and stand frames out. A pixel is near-white when
+    // all three channels are at least NearWhiteChannel of 255. Measured at 0.00000 before and after the lighting pass in both views; the limit is that plus a margin.
+    internal const byte NearWhiteChannel = 230;
+    internal const double MaxNearWhiteShare = 0.005;
+
+    private static bool NearWhiteScan(Texture2D tex, string label)
+    {
+        if (label != "seat" && label != "stand" && label != "seat-tier-top") return true;
+        Color32[] px = tex.GetPixels32();
+        int white = 0;
+        for (int i = 0; i < px.Length; i++)
+            if (px[i].r >= NearWhiteChannel && px[i].g >= NearWhiteChannel && px[i].b >= NearWhiteChannel) white++;
+        double share = px.Length > 0 ? (double)white / px.Length : 0.0;
+        bool ok = share <= MaxNearWhiteShare;
+        Debug.Log("[RoomRender] nearwhite " + label + " share=" + share.ToString("F5") + " limit=" + MaxNearWhiteShare.ToString("F5") + (ok ? " OK" : " FAIL"));
+        if (!ok) Debug.LogError("[RoomRender] FAIL " + label + ": " + (share * 100.0).ToString("F2") + "% of pixels are near-white (washed out)");
+        return ok;
+    }
+
+    // Fixture separation (control-room polish): in the half-power window-seat view two fixtures are in frame; each must read as its own bright panel
+    // with darker ceiling between (BlobScan), and the stand view's upper third must not be washed out. Thresholds from the measured render:
+    // panels at luma 0.8 and up, ceiling under 0.3; the stand upper third measured near-white 0.0.
+    internal const double FixtureLumaThreshold = 0.6;
+    internal const int FixtureMinAreaPx = 1500;
+    internal const int MinSeparatedFixtures = 2;
+    internal const double MaxUpperThirdNearWhite = 0.01;
+
+    private static bool FixtureScan(Texture2D tex, string label)
+    {
+        if (label != "window-seat-half-power" && label != "stand") return true;
+        byte[] rgb = tex.GetRawTextureData();   // bottom row first; the top 40 percent of the frame are the last rows
+        bool ok = true;
+        if (label == "window-seat-half-power")
+        {
+            int top = Mathf.RoundToInt(Height * 0.6f), h = Height - top;
+            int blobs = ReactorSim.Instruments.BlobScan.Count(rgb, 3, Width, Height, 0, top, Width, h, FixtureLumaThreshold, FixtureMinAreaPx);
+            ok = blobs >= MinSeparatedFixtures;
+            Debug.Log("[RoomRender] fixtures " + label + " separate bright panels=" + blobs + " min=" + MinSeparatedFixtures + (ok ? " OK" : " FAIL"));
+            if (!ok) Debug.LogError("[RoomRender] FAIL " + label + ": only " + blobs + " separate fixture panels (merged glow)");
+        }
+        else
+        {
+            int top = Mathf.RoundToInt(Height * (2f / 3f)), h = Height - top;
+            double share = ReactorSim.Instruments.BlobScan.NearWhiteShare(rgb, 3, Width, Height, 0, top, Width, h, NearWhiteChannel);
+            ok = share <= MaxUpperThirdNearWhite;
+            Debug.Log("[RoomRender] upper-third nearwhite " + label + " share=" + share.ToString("F5") + " limit=" + MaxUpperThirdNearWhite.ToString("F5") + (ok ? " OK" : " FAIL"));
+            if (!ok) Debug.LogError("[RoomRender] FAIL " + label + ": upper third is washed out (" + (share * 100.0).ToString("F2") + "% near-white)");
+        }
+        return ok;
+    }
+
+    // CRT text contrast on the rendered pixels (control-room polish U3, AE4/R6): for every live CRT face that lies wholly in the frame and is
+    // at least MinCrtPixels tall, the WCAG contrast ratio between the bright text (99th percentile luminance) and the screen background
+    // (median) must stay at or above CrtContrastMin, the same 4.5 that scripts/check-captures.sh holds for capture runs.
+    internal const double CrtContrastMin = 4.5;
+    private const int MinCrtPixels = 40;
+
+    private static double RelLuma(Color32 c)
+    {
+        return 0.2126 * Lin(c.r) + 0.7152 * Lin(c.g) + 0.0722 * Lin(c.b);
+    }
+
+    private static double Lin(byte v)
+    {
+        double s = v / 255.0;
+        return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+    }
+
+    private static bool CrtContrastScan(Camera cam, Texture2D tex, string label)
+    {
+        if (label != "seat" && label != "stand" && label != "seat-tier-top" && label != "seat-tier-low") return true;
+        bool ok = true;
+        int measured = 0;
+        double worst = double.MaxValue;
+        foreach (var crt in UnityEngine.Object.FindObjectsByType<CrtScreenRenderer>(FindObjectsSortMode.None))
+        {
+            if (!crt.HasFace || crt.screenName.StartsWith("STANDBY") || !crt.gameObject.activeInHierarchy) continue;
+            Vector3 right = Vector3.Cross(crt.FaceUp, crt.FaceNormal).normalized;
+            Vector3 hw = right * (crt.FaceWidth * 0.5f), hh = crt.FaceUp * (crt.FaceHeight * 0.5f);
+            Vector3[] corners = { crt.FaceCenter - hw - hh, crt.FaceCenter + hw - hh, crt.FaceCenter + hw + hh, crt.FaceCenter - hw + hh };
+            if (Vector3.Dot(crt.FaceNormal, cam.transform.position - crt.FaceCenter) <= 0f) continue;
+            float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
+            bool behind = false;
+            foreach (var corner in corners)
+            {
+                Vector3 sp = cam.WorldToScreenPoint(corner);
+                if (sp.z <= 0f) { behind = true; break; }
+                minX = Mathf.Min(minX, sp.x); maxX = Mathf.Max(maxX, sp.x);
+                minY = Mathf.Min(minY, sp.y); maxY = Mathf.Max(maxY, sp.y);
+            }
+            if (behind) continue;
+            int x0 = Mathf.RoundToInt(minX), x1 = Mathf.RoundToInt(maxX);
+            int y0 = Mathf.RoundToInt(minY), y1 = Mathf.RoundToInt(maxY);
+            if (x0 < 0 || y0 < 0 || x1 >= Width || y1 >= Height || y1 - y0 < MinCrtPixels) continue;
+            var lums = new List<double>((x1 - x0) * (y1 - y0));
+            Color32[] px = tex.GetPixels32();
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++) lums.Add(RelLuma(px[y * Width + x]));
+            lums.Sort();
+            double lo = lums[lums.Count / 2], hi = lums[(int)(lums.Count * 0.99)];
+            double ratio = (hi + 0.05) / (lo + 0.05);
+            measured++;
+            worst = Math.Min(worst, ratio);
+            bool pass = ratio >= CrtContrastMin;
+            Debug.Log("[RoomRender] crt contrast " + label + " " + crt.screenName + " ratio=" + ratio.ToString("F2") + " min=" + CrtContrastMin.ToString("F1") + (pass ? " OK" : " FAIL"));
+            if (!pass) { Debug.LogError("[RoomRender] FAIL " + label + " " + crt.screenName + ": CRT text contrast " + ratio.ToString("F2") + " under " + CrtContrastMin); ok = false; }
+        }
+        Debug.Log("[RoomRender] crt contrast " + label + " screens=" + measured + (measured > 0 ? " worst=" + worst.ToString("F2") : ""));
+        if (measured == 0 && label == "stand")   // the seat view measures no screen (none is in frame there), so only stand can be required to measure one
+        {
+            Debug.LogError("[RoomRender] FAIL " + label + ": no live CRT screen measured, so the contrast gate checked nothing");
+            return false;
+        }
+        return ok;
     }
 
     // Samples a 40x24 grid; flat when every sample is within 2/255 of the first.

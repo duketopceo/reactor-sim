@@ -169,6 +169,30 @@ values of KTD3 (bench height, annunciator band, eye height, reach). They are all
 
 ## Look and set dressing (world rework U2)
 
+Lighting drama (control-room polish U2) comes from emissive fixtures and falloff, not more lights: the six key lights are downward spots
+(`RoomLighting.KeySpotOuterDeg` 100 and `KeySpotInnerDeg` 55; the light count and every per-tier additional-light cap are unchanged. A
+narrower 72 degree cone was tried and rejected: it cut the stand view's draw calls so far that the derived batch counter of `RenderPerf` went
+non-positive and the perf gate could not read it), the ceiling fixtures are a smaller panel in a dark housing and lens frame with
+an HDR emission peak of 2.1 (`ControlRoomFixtureEmissionScale` over the exported 4.0; the wing keeps `FixtureEmissionScale`), and the task
+lights sit lower over each bench (`TaskHeightM` 0.5) so they stop lighting the ceiling. The wall and ceiling fills are lower and a vignette
+darkens the room edges. The vignette lives on a local volume over the room interior (`URP_RoomVolume`), and ambient stays at its old level,
+because both are global otherwise and darkened the hall, corridor and turbine views by about 20 percent. A cool strip frames the reactor
+window and a warm strip runs along every desk apron (emissive geometry only). Bloom stays at threshold 1.0, intensity 0.9, scatter 0.55.
+The render gate checks that two fixtures read as separate bright panels in the half-power window-seat view and that the stand view's upper
+third is not washed out.
+
+Display glow (control-room polish U3) is a pure gain table, `DisplayGlow`: CRT text 2.4, annunciator tiles 2.2, LED rows 2.6, monitor power
+LEDs 1.5 on tiers with post-processing (`CameraSetup.SupportsPost`) and exactly 1.0 on the others, so hues never shift to white. CRT text
+carries the gain on one shared TextMeshPro material face colour, and the CRT glass carries a faint phosphor emission (`CrtFaceGlow`). Every LED follows `LedSource`: panel link rows are Bound to the plant
+snapshot being present (green lit while live, amber while not), a monitor power LED is Bound to a live CRT page and is dark on a standby
+face, and an out-of-service row has no glow. There is no random or cosmetic flicker; only unacknowledged alarm tiles flash, as before.
+
+Surface detail is metric. Every generated control-room box and cylinder carries one UV unit per metre (`lib_common.add_box` and `add_cylinder`
+`metric_uv`), and `SurfaceDetailPolicy` tiles each master over them: walls, ceiling and door 1 m (soft class, bump 0.35, occlusion 0.5), the
+slate, beige, steel and rubber masters 0.5 m, the small-prop masters 0.25 m. Signs, label plates, gauge faces and lettering carriers use the
+flat materials `M_SignPanel` and `M_GaugeFaceFlat`, which bind no relief map. The render smear scan (`SurfaceNoiseScan`) gates the ceiling and
+upper back wall in the seat and stand views.
+
 Walls are a warm light grey and the ceiling is off-white (`RoomLighting` tints over the `M_GaugeFace` master), so the slate and
 beige panel faces separate from the room; `RoomLighting.MinSurfaceContrast` is the tested luminance ratio. The floor is dark
 speckled vinyl (`T_FloorSpeckle_BaseColor`, tiled by `RoomLighting.FloorTileM`) under the yellow lines and section pads. The emissive

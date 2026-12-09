@@ -17,7 +17,13 @@ import sys
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lib_common import reset_scene, get_or_create_collection, add_box, add_cylinder, add_empty, add_mesh, make_mat, save_blend
+import functools
+from lib_common import reset_scene, get_or_create_collection, add_box as _add_box, add_cylinder as _add_cylinder, add_empty, add_mesh, make_mat, save_blend
+
+# Surface-detail fix (control-room polish U1): the detail maps are authored for metric tiling, so every generated box and cylinder
+# here carries box-projected UVs at one unit per metre; ControlRoomSceneBuilder then tiles each master by SurfaceDetailPolicy.
+add_box = functools.partial(_add_box, metric_uv=True)
+add_cylinder = functools.partial(_add_cylinder, metric_uv=True)
 import lib_kits
 from lib_kits import build_kit
 import room_layout as RL
@@ -72,6 +78,8 @@ def build():
     arc_cx, arc_cy = layout["arc"]["center"]
 
     m_light = make_mat("M_LightPanel", (0.90, 0.90, 0.85), emission_color=(1.0, 0.97, 0.90), emission_strength=4.0)
+    m_led_amber = M["M_AmberGlow"]
+    m_desk_edge = make_mat("M_DeskEdge", (0.90, 0.60, 0.25), roughness=0.6, emission_color=(1.0, 0.68, 0.30), emission_strength=1.5)
     m_line = make_mat("M_FloorLine", (0.85, 0.65, 0.0), roughness=0.6, emission_color=(0.85, 0.65, 0.0), emission_strength=0.3)
     # bench tops step darker and warmer than the panel faces so the two read apart (room material contrast, PR5)
     m_bench_top = make_mat("M_BenchTop", (0.30, 0.26, 0.21), metallic=0.05, roughness=0.70)
@@ -96,7 +104,7 @@ def build():
     # World rework U2: walls and ceiling start from the off-white gauge-face master (the builder tints them warm grey / off-white) so the
     # slate and beige panel faces separate from the room; the floor stays the dark vinyl master (the builder adds the speckle map).
     # Interior is x 0..W, y 0..D, z 0..H; walls, floor and ceiling sit outside it.
-    floor = add_box("Floor", (W / 2, D / 2, -0.05), (W + 2 * T, D + 2 * T, 0.10), M["M_FloorDark"], col_room, parent=root)
+    floor = add_box("Floor", (W / 2, D / 2, -0.05), (W + 2 * T, D + 2 * T, 0.10), M["M_FloorDark"], col_room, parent=root, metric_uv=False)
     # World-space floor UVs, one UV unit per metre: the builder tiles the speckle map by RoomLighting.FloorTileM over them.
     uv = floor.data.uv_layers.active or floor.data.uv_layers.new(name="UVMap")
     for loop in floor.data.loops:
@@ -116,14 +124,25 @@ def build():
     # ceiling fixtures: emissive panels plus point lights that export to Unity
     fixtures = [(x, y) for y in (2.5, 6.5) for x in (2.5, 6.0, 9.5)]
     for i, (fx, fy) in enumerate(fixtures):
-        add_box("Fixture_%d" % i, (fx, fy, H - 0.02), (1.6, 0.5, 0.04), m_light, col_room, parent=root)["ceiling"] = 1
-        ld = bpy.data.lights.new("RoomLight_%d" % i, "POINT")
+        add_box("Fixture_%d" % i, (fx, fy, H - 0.02), (1.3, 0.4, 0.04), m_light, col_room, parent=root)["ceiling"] = 1
+        # Control-room polish U2: a recessed housing behind the panel and a four-rail lens frame around it, so the fixture reads as a
+        # luminaire (not a floating white card) and its emissive panel can bloom inside a dark rim. Names avoid the "Fixture_" prefix the
+        # builder scales emission on.
+        add_box("FixtureHousing_%d" % i, (fx, fy, H - 0.015), (1.48, 0.58, 0.03), M["M_BezelBlack"], col_room, parent=root)["ceiling"] = 1
+        for sx in (-1, 1):
+            add_box("FixtureFrameX_%d_%d" % (i, sx), (fx + sx * 0.68, fy, H - 0.06), (0.04, 0.50, 0.05), M["M_BrushedSteel"], col_room, parent=root)["ceiling"] = 1
+        for sy in (-1, 1):
+            add_box("FixtureFrameY_%d_%d" % (i, sy), (fx, fy + sy * 0.23, H - 0.06), (1.36, 0.04, 0.05), M["M_BrushedSteel"], col_room, parent=root)["ceiling"] = 1
+        # Downward spot: one pool per fixture. Blender spots point down -Z; the builder sets the cone from RoomLighting.
+        ld = bpy.data.lights.new("RoomLight_%d" % i, "SPOT")
         ld.energy = 350.0
+        ld.spot_size = math.radians(100.0)
+        ld.spot_blend = 0.45
         ld.color = (1.0, 0.96, 0.88)
         lo = bpy.data.objects.new("RoomLight_%d" % i, ld)
         col_room.objects.link(lo)
         lo.parent = root
-        lo.location = (fx, fy, H - 0.4)
+        lo.location = (fx, fy, H - 0.12)
         lo["ceiling"] = 1
 
     # door in the south wall (the horseshoe opens toward it): frame, leaf, push bar
@@ -195,6 +214,9 @@ def build():
         add_box("Mimic_" + p.name, (0, bg["hd"] + 0.003, bg["front_h"] - 0.07), (p.width - 0.02, 0.006, 0.04),
                 m_mimic[p.section], col_sign, parent=pe)
         # yellow "do not cross while operating" line 0.35 m in front of the bench edge
+        # Warm task strip along the operator desk edge (control-room polish U2): the builder gives it a warm HDR emission.
+        if bg["front_h"] > 0.3:
+            add_box("DeskEdge_" + p.name, (0, bg["hd"] + 0.004, bg["front_h"] - 0.15), (p.width - 0.04, 0.008, 0.016), m_desk_edge, col_sign, parent=pe)
         add_box("BenchLine_" + p.name, (0, bg["hd"] + 0.35, 0.003), (p.width, 0.05, 0.006), m_line, col_sign, parent=pe)
 
     # ---- inventory rows ---------------------------------------------------------------------------------------
@@ -212,6 +234,22 @@ def build():
         pr = build_kit("K22", "title_" + p.name, label=p.title, parent=frames[p.key],
                        location=(0.0, 0.0, layout["vertical"]["title_plate_z"] + plate_h / 2), mount="vertical")
         pr.name = "TITLE_" + p.name
+    # Link LED rows on each panel header band above the title plate (control-room polish U3): five green LEDs and one amber, each row one
+    # mesh named LedLink_<panel> / LedLinkAmber_<panel>. They are Bound to one source only, the plant snapshot being present (green lit while
+    # live, amber lit while not); the Unity binder drives their emission. No other plant state, no flicker.
+    top_z = RL.panel_top(layout)
+    for p in panels:
+        leds, amber = [], []
+        for i in range(6):
+            led = add_box("LedTmp_%s_%d" % (p.name, i), (-p.width / 2 + 0.07 + i * 0.055, 0.004, top_z - 0.024), (0.024, 0.010, 0.024),
+                          m_led_amber if i == 5 else M["M_GreenGlow"], col_sign, parent=frames[p.key])
+            (amber if i == 5 else leds).append(led)
+        for group, nm in ((leds, "LedLink_"), (amber, "LedLinkAmber_")):
+            tgt = group[0]
+            with bpy.context.temp_override(active_object=tgt, selected_objects=group, selected_editable_objects=group):
+                bpy.ops.object.join()
+            tgt.name = nm + p.name
+            tgt["aux"] = 1
     sign_h = kits["kits"]["K21"]["face_h"]
     for sid, text, x, y, z, yaw in RL.sign_specs(layout):   # K21 section signs hung over each section
         sr = build_kit("K21", "sign_" + sid, label=text, parent=root, location=(x, y, z), rotation=(0.0, 0.0, yaw), mount="overhead")

@@ -143,5 +143,43 @@ def inspect():
     print("REACTOR_ASSETS_OK", len(rows), "manifest rows")
 
 
+TEXEL_TOLERANCE = 0.05
+TEXEL_SOURCES = ("ControlRoom", "PanelKits")
+
+
+def inspect_texel_density():
+    """Control-room polish U1: every generated box and cylinder in the control-room sources carries metric UVs, so each face maps
+    one UV unit per metre. A face whose UV area differs from its world area by more than 5 percent fails, as does a ceiling or wall
+    that never got metric UVs (the cause of the smeared relief)."""
+    checked = 0
+    for name in TEXEL_SOURCES:
+        bpy.ops.wm.open_mainfile(filepath=os.path.join(ROOT, "Blender", name + ".blend"))
+        marked = 0
+        for obj in bpy.data.objects:
+            if obj.type != "MESH" or not obj.get("metric_uv"):
+                continue
+            marked += 1
+            mesh = obj.data
+            uv = mesh.uv_layers.active
+            assert uv is not None, "Metric mesh without UVs: " + obj.name
+            for poly in mesh.polygons:
+                pts = [uv.data[li].uv for li in poly.loop_indices]
+                area = 0.0
+                for i in range(len(pts)):
+                    a, b = pts[i], pts[(i + 1) % len(pts)]
+                    area += a[0] * b[1] - b[0] * a[1]
+                area = abs(area) / 2.0
+                assert poly.area > 1e-9, "Degenerate face on " + obj.name
+                ratio = area / poly.area
+                assert abs(ratio - 1.0) <= TEXEL_TOLERANCE, "Texel density off on %s: UV/world area %.3f" % (obj.name, ratio)
+                checked += 1
+        assert marked > 0, name + " has no metric-UV meshes"
+        if name == "ControlRoom":
+            for needed in ("Ceiling", "Wall_South", "Wall_North", "Wall_West", "Wall_East", "Door_Leaf"):
+                assert bpy.data.objects[needed].get("metric_uv"), needed + " lacks metric UVs"
+    print("TEXEL_DENSITY_OK faces", checked)
+
+
 if __name__ == "__main__":
     inspect()
+    inspect_texel_density()

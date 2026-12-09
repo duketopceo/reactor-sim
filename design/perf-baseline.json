@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "u13_note": "top batches re-measured after the Linear colour-space switch (U13): five scene builds (each re-bakes occlusion) gave 9, 9, 11, 13, 13; median 11, so the baseline moves 7 -> 11 and the gate limit becomes 16. Every other gated view stayed inside its previous spread; setpass_calls and triangles did not move.",
+  "pa_note": "Control-room polish PR A (look): top batches 11 -> 27 and window-stand batches 71 -> 81, median of three PERF runs after the change (27, 27, 27 and 81, 81, 81). Cause: the new surfaces are legitimately more distinct SRP batches, not more geometry: flat sign and gauge-face materials (no relief keywords, so a different shader variant from the relief masters), the tiled master copies, the shared emissive fixture, desk-strip and window-strip materials and the shared LED materials. Triangles moved by under 0.3 percent (a few hundred, the fixture housings, frames, strips and LED rows) and setpass_calls stay inside the gate on every view (stand 42, seat 41, top 55, window-seat 52, window-stand 38, hall-deck 33). Frame time did not move (p95 within 0.2 ms, noise). Stand batches fell from 181 to 91 and are left as measured: a lower number is not a regression and the gate only fails above baseline. LED emission rides on shared materials instead of property blocks, which cut top batches from 53 to 27 and stand from 122 to 91 against the first draft. Review fix (fresh numbers, three PERF runs each preceded by a scene rebuild on this box, Unity 6000.6.11f1): stand batches 73, 73, 72 -> baseline 181 -> 73 (the ~91 quoted above did not reproduce; the 181 never gated anything but a 181 limit let a 2x regression through); top setpass_calls 55, 55, 56 -> baseline 51 -> 55 (limit 60, covers the worst-of-three 56; it never reached 64 in 8 runs) and top triangles 324860 in every run (was 324308; non-wing views do not gate triangles). The same numbers reproduced on the unmodified branch tip cb5a296, so they are the environment, not the review fixes. Top batches are left at 27: the derived figure (draw calls - static-batched draw calls + static batches) is degenerate on that view (1 to 4 measured; one rebake gave -1, which RenderPerf reports as unavailable), so it is not a usable gate input until the counter is replaced. Non-gating baselines of other views (seat, window-seat, window-stand, hall-deck, stand triangles) were not re-recorded.",
   "note": "URP baseline (Forward, Medium and up renderer with post-processing: bloom and tonemapping on every camera). Editor play mode, 1600x900, one camera per view, median over 300 frames after 60 warm-up frames; each number is the median of three PERF=1 runs. Batches and setpass_calls gate at baseline * (1 + tolerance) with an absolute floor; triangles gate only on wing views; frame_ms_* are informational and never fail. URP counts SRP Batcher batches, so the numbers are not comparable with the built-in history below. Regenerate with PERF=1 UNITY_EXE=... bash scripts/ci.sh (RenderPerf.Run), three runs, and copy the medians from out/perf.",
   "unity": "6000.6.11f1",
   "tolerance": {
@@ -25,8 +26,8 @@
     },
     "stand": {
       "batches": {
-        "min": 181,
-        "max": 181
+        "min": 72,
+        "max": 73
       },
       "setpass_calls": {
         "min": 42,
@@ -39,16 +40,16 @@
     },
     "top": {
       "batches": {
-        "min": 7,
-        "max": 13
+        "min": 27,
+        "max": 27
       },
       "setpass_calls": {
-        "min": 51,
-        "max": 55
+        "min": 55,
+        "max": 56
       },
       "triangles": {
-        "min": 324308,
-        "max": 324308
+        "min": 324860,
+        "max": 324860
       }
     },
     "window-seat": {
@@ -67,8 +68,8 @@
     },
     "window-stand": {
       "batches": {
-        "min": 71,
-        "max": 71
+        "min": 81,
+        "max": 81
       },
       "setpass_calls": {
         "min": 35,
@@ -103,18 +104,18 @@
       "frame_ms_p95": 2.296
     },
     "stand": {
-      "batches": 181,
+      "batches": 73,
       "setpass_calls": 42,
       "triangles": 270838,
       "frame_ms_p50": 2.979,
       "frame_ms_p95": 3.584
     },
     "top": {
-      "batches": 11,
-      "setpass_calls": 51,
-      "triangles": 324308,
-      "frame_ms_p50": 3.208,
-      "frame_ms_p95": 3.798
+      "batches": 27,
+      "setpass_calls": 55,
+      "triangles": 324860,
+      "frame_ms_p50": 3.085,
+      "frame_ms_p95": 3.759
     },
     "window-seat": {
       "batches": 134,
@@ -124,11 +125,11 @@
       "frame_ms_p95": 2.499
     },
     "window-stand": {
-      "batches": 71,
+      "batches": 81,
       "setpass_calls": 35,
       "triangles": 41673,
-      "frame_ms_p50": 1.785,
-      "frame_ms_p95": 2.135
+      "frame_ms_p50": 1.702,
+      "frame_ms_p95": 2.124
     },
     "hall-deck": {
       "batches": 41,

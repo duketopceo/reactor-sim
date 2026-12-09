@@ -12,8 +12,13 @@ namespace ReactorSim.View3D
     {
         // Ceiling fixtures (key): warm neutral white. Intensity is a unitless built-in-pipeline value, not Blender watts.
         public static readonly Rgba KeyColor = new Rgba(1.00, 0.96, 0.88);
-        public const float KeyIntensity = 0.60f;
+        public const float KeyIntensity = 1.00f;
         public const float KeyRange = 7f;
+
+        // The six key lights are downward spots (control-room polish U2): each makes a pool under its fixture and the edges of the room fall off.
+        // Same light count as before, so every per-tier additional-light cap is untouched.
+        public const float KeySpotOuterDeg = 100f;
+        public const float KeySpotInnerDeg = 55f;
 
         // Ambient (fill): sky brighter than equator brighter than ground. The fill is what lifts the light walls and ceiling.
         public static readonly Rgba AmbientSky = new Rgba(0.60, 0.60, 0.62);
@@ -24,14 +29,36 @@ namespace ReactorSim.View3D
         // Task lights over each console bench: pale, slightly warmer pools; small range so only nearby surfaces take them
         // (pixel-light budget).
         public static readonly Rgba TaskColor = new Rgba(1.00, 0.90, 0.74);
-        public const float TaskIntensity = 0.70f;
+        public const float TaskIntensity = 0.80f;
         public const float TaskRange = 2.6f;
-        public const float TaskHeightM = 0.9f;      // above the console's top edge
-        public const float TaskTowardRoomM = 0.5f;  // pulled toward the room centre, over the bench
+        public const float TaskHeightM = 0.5f;      // above the console's top edge
+        public const float TaskTowardRoomM = 0.8f;  // pulled toward the room centre, over the bench
 
         // Ceiling fixture panels (self-lit): the exported warm white at full strength, so the panels read as the room's light source.
         public static readonly Rgba FixtureEmissionTint = new Rgba(1.00, 0.98, 0.94);
         public const float FixtureEmissionScale = 1.0f;
+
+        // Control-room fixtures glow above the bloom threshold (1.0) so they bloom on post tiers. The wing builder keeps reading FixtureEmissionScale.
+        // The exported M_LightPanel emission is 4.0 (Blender strength, make_control_room.py), so the scale that lands the HDR peak on ControlRoomFixturePeak (2.1) is 2.1 / 4.0.
+        public const float ExportedFixtureEmission = 4.0f;
+        public const float ControlRoomFixturePeak = 2.1f;
+        public const float ControlRoomFixtureEmissionScale = ControlRoomFixturePeak / ExportedFixtureEmission;
+
+        // Accent strips (emissive geometry, no lights): a cool strip around the reactor window frame and a warm strip along each desk edge.
+        public static readonly Rgba WindowStripColor = new Rgba(0.05, 0.35, 1.00);
+        public static readonly Rgba DeskStripColor = new Rgba(1.00, 0.68, 0.30);
+        public const float StripEmission = 1.5f;
+
+        // The CRT glass emission (share of the phosphor colour): a faint tint so a live screen reads lit at stand distance.
+        public const float CrtFaceGlow = 0.03f;
+
+        // LED hues (the M_GreenGlow / M_AmberGlow emission colours in Blender/scripts/lib_materials.py): panel link rows and monitor power lights.
+        public static readonly Rgba LedGreen = new Rgba(0.16, 0.78, 0.42);
+        public static readonly Rgba LedAmber = new Rgba(0.95, 0.68, 0.12);
+
+        // Post-only vignette strength (the no-post tiers have no volume): the falloff toward the frame edges.
+        public const float VignetteIntensity = 0.38f;
+        public const float VignetteSmoothness = 0.4f;
 
         // Albedo of the exported master materials the room surfaces start from (Blender/scripts/lib_materials.py).
         public static readonly Rgba PanelFaceAlbedo = new Rgba(0.62, 0.60, 0.54);   // M_ConsoleBeige: the panel faces and benches
@@ -45,8 +72,8 @@ namespace ReactorSim.View3D
 
         // Self-lit share of the wall and ceiling albedo: the emissive ceiling panels light the shell, and per-vertex lights alone leave
         // big flat walls dim. Applied as emission, so no light is added (KTD5).
-        public const float WallFill = 0.22f;
-        public const float CeilingFill = 0.30f;
+        public const float WallFill = 0.12f;
+        public const float CeilingFill = 0.12f;
 
         /// <summary>Wall and ceiling albedo luma must be at least this multiple of the panel-face luma, so the panels separate from the room.</summary>
         public const double MinSurfaceContrast = 1.30;
