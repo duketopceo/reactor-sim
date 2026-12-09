@@ -55,6 +55,11 @@ namespace ReactorSim.View3D
         public static readonly Rgba LedGreen = new Rgba(0.16, 0.78, 0.42);
         public static readonly Rgba LedAmber = new Rgba(0.95, 0.68, 0.12);
 
+        // Annunciator lamp tile hues (docs/design/plant-and-assets.md): red alarm, amber caution, green normal. The binder drives them.
+        public static readonly Rgba LampAmber = new Rgba(1.0, 0.62, 0.1);
+        public static readonly Rgba LampRed = new Rgba(1.0, 0.12, 0.08);
+        public static readonly Rgba LampGreen = new Rgba(0.15, 1.0, 0.3);
+
         // Post-only vignette strength (the no-post tiers have no volume): the falloff toward the frame edges.
         public const float VignetteIntensity = 0.38f;
         public const float VignetteSmoothness = 0.4f;

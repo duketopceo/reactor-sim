@@ -119,6 +119,8 @@ if [ -n "${UNITY_EXE:-}" ]; then
   scene_guard
   say "Unity: no renderer on Standard, error or missing shaders (census)"
   unity UrpProbe.CheckNoStandard
+  say "Unity: built looks (bloom, vignette scope, spot key lights, fixture and LED emission)"
+  unity UrpProbe.CheckLooks
   say "Unity: pink scan negative control (magenta frame must fail, normal frame must pass)"
   unity RoomRender.PinkSelfTest
   say "Unity: trim-sheet binding"
@@ -143,6 +145,8 @@ if [ -n "${UNITY_EXE:-}" ]; then
   unity_play WalkRouteCheck.Run
   say "Unity: pump repair loop (play mode)"
   unity_play PumpRepairCheck.Run
+  say "Unity: panel link LEDs follow their panel lamps (play mode)"
+  unity_play LedLinkCheck.Run
   if [ "${ROOM_RENDER:-}" = "1" ]; then
     say "Unity: room render (play mode, with graphics)"
     unity_gfx RoomRender.Run

@@ -10,6 +10,8 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
+using ReactorSim.Ui;
+using ReactorSim.View3D;
 
 // Spike probes for the URP migration (U1). Editor-only, run in batchmode WITH graphics, without -quit:
 //   Unity -batchmode -projectPath ReactorSim.Unity -executeMethod UrpProbe.RunAll -logFile out/unity-UrpProbe.log
@@ -115,6 +117,122 @@ public static class UrpProbe
                 }
             }
             Log("census: " + renderers + " renderers, " + bad + " on Standard, error or missing shaders");
+        }
+        catch (Exception e) { Debug.LogError("[UrpProbe] FAIL " + e); bad++; }
+        EditorApplication.Exit(bad == 0 ? 0 : 1);
+    }
+
+    // CI gate (control-room polish U5, R7): facts about the built assets and scene that RoomLightingTests used to read as source text.
+    // The post-processing profile (bloom threshold, vignette on the room volume only, on layer 2, not global), the renderer data (post data
+    // only on the post renderer), the six key lights (spot, cone, level, no shadows) and the HDR fixture emission, all read off the real
+    // assets and the built Bootstrap scene. -executeMethod UrpProbe.CheckLooks (no graphics needed). Exit 0 / 1.
+    public static void CheckLooks()
+    {
+        int bad = 0;
+        Action<bool, string> expect = (ok, what) => { if (!ok) { bad++; Debug.LogError("[UrpProbe] FAIL " + what); } };
+        try
+        {
+            var global = AssetDatabase.LoadAssetAtPath<VolumeProfile>(UrpSetup.GlobalProfilePath);
+            expect(global != null, "global volume profile missing at " + UrpSetup.GlobalProfilePath);
+            if (global != null)
+            {
+                Bloom bloom;
+                expect(global.TryGet(out bloom), "global profile has no Bloom");
+                if (global.TryGet(out bloom))
+                {
+                    expect(Mathf.Approximately(bloom.threshold.value, 1.0f), "bloom threshold " + bloom.threshold.value + " != 1.0 (only HDR emission may bloom)");
+                    expect(bloom.intensity.value >= 0.6f && bloom.intensity.value <= 1.1f, "bloom intensity " + bloom.intensity.value + " outside 0.6 to 1.1");
+                }
+                Vignette stray;
+                expect(!global.TryGet(out stray), "global profile carries a Vignette (it belongs on the room volume only)");
+                foreach (UnityEngine.Object sub in AssetDatabase.LoadAllAssetsAtPath(UrpSetup.GlobalProfilePath))
+                    expect(!(sub is Vignette), "an orphan Vignette sub-asset sits in " + UrpSetup.GlobalProfilePath);
+            }
+            var room = AssetDatabase.LoadAssetAtPath<VolumeProfile>(UrpSetup.RoomProfilePath);
+            expect(room != null, "room volume profile missing at " + UrpSetup.RoomProfilePath);
+            if (room != null)
+            {
+                Vignette vig;
+                expect(room.TryGet(out vig), "room profile has no Vignette");
+                if (room.TryGet(out vig))
+                {
+                    expect(Mathf.Approximately(vig.intensity.value, RoomLighting.VignetteIntensity), "room vignette intensity " + vig.intensity.value + " != RoomLighting.VignetteIntensity");
+                    expect(Mathf.Approximately(vig.smoothness.value, RoomLighting.VignetteSmoothness), "room vignette smoothness " + vig.smoothness.value);
+                }
+                Bloom roomBloom;
+                expect(!room.TryGet(out roomBloom), "room profile carries Bloom (the global profile owns it)");
+            }
+
+            var noPost = AssetDatabase.LoadAssetAtPath<UniversalRendererData>("Assets/Settings/URP_Renderer_NoPost.asset");
+            var post = AssetDatabase.LoadAssetAtPath<UniversalRendererData>("Assets/Settings/URP_Renderer_Post.asset");
+            expect(noPost != null && post != null, "URP renderer data assets missing");
+            if (noPost != null) expect(noPost.postProcessData == null, "the no-post renderer has post-process data, so the volume would apply on the low tiers");
+            if (post != null) expect(post.postProcessData != null, "the post renderer has no post-process data");
+
+            EditorSceneManager.OpenScene("Assets/Scenes/Bootstrap.unity", OpenSceneMode.Single);
+            int roomVolumes = 0;
+            foreach (var v in UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                Vignette vg;
+                bool hasVignette = v.sharedProfile != null && v.sharedProfile.TryGet(out vg);
+                if (v.isGlobal) expect(!hasVignette, "global volume '" + v.name + "' carries a Vignette");
+                if (hasVignette)
+                {
+                    roomVolumes++;
+                    expect(v.name == "ControlRoomVolume", "volume '" + v.name + "' carries the vignette but is not the room volume");
+                    expect(!v.isGlobal, "the room volume is global");
+                    expect(v.gameObject.layer == 2, "the room volume is on layer " + v.gameObject.layer + ", not 2 (Ignore Raycast)");
+                }
+            }
+            expect(roomVolumes == 1, roomVolumes + " volumes carry a vignette, expected exactly the room volume");
+
+            int spots = 0;
+            foreach (var l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (!l.name.StartsWith("RoomLight_", StringComparison.Ordinal)) continue;
+                spots++;
+                expect(l.type == LightType.Spot, l.name + " is " + l.type + ", not a spot light");
+                expect(Mathf.Approximately(l.spotAngle, RoomLighting.KeySpotOuterDeg), l.name + " outer cone " + l.spotAngle);
+                expect(Mathf.Approximately(l.innerSpotAngle, RoomLighting.KeySpotInnerDeg), l.name + " inner cone " + l.innerSpotAngle);
+                expect(Mathf.Approximately(l.intensity, RoomLighting.KeyIntensity), l.name + " intensity " + l.intensity);
+                expect(Mathf.Approximately(l.range, RoomLighting.KeyRange), l.name + " range " + l.range);
+                expect(l.shadows == LightShadows.None, l.name + " casts shadows");
+            }
+            expect(spots == ControlRoomSceneBuilder.KeyLightCount, spots + " RoomLight_* key lights in the scene, expected " + ControlRoomSceneBuilder.KeyLightCount);
+
+            int fixtures = 0;
+            foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (!r.name.StartsWith("Fixture_", StringComparison.Ordinal)) continue;
+                foreach (var m in r.sharedMaterials)
+                {
+                    if (m == null || !m.HasProperty("_EmissionColor")) continue;
+                    fixtures++;
+                    Color e = m.GetColor("_EmissionColor");
+                    float peak = Mathf.Max(e.r, Mathf.Max(e.g, e.b));
+                    Log("fixture " + r.name + " material " + m.name + " emission " + F(e) + " peak " + peak.ToString("F3"));
+                    double tint = Math.Max(RoomLighting.FixtureEmissionTint.R, Math.Max(RoomLighting.FixtureEmissionTint.G, RoomLighting.FixtureEmissionTint.B));
+                    float want = (float)(RoomLighting.ExportedFixtureEmission * RoomLighting.ControlRoomFixtureEmissionScale * tint);
+                    expect(peak > UrpSetup.BloomThreshold, r.name + " emission peak " + peak + " does not exceed the bloom threshold");
+                    expect(Mathf.Abs(peak - want) < 0.25f, r.name + " emission peak " + peak + " is not the exported level " + RoomLighting.ExportedFixtureEmission + " times the room scale (expected about " + want + ")");
+                }
+            }
+            expect(fixtures > 0, "no Fixture_* emissive material found");
+
+            // The LED hues Blender exports (M_GreenGlow, M_AmberGlow) are the RoomLighting.LedGreen / LedAmber the binder tints with.
+            var ledHue = new Dictionary<string, Color>();
+            foreach (var r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                string key = r.name.StartsWith("LedLinkAmber_", StringComparison.Ordinal) ? "amber" : r.name.StartsWith("LedLink_", StringComparison.Ordinal) ? "green" : null;
+                if (key == null || r.sharedMaterial == null || !r.sharedMaterial.HasProperty("_EmissionColor")) continue;
+                ledHue[key] = r.sharedMaterial.GetColor("_EmissionColor");
+            }
+            expect(ledHue.ContainsKey("green") && ledHue.ContainsKey("amber"), "no link LED emissive materials found");
+            Func<Color, Rgba, bool> same = (c, w) => Mathf.Abs(c.r - (float)w.R) < 0.02f && Mathf.Abs(c.g - (float)w.G) < 0.02f && Mathf.Abs(c.b - (float)w.B) < 0.02f;
+            Color g0, a0;
+            if (ledHue.TryGetValue("green", out g0)) expect(same(g0, RoomLighting.LedGreen), "link LED green emission " + F(g0) + " is not RoomLighting.LedGreen");
+            if (ledHue.TryGetValue("amber", out a0)) expect(same(a0, RoomLighting.LedAmber), "link LED amber emission " + F(a0) + " is not RoomLighting.LedAmber");
+            Log("looks: " + spots + " key lights, " + roomVolumes + " room volume, " + fixtures + " fixture materials, " + bad + " failures");
         }
         catch (Exception e) { Debug.LogError("[UrpProbe] FAIL " + e); bad++; }
         EditorApplication.Exit(bad == 0 ? 0 : 1);

@@ -78,20 +78,17 @@ namespace ReactorSim.Core.Tests
         }
 
         // Control-room polish U2 (KTD3, KTD4): drama from emissive fixtures, spot pools, ambient falloff and a post-only vignette.
-        private const double BloomThreshold = 1.0;   // UrpSetup.BloomThreshold; only HDR emission blooms
+        // The facts about the built assets (bloom threshold, fixture emission in the scene, vignette placement, spot lights) are asserted by UrpProbe.CheckLooks in CI.
 
         [Fact]
         public void ControlRoomFixtures_CarryHdrEmission_ThatBlooms_WhileTheWingKeepsItsOwnScale()
         {
+            const double bloomThreshold = 1.0;   // the value UrpProbe.CheckLooks asserts on the real global profile
             double peak = RoomLighting.Luma(RoomLighting.FixtureEmissionTint) * RoomLighting.ExportedFixtureEmission * RoomLighting.ControlRoomFixtureEmissionScale;
-            Assert.True(peak > BloomThreshold, "fixture emission " + peak + " must exceed the bloom threshold");
+            Assert.True(peak > bloomThreshold, "fixture emission " + peak + " must exceed the bloom threshold");
             Assert.InRange(RoomLighting.ExportedFixtureEmission * RoomLighting.ControlRoomFixtureEmissionScale, 1.8f, 3.5f);
-            string blender = File.ReadAllText(TestRepo.Find("Blender", "scripts", "make_control_room.py"));
-            Assert.Contains("emission_strength=4.0)", blender);   // the exported level ExportedFixtureEmission is measured against
+            Assert.Equal(4.0f, RoomLighting.ExportedFixtureEmission);
             Assert.Equal(1.0f, RoomLighting.FixtureEmissionScale);   // WingBuilder reads this one; it does not move
-            string bloom = File.ReadAllText(TestRepo.Find("ReactorSim.Unity", "Assets", "Editor", "UrpSetup.cs"));
-            Assert.Contains("BloomThreshold = 1.0f", bloom);
-            Assert.InRange(double.Parse(Regex.Match(bloom, @"BloomIntensity = ([0-9.]+)f").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), 0.6, 1.1);
         }
 
         [Fact]
@@ -99,15 +96,10 @@ namespace ReactorSim.Core.Tests
         {
             Assert.InRange(RoomLighting.KeySpotOuterDeg, 60f, 120f);
             Assert.InRange(RoomLighting.KeySpotInnerDeg, 30f, RoomLighting.KeySpotOuterDeg - 15f);
-            string builder = File.ReadAllText(TestRepo.Find("ReactorSim.Unity", "Assets", "Editor", "ControlRoomSceneBuilder.cs"));
-            Assert.Contains("RoomLighting.KeySpotOuterDeg", builder);
-            Assert.Contains("KeyLightCount = 6", builder);   // the light count is exactly today's: no new realtime lights
-            string blender = File.ReadAllText(TestRepo.Find("Blender", "scripts", "make_control_room.py"));
-            Assert.Contains("lights.new(\"RoomLight_%d\" % i, \"SPOT\")", blender);
         }
 
         [Fact]
-public void AmbientStaysAtTheFlatRoomLevel_ForHallAndWing_WhileTheFillsDrop()
+        public void AmbientStaysAtTheFlatRoomLevel_ForHallAndWing_WhileTheFillsDrop()
         {
             // Ambient is global (RenderSettings), so scaling it darkened the hall, corridor and turbine views by 18 to 23 percent; the room's
             // falloff comes from the lower fills, the spot pools and the room-only vignette instead.
@@ -117,17 +109,9 @@ public void AmbientStaysAtTheFlatRoomLevel_ForHallAndWing_WhileTheFillsDrop()
         }
 
         [Fact]
-        public void Vignette_IsOnlyOnTheControlRoomVolume()
+        public void Vignette_StrengthIsAGentleFalloff()
         {
             Assert.InRange(RoomLighting.VignetteIntensity, 0.1f, 0.5f);
-            string urp = File.ReadAllText(TestRepo.Find("ReactorSim.Unity", "Assets", "Editor", "UrpSetup.cs"));
-            Assert.Contains("vignette.intensity.Override(RoomLighting.VignetteIntensity)", urp);
-            Assert.Contains("profile.components.RemoveAll(c => c is Vignette)", urp);   // never on the global profile
-            Assert.Contains("RemoveObjectFromAsset(sub)", urp);   // and no orphan sub-asset left behind
-            Assert.Contains("go.layer = 2;", urp);   // the volume trigger never swallows click rays
-            Assert.Contains("volume.isGlobal = false;", urp);
-            // The no-post renderer has no post data, so only the post renderer (Medium and up) ever applies the volume.
-            Assert.Contains("data.postProcessData = postProcessing ?", urp);
         }
 
         [Fact]
@@ -161,14 +145,15 @@ public void AmbientStaysAtTheFlatRoomLevel_ForHallAndWing_WhileTheFillsDrop()
         public void LampColours_KeepTheirDocumentedMeaning()
         {
             // Lamp semantics (docs/design/plant-and-assets.md): red alarm, amber caution, green normal. The art pass may not move them.
-            string binder = File.ReadAllText(TestRepo.Find("ReactorSim.Unity", "Assets", "Scripts", "View3D", "ControlRoom3DBinder.cs"));
-            Assert.Contains("LampAmber = new Color(1f, 0.62f, 0.1f, 1f)", binder);
-            Assert.Contains("LampRed = new Color(1f, 0.12f, 0.08f, 1f)", binder);
-            Assert.Contains("LampGreen = new Color(0.15f, 1f, 0.3f, 1f)", binder);
-            string mats = File.ReadAllText(TestRepo.Find("Blender", "scripts", "lib_materials.py"));
-            Assert.Contains("emission_color=(0.95, 0.68, 0.12)", mats);
-            Assert.Contains("emission_color=(0.16, 0.78, 0.42)", mats);
-            Assert.Contains("emission_color=(0.95, 0.20, 0.20)", mats);
+            Assert.Equal(new ReactorSim.Ui.Rgba(1.0, 0.62, 0.1), RoomLighting.LampAmber);
+            Assert.Equal(new ReactorSim.Ui.Rgba(1.0, 0.12, 0.08), RoomLighting.LampRed);
+            Assert.Equal(new ReactorSim.Ui.Rgba(0.15, 1.0, 0.3), RoomLighting.LampGreen);
+            Assert.True(RoomLighting.LampRed.R > 0.9 && RoomLighting.LampRed.G < 0.2, "red reads red");
+            Assert.True(RoomLighting.LampAmber.R > RoomLighting.LampAmber.G && RoomLighting.LampAmber.G > RoomLighting.LampAmber.B, "amber reads orange");
+            Assert.True(RoomLighting.LampGreen.G > 0.9 && RoomLighting.LampGreen.R < 0.2, "green reads green");
+            // The LED materials the Blender kits export carry the amber and green hues (UrpProbe.CheckLooks asserts the built materials).
+            Assert.Equal(new ReactorSim.Ui.Rgba(0.95, 0.68, 0.12), RoomLighting.LedAmber);
+            Assert.Equal(new ReactorSim.Ui.Rgba(0.16, 0.78, 0.42), RoomLighting.LedGreen);
         }
 
         // The room's light budget before U2 (Bootstrap.unity at the world-rework baseline): 18 scene Light components

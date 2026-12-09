@@ -186,7 +186,8 @@ public class ControlRoom3DBinder : MonoBehaviour
     }
 
     // ---- LEDs (control-room polish U3; the honesty rule is LedSource) ----------------------------------------
-    // Panel link rows (LedLink_<panel> green, LedLinkAmber_<panel> amber) are Bound to one source: the plant snapshot being present. Monitor
+    // Panel link rows (LedLink_<section>_<panel> green, LedLinkAmber_<section>_<panel> amber) are Bound to the snapshot being present and to
+    // that panel's lamps (PanelLamps): green while no alarm lamp on the panel is lit, amber while one is. Monitor
     // power LEDs (<CTL>_PowerLED) are Bound to their page: lit for a live CRT_ page, dark for a standby face. Emission rides DisplayGlow's gain.
     private static readonly Color LedGreen = ThemeColors.ToColor(RoomLighting.LedGreen);
     private static readonly Color LedAmber = ThemeColors.ToColor(RoomLighting.LedAmber);
@@ -197,19 +198,29 @@ public class ControlRoom3DBinder : MonoBehaviour
         public CrtScreenRenderer Page;   // the monitor's page renderer; null when the row has none
     }
 
-    private readonly List<Renderer> linkGreen = new List<Renderer>();
-    private readonly List<Renderer> linkAmber = new List<Renderer>();
+    private sealed class LinkLed
+    {
+        public Renderer Renderer;
+        public int Panel;   // index into panelLamps; -1 for a mesh whose suffix is no layout panel (left dark)
+    }
+
+    private const string LinkGreenPrefix = "LedLink_", LinkAmberPrefix = "LedLinkAmber_";
+    private readonly List<LinkLed> linkGreen = new List<LinkLed>();
+    private readonly List<LinkLed> linkAmber = new List<LinkLed>();
+    private PanelLamps panelLamps;
+    private readonly HashSet<string> unknownPanelsLogged = new HashSet<string>();
     private readonly List<PowerLed> powerLeds = new List<PowerLed>();
-    private int ledState = -1;   // bit 0 snapshot present, bit 1 post-processing tier
+    private long ledState = -1;   // bit 0 snapshot present, bit 1 post-processing tier, bits 2.. panels with an alarm lamp lit
 
     private void BindLeds()
     {
         linkGreen.Clear(); linkAmber.Clear(); powerLeds.Clear();
+        panelLamps = PanelLamps.Build(RuntimeInventoryStore.Inventory);
         foreach (var r in GetComponentsInChildren<Renderer>(true))
         {
             string n = r.gameObject.name;
-            if (n.StartsWith("LedLinkAmber_")) linkAmber.Add(r);
-            else if (n.StartsWith("LedLink_")) linkGreen.Add(r);
+            if (n.StartsWith(LinkGreenPrefix, System.StringComparison.Ordinal)) linkGreen.Add(NewLinkLed(r, n.Substring(LinkGreenPrefix.Length)));
+            else if (n.StartsWith(LinkAmberPrefix, System.StringComparison.Ordinal)) linkAmber.Add(NewLinkLed(r, n.Substring(LinkAmberPrefix.Length)));
             else if (n.EndsWith("_PowerLED"))
             {
                 Transform ctl = r.transform;
@@ -217,6 +228,14 @@ public class ControlRoom3DBinder : MonoBehaviour
                 powerLeds.Add(new PowerLed { Renderer = r, Page = ctl != null ? ctl.GetComponentInChildren<CrtScreenRenderer>(true) : null });
             }
         }
+    }
+
+    private LinkLed NewLinkLed(Renderer r, string panelKey)
+    {
+        int panel = panelLamps.TryIndexOf(panelKey);
+        if (panel < 0 && unknownPanelsLogged.Add(panelKey))
+            Debug.LogWarning("[ControlRoom3DBinder] link LED '" + r.gameObject.name + "' names no layout panel ('" + panelKey + "'); it stays dark");
+        return new LinkLed { Renderer = r, Panel = panel };
     }
 
     private static bool IsLivePage(CrtScreenRenderer page)
@@ -240,8 +259,8 @@ public class ControlRoom3DBinder : MonoBehaviour
 
     private void BuildLedMaterials()
     {
-        if (ledGreenLit == null && linkGreen.Count > 0) { ledGreenLit = LedMaterial(linkGreen[0], "LedLinkGreen_Lit"); ledGreenDark = LedMaterial(linkGreen[0], "LedLinkGreen_Dark"); }
-        if (ledAmberLit == null && linkAmber.Count > 0) { ledAmberLit = LedMaterial(linkAmber[0], "LedLinkAmber_Lit"); ledAmberDark = LedMaterial(linkAmber[0], "LedLinkAmber_Dark"); }
+        if (ledGreenLit == null && linkGreen.Count > 0) { ledGreenLit = LedMaterial(linkGreen[0].Renderer, "LedLinkGreen_Lit"); ledGreenDark = LedMaterial(linkGreen[0].Renderer, "LedLinkGreen_Dark"); }
+        if (ledAmberLit == null && linkAmber.Count > 0) { ledAmberLit = LedMaterial(linkAmber[0].Renderer, "LedLinkAmber_Lit"); ledAmberDark = LedMaterial(linkAmber[0].Renderer, "LedLinkAmber_Dark"); }
         if (ledPowerLit == null && powerLeds.Count > 0) { ledPowerLit = LedMaterial(powerLeds[0].Renderer, "LedPower_Lit"); ledPowerDark = LedMaterial(powerLeds[0].Renderer, "LedPower_Dark"); }
     }
 
@@ -274,18 +293,47 @@ public class ControlRoom3DBinder : MonoBehaviour
         r.sharedMaterial = lit ? litMat : darkMat;
     }
 
-    private void UpdateLeds(bool snapshotPresent)
+    private bool[] panelAlarm = new bool[0];
+
+    /// <summary>Whether any alarm lamp on the panel (key section_panel) was lit at the last LED update.</summary>
+    public bool PanelInAlarm(string panelKey)
     {
+        int i = panelLamps != null ? panelLamps.TryIndexOf(panelKey) : -1;
+        return i >= 0 && i < panelAlarm.Length && panelAlarm[i];
+    }
+
+    private void ShowLinkLed(LinkLed led, bool snapshotPresent, bool amberRow, Material litMat, Material darkMat)
+    {
+        bool alarm = led.Panel >= 0 && led.Panel < panelAlarm.Length && panelAlarm[led.Panel];
+        bool lit = led.Panel >= 0 && LedSource.LinkRowLit(snapshotPresent, alarm, amberRow);   // an unknown panel stays dark
+        ShowLed(led.Renderer, lit, litMat, darkMat);
+    }
+
+    private void UpdateLeds(bool snapshotPresent, PlantSnapshot snapshot)
+    {
+        if (panelLamps == null) return;
         bool post = CameraSetup.SupportsPost;
-        int state = (snapshotPresent ? 1 : 0) | (post ? 2 : 0);
+        if (panelAlarm.Length != panelLamps.Count) panelAlarm = new bool[panelLamps.Count];
+        long mask = 0;
+        if (snapshotPresent)
+        {
+            var ctx = CurrentLampContext();
+            for (int i = 0; i < panelAlarm.Length; i++)
+            {
+                panelAlarm[i] = panelLamps.AnyAlarm(i, snapshot, ctx);
+                if (panelAlarm[i]) mask |= 1L << (i + 2);
+            }
+        }
+        else System.Array.Clear(panelAlarm, 0, panelAlarm.Length);
+        long state = (snapshotPresent ? 1 : 0) | (post ? 2 : 0) | mask;
         if (state == ledState) return;
         ledState = state;
         BuildLedMaterials();
         ColourLed(ledGreenLit, ledGreenDark, LedGreen, GlowClass.LedRow, post);
         ColourLed(ledAmberLit, ledAmberDark, LedAmber, GlowClass.LedRow, post);
         ColourLed(ledPowerLit, ledPowerDark, LedGreen, GlowClass.MonitorPowerLed, post);
-        for (int i = 0; i < linkGreen.Count; i++) ShowLed(linkGreen[i], LedSource.LinkRowLit(snapshotPresent, false), ledGreenLit, ledGreenDark);
-        for (int i = 0; i < linkAmber.Count; i++) ShowLed(linkAmber[i], LedSource.LinkRowLit(snapshotPresent, true), ledAmberLit, ledAmberDark);
+        for (int i = 0; i < linkGreen.Count; i++) ShowLinkLed(linkGreen[i], snapshotPresent, false, ledGreenLit, ledGreenDark);
+        for (int i = 0; i < linkAmber.Count; i++) ShowLinkLed(linkAmber[i], snapshotPresent, true, ledAmberLit, ledAmberDark);
         for (int i = 0; i < powerLeds.Count; i++)
         {
             bool page = IsLivePage(powerLeds[i].Page);
@@ -406,9 +454,9 @@ public class ControlRoom3DBinder : MonoBehaviour
     private void Update()
     {
         RefreshStrips();
-        if (bridge == null || bridge.Sim == null) { UpdateLeds(false); return; }
+        if (bridge == null || bridge.Sim == null) { UpdateLeds(false, null); return; }
         var s = bridge.GetSnapshot();
-        UpdateLeds(s != null);
+        UpdateLeds(s != null, s);
         if (s == null) return;
         if (curSnap == null) { curSnap = s; prevSnap = s; }
         else if (s.SimSeconds != curSnap.SimSeconds) { prevSnap = curSnap; curSnap = s; }
@@ -554,9 +602,9 @@ public class ControlRoom3DBinder : MonoBehaviour
     }
 
     private static readonly Color LampOff = new Color(0.12f, 0.08f, 0.05f, 1f);
-    private static readonly Color LampAmber = new Color(1f, 0.62f, 0.1f, 1f);
-    private static readonly Color LampRed = new Color(1f, 0.12f, 0.08f, 1f);
-    private static readonly Color LampGreen = new Color(0.15f, 1f, 0.3f, 1f);
+    private static readonly Color LampAmber = ThemeColors.ToColor(RoomLighting.LampAmber);
+    private static readonly Color LampRed = ThemeColors.ToColor(RoomLighting.LampRed);
+    private static readonly Color LampGreen = ThemeColors.ToColor(RoomLighting.LampGreen);
 
     /// <summary>Acknowledge state of an alarm lamp (name without BIND_LAMP_): Clear, Unacked (flashing) or Acked (steady).</summary>
     public AlarmState AlarmStateOf(string lampName)

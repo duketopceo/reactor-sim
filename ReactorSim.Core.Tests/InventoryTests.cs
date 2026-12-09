@@ -931,6 +931,9 @@ namespace ReactorSim.Core.Tests
                 Assert.Equal(r["description"].Trim(), j.GetProperty("description").GetString());
                 Assert.Equal(r["kit"], j.GetProperty("kit").GetString());
                 Assert.Equal(r["role"], j.GetProperty("role").GetString());
+                Assert.Equal(r["section"], j.GetProperty("section").GetString());
+                Assert.Equal(r["panel"], j.GetProperty("panel").GetString());
+                Assert.Equal(r["binding"], j.GetProperty("binding").GetString());
             }
         }
 
