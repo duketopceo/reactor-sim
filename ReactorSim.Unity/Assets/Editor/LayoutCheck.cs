@@ -55,6 +55,8 @@ public static class LayoutCheck
             failures = CheckAnchors(ctx);
             failures += CheckWalkPaths(ctx);
             failures += CheckWall(ctx);
+            failures += CheckFillEmission(ctx);
+            failures += CheckCeilingParts(ctx);
             int rowFailures = 0, warnings = 0;
             foreach (var row in ctx.Rows)
             {
@@ -271,6 +273,61 @@ public static class LayoutCheck
             }
             Debug.Log("[LayoutCheck] anchor " + n + " pos=" + t.position.ToString("F2") + " forward-vs-board=" + diff);
         }
+        return failures;
+    }
+
+    // R1: the wall and ceiling fill is the emission on the stepped Wall_* / Ceiling material copies. The fill only reaches the screen
+    // when _EMISSION stays enabled and the material is RealtimeEmissive; a GI flag of None switches the keyword back off.
+    private static int CheckFillEmission(Context ctx)
+    {
+        int failures = 0, checkedCopies = 0;
+        foreach (var r in ctx.Root.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            string n = r.gameObject.name;
+            if (!n.StartsWith("Wall_") && n != "Ceiling") continue;
+            foreach (var m in r.sharedMaterials)
+            {
+                if (m == null || !m.HasProperty("_EmissionColor")) continue;
+                checkedCopies++;
+                if (!FillEmission.Emits(m))
+                {
+                    Debug.LogError("[LayoutCheck] FAIL fill " + n + " (" + m.name + "): " + FillEmission.State(m)
+                        + ", emission " + m.GetColor("_EmissionColor"));
+                    failures++;
+                }
+            }
+        }
+        if (checkedCopies == 0) { Debug.LogError("[LayoutCheck] FAIL fill: no Wall_* or Ceiling material copies found"); failures++; }
+        Debug.Log("[LayoutCheck] fill emission: " + checkedCopies + " wall/ceiling material copies checked, " + failures + " failing");
+        return failures;
+    }
+
+    // The Blender ceiling tag reached Unity: the objects carrying CeilingPart are exactly the ones Blender tags (make_control_room.py: Ceiling,
+    // Fixture_*, FixtureHousing_*, FixtureFrameX/Y_*, RoomLight_*), and exactly six Fixture_<digits> panel renderers give the fixture scan its rectangles.
+    internal static bool IsBlenderTaggedCeilingName(string n)
+    {
+        return n == "Ceiling" || n.StartsWith("Fixture_") || n.StartsWith("FixtureHousing_") || n.StartsWith("FixtureFrameX_")
+            || n.StartsWith("FixtureFrameY_") || n.StartsWith("RoomLight_");
+    }
+
+    private static int CheckCeilingParts(Context ctx)
+    {
+        int failures = 0;
+        var expected = new HashSet<Transform>();
+        foreach (var t in ctx.Root.GetComponentsInChildren<Transform>(true))
+            if (IsBlenderTaggedCeilingName(t.name)) expected.Add(t);
+        var marked = new HashSet<Transform>();
+        foreach (var part in ctx.Root.GetComponentsInChildren<CeilingPart>(true)) marked.Add(part.transform);
+        foreach (var t in expected)
+            if (!marked.Contains(t)) { Debug.LogError("[LayoutCheck] FAIL ceiling tag: " + t.name + " has no CeilingPart"); failures++; }
+        foreach (var t in marked)
+            if (!expected.Contains(t)) { Debug.LogError("[LayoutCheck] FAIL ceiling tag: " + t.name + " has CeilingPart but is not tagged in Blender"); failures++; }
+        int panels = 0;
+        foreach (var part in ctx.Root.GetComponentsInChildren<CeilingPart>(true))
+            if (CeilingPart.IsFixturePanelName(part.name) && part.GetComponent<Renderer>() != null) panels++;
+        if (panels != 6) { Debug.LogError("[LayoutCheck] FAIL ceiling tag: " + panels + " fixture panel renderers, expected 6"); failures++; }
+        if (expected.Count == 0) { Debug.LogError("[LayoutCheck] FAIL ceiling tag: no tagged names found under the room"); failures++; }
+        Debug.Log("[LayoutCheck] ceiling tag: " + marked.Count + " marked, " + expected.Count + " tagged in Blender, " + panels + " fixture panels, " + failures + " failing");
         return failures;
     }
 

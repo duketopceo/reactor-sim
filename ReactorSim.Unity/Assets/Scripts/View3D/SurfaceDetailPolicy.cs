@@ -39,7 +39,7 @@ namespace ReactorSim.View3D
 
         private static readonly string[] SurfaceMasters = { "M_PanelSlate", "M_ConsoleBeige", "M_BrushedSteel", "M_DarkRubber" };
         private static readonly string[] SmallPropMasters = { "M_CrtScreen", "M_GaugeFace", "M_AnnunciatorEmissive", "M_ContainmentGlass" };
-        private static readonly string[] FlatMaterials = { "M_SignPanel", "M_GaugeFaceFlat", "M_CrewCloth", "M_CrewReflective" };
+        private static readonly string[] FlatMaterials = { "M_SignPanel", "M_GaugeFaceFlat", "M_CrewCloth", "M_CrewReflective", "M_CapElectrical", "M_CapAuxiliary" };
 
         /// <summary>Detail of a room shell surface by object name: Wall_*, Ceiling, Door_Leaf. Soft class at the wall tile.</summary>
         public static SurfaceDetail ForShell(string objectName)

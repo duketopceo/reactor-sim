@@ -26,6 +26,7 @@ public static class WingCheck
             failures += CheckMovingNotStatic();
             failures += CheckOcclusionFlags();
             failures += CheckLightBudget();
+            failures += CheckFillEmission();
             failures += CheckNoTransparentOccluders();
             failures += CheckSeeThroughNeverOccluder();
 
@@ -55,6 +56,25 @@ public static class WingCheck
             if (root != null) measured[space.Id] = WingBuilder.Measure(root);
         }
         return measured;
+    }
+
+    // R1: the wing wall and ceiling fill must really emit (keyword on, RealtimeEmissive), not be silently switched off by a GI flag of None.
+    private static int CheckFillEmission()
+    {
+        int failures = 0, found = 0;
+        foreach (string rootName in WingBuilder.RootNames)
+        {
+            var root = GameObject.Find(rootName);
+            if (root == null) continue;
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+                foreach (var m in r.sharedMaterials)
+                {
+                    if (m == null || (m.name != "M_WingWall" && m.name != "M_WingCeiling")) continue;
+                    found++;
+                    if (!FillEmission.Emits(m)) { failures++; Debug.LogError("[WingCheck] FAIL fill " + rootName + "/" + r.name + " " + m.name + ": " + FillEmission.State(m)); }
+                }
+        }
+        return failures + Report(found > 0 && failures == 0, $"wing wall and ceiling fill emits ({found} material uses, {failures} failing)");
     }
 
     private static string Format(RouteGraph.Caps c) { return $"tris {c.Triangles}, renderers {c.Renderers}, lights {c.Lights}, colliders {c.Colliders}"; }

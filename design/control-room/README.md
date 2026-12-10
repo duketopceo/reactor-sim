@@ -85,13 +85,14 @@ never move: `InventoryTests.DeskRegrid_KeepsEveryRowsIdBindingPivotKitAndPanelOw
 ## Cap colours
 
 `layout.json` `cap_classes` colours every control cap by function: `trip` red (SCRAM), `protection` yellow (reset, mode
-selector, alarm acknowledge, and the guard cover of every guarded switch), `reactivity` amber (rods, boron, heaters,
-throttle, auto load, grid demand), `flow` blue (pressure, level and flow setpoints, pumps, valves, NaOH and ion exchange),
+selector, alarm acknowledge, and the guard cover of every guarded switch), `reactivity` amber (rods, boron,
+throttle, auto load, grid demand), `flow` blue (pressure, level and flow setpoints, pressurizer heaters, pumps, valves, NaOH and ion exchange),
 `electrical` white (breakers, governor and voltage), `auxiliary` dark grey (clock, assistant, mission). Rules are ordered
-and the first match on the binding kind or the section wins; a control with no rule fails the self-check. The classes differ
-by at least 0.15 in relative luminance from each other and by at least 15 degrees of hue where both are chromatic, so they
-separate without colour. Trip, electrical and auxiliary reuse `M_ScramRed`, `M_GaugeFaceFlat` and `M_BezelBlack`, because every new material
-is a draw-call cost; the other three are new shared materials `M_CapProtection`, `M_CapReactivity` and `M_CapFlow`.
+and match on the binding kind only (there is no section fallback); a control whose kind no rule lists fails the self-check, and
+`cap-class-snapshot.json` pins every control's class. The classes differ
+by at least 0.15 plus 0.03 headroom in relative luminance from each other and by at least 15 degrees of hue where both are chromatic, so they
+separate without colour. Trip reuses `M_ScramRed`; the other five are flat shared materials `M_CapProtection`, `M_CapReactivity`, `M_CapFlow`,
+`M_CapElectrical` and `M_CapAuxiliary`. No bezel or gauge-face material is recoloured for a cap.
 
 ## Rollup
 

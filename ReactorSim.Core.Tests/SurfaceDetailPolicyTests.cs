@@ -53,6 +53,8 @@ namespace ReactorSim.Core.Tests
         [InlineData("M_GaugeFaceFlat")]
         [InlineData("M_CrewCloth")]
         [InlineData("M_CrewReflective")]
+        [InlineData("M_CapElectrical")]
+        [InlineData("M_CapAuxiliary")]
         public void SignsPlatesGaugeFacesAndCloth_AreFlat(string name)
         {
             var d = SurfaceDetailPolicy.ForMaterial(name);

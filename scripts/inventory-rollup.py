@@ -5,7 +5,7 @@ Prints the tree area > system > subsystem > function > device with counts per
 node, then totals by readiness, role, physical_type, kit, phase, section and
 section/panel. Writes the same
 text to design/control-room/rollup.md, and the runtime subset the game loads for hover tooltips (id, label, short label,
-units, range, description, kit, role) to ReactorSim.Unity/Assets/StreamingAssets/inventory-runtime.json.
+units, range, description, kit, role, section, panel, binding) to ReactorSim.Unity/Assets/StreamingAssets/inventory-runtime.json.
 Exits non-zero on a malformed CSV (missing column, empty category level or description, duplicate id).
 
 Usage: python3 scripts/inventory-rollup.py [inventory.csv] [rollup.md] [inventory-runtime.json]
@@ -109,7 +109,8 @@ def runtime_json(rows):
     """The runtime subset, one row per line so a diff shows per-device changes. Field names match RuntimeRow in
     Assets/Scripts/View3D/ControlTooltipModel.cs (Unity JsonUtility)."""
     keys = [("id", "id"), ("label", "label"), ("shortLabel", "short_label"), ("units", "units"),
-            ("range", "range_or_positions"), ("description", "description"), ("kit", "kit"), ("role", "role")]
+            ("range", "range_or_positions"), ("description", "description"), ("kit", "kit"), ("role", "role"),
+            ("section", "section"), ("panel", "panel"), ("binding", "binding")]
     lines = []
     for r in rows:
         obj = {k: (r[c] or "").strip() for k, c in keys}

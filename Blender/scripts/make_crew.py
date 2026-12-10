@@ -25,6 +25,7 @@ HIP_X = 0.09
 THIGH = 0.45
 SEGMENTS = 12
 LIMB_SEGMENTS = 10
+ARM_SEGMENTS = 12   # arm tubes only: rounder shoulders and elbows; legs stay at LIMB_SEGMENTS
 HEAD_SCALE = 1.1    # the head is 0.24 m chin to crown: about 7.5 heads tall
 TRIANGLE_LIMIT = 3000
 
@@ -296,28 +297,28 @@ def build_head(mats, head):
 def build_arm(mats, body, side, sign):
     arm = empty("RS_CRW_Arm%s_PIV" % side, (sign * SHOULDER[0], SHOULDER[1], SHOULDER[2]), body)
     upper = Parts()
-    tube(upper, UPPER_ARM, top_flat=True, bottom_dome=0.04)
+    tube(upper, UPPER_ARM, ARM_SEGMENTS, top_flat=True, bottom_dome=0.04)
     mesh(upper, "RS_CRW_Sleeve%s" % side, mats["M_CrewCloth"], arm, 1)
     seam = Parts()
     for angle in (0.0 if sign > 0 else 180.0, 90.0, 270.0):
         prism_strip(seam, surface_path(UPPER_ARM, [-0.02, -0.10, -0.18, -0.26], angle), 0.010, 0.004)
     mesh(seam, "RS_CRW_SeamSleeve%s" % side, mats["M_CrewCloth"], arm, 1)
     strip = Parts()
-    band(strip, UPPER_ARM, -0.135, -0.175, 0.004, 2.0, LIMB_SEGMENTS)
+    band(strip, UPPER_ARM, -0.135, -0.175, 0.004, 2.0, ARM_SEGMENTS)
     mesh(strip, "RS_CRW_StripSleeve%s" % side, mats["M_CrewReflective"], arm, 2)
 
     elbow = empty("RS_CRW_Elbow%s_PIV" % side, (0, 0, ELBOW), arm)
     fore = Parts()
-    tube(fore, FOREARM, top_dome=0.04)
-    loft(fore, [ring_points(-0.205, 0.043, 0.043, 0.0, 2.0, LIMB_SEGMENTS), ring_points(-0.235, 0.044, 0.044, 0.0, 2.0, LIMB_SEGMENTS)], caps=False)   # cuff hem
+    tube(fore, FOREARM, ARM_SEGMENTS, top_dome=0.04)
+    loft(fore, [ring_points(-0.205, 0.043, 0.043, 0.0, 2.0, ARM_SEGMENTS), ring_points(-0.235, 0.044, 0.044, 0.0, 2.0, ARM_SEGMENTS)], caps=False)   # cuff hem
     mesh(fore, "RS_CRW_Forearm%s" % side, mats["M_CrewCloth"], elbow, 1)
     cuff = Parts()
-    band(cuff, FOREARM, -0.105, -0.145, 0.0045, 2.0, LIMB_SEGMENTS)
+    band(cuff, FOREARM, -0.105, -0.145, 0.0045, 2.0, ARM_SEGMENTS)
     mesh(cuff, "RS_CRW_StripForearm%s" % side, mats["M_CrewReflective"], elbow, 2)
 
     glove = Parts()
-    cuff_rings = [ring_points(-0.200, 0.050, 0.050, 0.0, 2.0, LIMB_SEGMENTS), ring_points(-0.215, 0.053, 0.053, 0.0, 2.0, LIMB_SEGMENTS),
-                  ring_points(-0.255, 0.050, 0.052, 0.0, 2.0, LIMB_SEGMENTS)]
+    cuff_rings = [ring_points(-0.200, 0.050, 0.050, 0.0, 2.0, ARM_SEGMENTS), ring_points(-0.215, 0.053, 0.053, 0.0, 2.0, ARM_SEGMENTS),
+                  ring_points(-0.255, 0.050, 0.052, 0.0, 2.0, ARM_SEGMENTS)]
     loft(glove, cuff_rings, caps=False)   # gauntlet over the cuff
     frustum(glove, (0.0, 0.0, -0.325), (0.0, 0.0, -0.250), (0.040, 0.092), (0.046, 0.074))   # palm
     for cy, length in ((0.0285, 0.066), (0.0095, 0.072), (-0.0095, 0.066), (-0.0285, 0.052)):   # four fingers, a groove between each

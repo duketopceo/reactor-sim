@@ -65,19 +65,6 @@ namespace ReactorSim.Core.Tests
             }
         }
 
-        // Glyph advance in font-size units for the generator's font (Blender's default, kerning nil), the same table as
-        // Blender/scripts/room_layout.py GLYPH_ADV, and the cap height of that font as a fraction of the size.
-        private static readonly Dictionary<char, double> Advance = new Dictionary<char, double>
-        {
-            {'A', 0.667}, {'B', 0.563}, {'C', 0.708}, {'D', 0.75}, {'E', 0.5}, {'F', 0.469}, {'G', 0.74}, {'H', 0.729}, {'I', 0.25},
-            {'J', 0.25}, {'K', 0.656}, {'L', 0.49}, {'M', 0.781}, {'N', 0.781}, {'O', 0.823}, {'P', 0.51}, {'Q', 0.823}, {'R', 0.604},
-            {'S', 0.458}, {'T', 0.604}, {'U', 0.708}, {'V', 0.604}, {'W', 1.042}, {'X', 0.708}, {'Y', 0.604}, {'Z', 0.646},
-            {'0', 0.5}, {'1', 0.5}, {'2', 0.5}, {'3', 0.5}, {'4', 0.5}, {'5', 0.5}, {'6', 0.5}, {'7', 0.5}, {'8', 0.5}, {'9', 0.5},
-            {'+', 0.584}, {'-', 0.323}, {'.', 0.219}, {'/', 0.281}, {'%', 0.68}, {'&', 0.625}, {'\'', 0.188}, {' ', 0.278},
-        };
-        private const double CapPerSize = 0.682;
-        private const double PlateTextPad = 0.008;
-
         private static JsonElement LoadLayout()
         {
             string path = Path.Combine(AppContext.BaseDirectory, "design", "control-room", "layout.json");
@@ -93,6 +80,11 @@ namespace ReactorSim.Core.Tests
             var layout = LoadLayout();
             double floorM = layout.GetProperty("label_plate").GetProperty("min_cap_mm").GetDouble() / 1000.0;
             Assert.True(floorM >= 0.012 - 1e-9, "the engraved cap-height floor may be raised, never lowered below 12 mm");
+            var metrics = layout.GetProperty("label_plate").GetProperty("metrics");
+            double capPerSize = metrics.GetProperty("cap_per_size").GetDouble();
+            double plateTextPad = metrics.GetProperty("plate_text_pad").GetDouble();
+            double fallbackAdvance = metrics.GetProperty("fallback_advance").GetDouble();
+            var advance = metrics.GetProperty("glyph_advance").EnumerateObject().ToDictionary(g => g.Name[0], g => g.Value.GetDouble());
             double minPlate = layout.GetProperty("grid").GetProperty("min_plate_width").GetDouble();
             double benchPlate = layout.GetProperty("grid").GetProperty("bench_min_plate_width").GetDouble();
             var benchByPanel = new Dictionary<string, double>();
@@ -117,9 +109,9 @@ namespace ReactorSim.Core.Tests
                 if (r[kit] == "K05") continue;   // annunciator tiles carry their text on the lens, wrapped at a space
                 bool bench = r[slot].StartsWith("bench", StringComparison.Ordinal);
                 double plateW = Math.Max(kitW[r[kit]], bench ? benchByPanel[r[section] + "/" + r[panel]] : minPlate);
-                double avail = plateW - PlateTextPad;
-                double advance = r[shortLabel].Trim().Sum(c => Advance.ContainsKey(c) ? Advance[c] : 0.9);
-                double widthAtFloor = advance * floorM / CapPerSize;
+                double avail = plateW - plateTextPad;
+                double textAdvance = r[shortLabel].Trim().Sum(c => advance.TryGetValue(c, out var a) ? a : fallbackAdvance);
+                double widthAtFloor = textAdvance * floorM / capPerSize;
                 if (widthAtFloor > avail + 1e-9)
                     failures.Add(r[id] + " '" + r[shortLabel] + "' needs " + (widthAtFloor * 1000).ToString("F0") + " mm at " + (floorM * 1000).ToString("F0") + " mm cap height, plate has " + (avail * 1000).ToString("F0") + " mm");
             }

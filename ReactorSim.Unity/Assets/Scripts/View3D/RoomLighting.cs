@@ -44,10 +44,11 @@ namespace ReactorSim.View3D
         public const float ControlRoomFixturePeak = 2.1f;
         public const float ControlRoomFixtureEmissionScale = ControlRoomFixturePeak / ExportedFixtureEmission;
 
-        // Accent strips (emissive geometry, no lights): a cool strip around the reactor window frame and a warm strip along each desk edge.
+        // Accent strips (emissive geometry, no lights; the HDR gain is DisplayGlow's WindowStrip and DeskStrip, 1.0 without post-processing): a cool strip around the reactor window frame and a warm strip along each desk edge.
+        public const string WindowStripPrefix = "Window_Strip";
+        public const string DeskStripPrefix = "DeskEdge_";
         public static readonly Rgba WindowStripColor = new Rgba(0.05, 0.35, 1.00);
         public static readonly Rgba DeskStripColor = new Rgba(1.00, 0.68, 0.30);
-        public const float StripEmission = 1.5f;
 
         // The CRT glass emission (share of the phosphor colour): a faint tint so a live screen reads lit at stand distance.
         public const float CrtFaceGlow = 0.03f;
@@ -55,6 +56,11 @@ namespace ReactorSim.View3D
         // LED hues (the M_GreenGlow / M_AmberGlow emission colours in Blender/scripts/lib_materials.py): panel link rows and monitor power lights.
         public static readonly Rgba LedGreen = new Rgba(0.16, 0.78, 0.42);
         public static readonly Rgba LedAmber = new Rgba(0.95, 0.68, 0.12);
+
+        // Annunciator lamp tile hues (docs/design/plant-and-assets.md): red alarm, amber caution, green normal. The binder drives them.
+        public static readonly Rgba LampAmber = new Rgba(1.0, 0.62, 0.1);
+        public static readonly Rgba LampRed = new Rgba(1.0, 0.12, 0.08);
+        public static readonly Rgba LampGreen = new Rgba(0.15, 1.0, 0.3);
 
         // Post-only vignette strength (the no-post tiers have no volume): the falloff toward the frame edges.
         public const float VignetteIntensity = 0.38f;

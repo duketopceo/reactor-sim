@@ -55,6 +55,18 @@ public class BlenderAssetPostprocessor : AssetPostprocessor
                 + ": the material is not URP Lit or T_" + set + "_Normal / T_" + set + "_Occlusion is missing");
     }
 
+    // Bump when the import output changes without the FBX changing (here: the CeilingPart marker), so cached imports are redone.
+    public override uint GetVersion() { return 2; }
+
+    // Blender custom property "ceiling" (exported with use_custom_props) becomes the CeilingPart marker on the imported object.
+    public void OnPostprocessGameObjectWithUserProperties(GameObject go, string[] propNames, object[] values)
+    {
+        if (!assetPath.StartsWith(ModelDir) || assetPath.StartsWith(TextureDir)) return;
+        if (System.Array.IndexOf(propNames, "ceiling") < 0) return;
+        if (go.GetComponent<CeilingPart>() == null) go.AddComponent<CeilingPart>();
+        Debug.Log($"[BlenderAssetPostprocessor] ceiling tag received on {go.name} ({assetPath})");
+    }
+
     public void OnPreprocessModel()
     {
         // 1 Blender unit = 1 meter; FBX already authored so scale factor stays 1.

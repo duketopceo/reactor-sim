@@ -21,6 +21,9 @@ namespace ReactorSim.Controls
         public string range = "";
         public string kit = "";
         public string role = "";
+        public string section = "";
+        public string panel = "";
+        public string binding = "";
     }
 
     [Serializable]

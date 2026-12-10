@@ -69,6 +69,8 @@ public static class ControlRoomSceneBuilder
             }
         }
 
+        // The CeilingPart marker comes from the importer; force the import so it is present without a fresh Library.
+        AssetDatabase.ImportAsset(FbxDir + "/ControlRoom.fbx", ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
         var crPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(FbxDir + "/ControlRoom.fbx");
 
         // Fail before anything is deleted or cut if a wing FBX is missing (a throw leaves the scene unsaved).
@@ -497,7 +499,7 @@ public static class ControlRoomSceneBuilder
                 if (rr.gameObject.name.StartsWith("DeskEdge_")) { emissiveSrc = rr.sharedMaterial; break; }
             Material strip = emissiveSrc != null ? new Material(emissiveSrc) { name = "M_WindowStrip" } : MakeMaterial("M_WindowStrip", cool * 0.5f, false, true);
             SetBaseColour(strip, cool * 0.5f);
-            strip.SetColor("_EmissionColor", cool * RoomLighting.StripEmission);
+            strip.SetColor("_EmissionColor", cool * DisplayGlow.GainF(GlowClass.WindowStrip, false));
             float xo0 = xl - ft - sw, xo1 = xr + ft + sw, yo0 = ySill - ft * 0.5f - sw, yo1 = yHead + ft * 0.5f + sw;
             WindowBox(win.transform, "Window_StripL", xo0, xl - ft, yo0, yo1, zs, 0.02f, strip, false);
             WindowBox(win.transform, "Window_StripR", xr + ft, xo1, yo0, yo1, zs, 0.02f, strip, false);
@@ -694,7 +696,7 @@ public static class ControlRoomSceneBuilder
         if (emissive && m.HasProperty("_EmissionColor"))
         {
             m.EnableKeyword("_EMISSION");
-            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             m.SetColor("_EmissionColor", new Color(0.25f, 0.55f, 1f) * 0.4f);
         }
         return m;
@@ -909,7 +911,7 @@ public static class ControlRoomSceneBuilder
                 if (fill > 0f && copy.HasProperty("_EmissionColor"))
                 {
                     copy.EnableKeyword("_EMISSION");
-                    copy.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                    copy.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
                     copy.SetColor("_EmissionColor", copy.color * fill);
                 }
                 mats[i] = copy;
@@ -1009,7 +1011,7 @@ public static class ControlRoomSceneBuilder
         Debug.Log("[Phase2SceneBuilder] surface detail policy: " + tiled.Count + " tiled master copies on " + renderers + " renderers, " + door + " soft door leaf.");
     }
 
-    // Accent strip: an emissive copy of the strip's material at the strip HDR level (post tiers bloom it; the strip colours and emission are baked HDR, so on no-post tiers they are not reduced to gain 1 the way DisplayGlow classes are).
+    // Accent strip: an emissive copy of the strip's material baked at gain 1.0, the no-post value, so the hue cannot clip to white; ControlRoom3DBinder raises it to the DisplayGlow strip target on post tiers.
     private static readonly Dictionary<string, Material> stripMaterials = new Dictionary<string, Material>();
     private static readonly Dictionary<string, Material> fixtureMaterials = new Dictionary<string, Material>();
 
@@ -1027,7 +1029,7 @@ public static class ControlRoomSceneBuilder
             var copy = new Material(mats[i]) { name = mats[i].name + "_Strip" };
             Color c = ThemeColors.ToColor(colour);
             SetBaseColour(copy, c * 0.5f);
-            copy.SetColor("_EmissionColor", c * RoomLighting.StripEmission);
+            copy.SetColor("_EmissionColor", c * DisplayGlow.GainF(GlowClass.DeskStrip, false));
             stripMaterials[key] = copy;
             mats[i] = copy;
         }
@@ -1236,14 +1238,22 @@ public static class ControlRoomSceneBuilder
     // meshes (shared materials) combine at build/enter-play instead of costing a draw each. Not flagged: anything under a
     // moving or bound pivot (INT_, BIND_, CRT_, PART_ covers, out-of-service parts), the reactor hall (HallBuilder flags its
     // own), procedure clipboards, the plant-overview wall (its view drives it), screens and counter windows (their materials
-    // are swapped at runtime), anything with its own behaviour, and disabled renderers (collision proxies).
+    // are swapped at runtime), anything with its own behaviour (the CeilingPart marker is not one), and disabled renderers (collision proxies).
+    // Any behaviour disqualifies a renderer except the CeilingPart marker, which only tags a part for the top-view hide and the fixture scan.
+    static bool HasBehaviour(GameObject go)
+    {
+        foreach (var mb in go.GetComponents<MonoBehaviour>())
+            if (mb != null && !(mb is CeilingPart)) return true;
+        return false;
+    }
+
     public static int MarkStaticBatching(GameObject crRoot)
     {
         int flagged = 0;
         foreach (var r in crRoot.GetComponentsInChildren<MeshRenderer>(true))
         {
             var go = r.gameObject;
-            if (!r.enabled || go.layer == HallLayer || go.GetComponent<MonoBehaviour>() != null) continue;
+            if (!r.enabled || go.layer == HallLayer || HasBehaviour(go)) continue;
             if (StaticExcluded(go.transform, crRoot.transform)) continue;
             bool screenMaterial = false;
             foreach (var m in r.sharedMaterials)

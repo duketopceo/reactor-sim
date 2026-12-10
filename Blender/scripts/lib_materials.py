@@ -42,7 +42,8 @@ def build_materials():
     materials["M_CrewCloth"] = make_mat("M_CrewCloth", (0.80, 0.80, 0.80), metallic=0.0, roughness=0.92)
     materials["M_CrewReflective"] = make_mat("M_CrewReflective", (0.72, 0.73, 0.70), metallic=0.55, roughness=0.28, emission_color=(0.80, 0.82, 0.78), emission_strength=0.22)
     # Control cap colours by function (control-room polish KTD8). One shared material per class, built from layout.json cap_classes; the classes
-    # that name an existing material (trip -> M_ScramRed, auxiliary -> M_BezelBlack) add nothing. Not masters, so they keep these constants.
+    # that name an existing material (trip -> M_ScramRed) add nothing; the others (M_CapProtection, M_CapReactivity, M_CapFlow, M_CapElectrical, M_CapAuxiliary)
+    # are flat shared materials made from the hex. Not masters, so they carry no relief maps.
     # The materials are created after M_BezelBlack below.
     # 9. Painted bezel / instrument trim (dials, CRT bezels, switch collars)
     materials["M_BezelBlack"] = make_mat("M_BezelBlack", (0.04, 0.05, 0.06), metallic=0.75, roughness=0.40)

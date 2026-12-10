@@ -217,7 +217,7 @@ public static class WingBuilder
     {
         if (!m.HasProperty("_EmissionColor")) return;
         m.EnableKeyword("_EMISSION");
-        m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
         m.SetColor("_EmissionColor", colour);
     }
 

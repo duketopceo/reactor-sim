@@ -42,6 +42,9 @@ dotnet test ReactorSim.Core.Tests -c Release --no-build --nologo
 say "control room layout self-check (every label fits its plate at the engraved cap height, grid spacing, cap classes; no SELFCHECK_FAIL)"
 python3 -B Blender/scripts/room_layout.py
 
+say "control room layout negative control (the label-fit check must reject an unreachable cap floor)"
+python3 -B Blender/scripts/room_layout.py --negative-control
+
 say "hall budget gate self-test (an over-budget run must fail)"
 bash scripts/test-check-captures.sh
 
@@ -119,6 +122,8 @@ if [ -n "${UNITY_EXE:-}" ]; then
   scene_guard
   say "Unity: no renderer on Standard, error or missing shaders (census)"
   unity UrpProbe.CheckNoStandard
+  say "Unity: built looks (bloom, vignette scope, spot key lights, fixture and LED emission)"
+  unity UrpProbe.CheckLooks
   say "Unity: pink scan negative control (magenta frame must fail, normal frame must pass)"
   unity RoomRender.PinkSelfTest
   say "Unity: trim-sheet binding"
@@ -143,6 +148,8 @@ if [ -n "${UNITY_EXE:-}" ]; then
   unity_play WalkRouteCheck.Run
   say "Unity: pump repair loop (play mode)"
   unity_play PumpRepairCheck.Run
+  say "Unity: panel link LEDs follow their panel lamps (play mode)"
+  unity_play LedLinkCheck.Run
   if [ "${ROOM_RENDER:-}" = "1" ]; then
     say "Unity: room render (play mode, with graphics)"
     unity_gfx RoomRender.Run
